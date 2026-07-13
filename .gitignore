@@ -6,6 +6,9 @@
 node_modules/
 __pycache__/
 *.pyc
+.venv/
+*.db
+.env
 .DS_Store
 Thumbs.db
 youtube-recordings/

@@ -1,0 +1,53 @@
+"""Smartyy Home — cloud backend (optional layer for the mobile app).
+
+Local control of devices never depends on this server. This backend adds:
+accounts, remote access, telemetry history, command relay, and OTA hosting.
+
+Run:  uvicorn app.main:app --reload
+Docs: http://localhost:8000/docs
+"""
+import logging
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import settings
+from .database import init_db
+from .routers import auth, devices, telemetry, ota, ws
+
+log = logging.getLogger("smartyy")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    if settings.is_dev_secret:
+        log.warning("Using the DEV secret key. Set SMARTYY_SECRET_KEY in production!")
+    yield
+
+
+app = FastAPI(title="Smartyy Home Cloud API", version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth.router)
+app.include_router(devices.router)
+app.include_router(telemetry.router)
+app.include_router(ota.router)
+app.include_router(ws.router)
+
+
+@app.get("/health", tags=["meta"])
+def health():
+    return {"status": "ok", "service": "smartyy-cloud", "version": app.version}
+
+
+@app.get("/", tags=["meta"])
+def root():
+    return {"name": "Smartyy Home Cloud API", "docs": "/docs", "health": "/health"}

@@ -1,0 +1,66 @@
+"""Auth: password hashing, JWT for app users, device-key auth for devices."""
+import secrets
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import Depends, HTTPException, status, Header
+from fastapi.security import OAuth2PasswordBearer
+from jose import jwt, JWTError
+from passlib.context import CryptContext
+from sqlmodel import Session, select
+
+from .config import settings
+from .database import get_session
+from .models import User, Device
+
+pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
+oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
+
+
+def hash_password(p: str) -> str:
+    return pwd.hash(p)
+
+
+def verify_password(p: str, h: str) -> bool:
+    return pwd.verify(p, h)
+
+
+def make_token(user_id: int) -> str:
+    expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_MINUTES)
+    payload = {"sub": str(user_id), "exp": expire}
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+
+def new_secret(n: int = 24) -> str:
+    return secrets.token_urlsafe(n)
+
+
+def new_claim_code() -> str:
+    # human-friendly-ish, e.g. 8 hex chars
+    return secrets.token_hex(4).upper()
+
+
+def get_current_user(token: str = Depends(oauth2),
+                     session: Session = Depends(get_session)) -> User:
+    cred_err = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        uid = int(payload.get("sub"))
+    except (JWTError, TypeError, ValueError):
+        raise cred_err
+    user = session.get(User, uid)
+    if not user:
+        raise cred_err
+    return user
+
+
+def get_current_device(x_device_key: str = Header(default=""),
+                       x_device_uid: str = Header(default=""),
+                       session: Session = Depends(get_session)) -> Device:
+    """Devices authenticate with their per-device secret key + uid headers."""
+    if not x_device_key or not x_device_uid:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing device credentials")
+    device = session.exec(select(Device).where(Device.uid == x_device_uid)).first()
+    if not device or not secrets.compare_digest(device.device_key, x_device_key):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Bad device credentials")
+    return device
