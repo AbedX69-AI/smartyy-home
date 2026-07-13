@@ -1,0 +1,2282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Home — System Layer Deep Dive</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; }
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #161922; }
+    ::-webkit-scrollbar-thumb { background: #2a2e3f; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3a3e4f; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+const { useState, useEffect, useRef } = React;
+
+const TOPICS = [
+  {
+    id: "architecture",
+    title: "Architecture Deep Dive",
+    icon: "🏗️",
+    subtitle: "Design patterns & cross-cutting concerns",
+    sections: [
+      {
+        heading: "Singleton Pattern & Deleted Copy/Assign",
+        body: `Every system component follows the singleton pattern. The class declares copy constructor and assignment operator as deleted to prevent accidental duplication:
+
+\`\`\`cpp
+class MessageProtocol {
+  MessageProtocol() = default;
+  MessageProtocol(const MessageProtocol&) = delete;
+  MessageProtocol& operator=(const MessageProtocol&) = delete;
+
+  static MessageProtocol& instance() {
+    static MessageProtocol _instance;
+    return _instance;
+  }
+};
+\`\`\`
+
+This guarantees exactly one instance exists. The static local variable (Meyer's singleton) is thread-safe on modern C++ compilers.`,
+      },
+      {
+        heading: "__attribute__((packed)) & Static Asserts",
+        body: `Critical structs use __attribute__((packed)) to ensure exact byte layout without compiler padding:
+
+\`\`\`cpp
+struct __attribute__((packed)) MessagePacket {
+  uint32_t magic;      // 4 bytes
+  uint8_t msg_type;    // 1 byte
+  uint8_t cmd_id;      // 1 byte
+  uint16_t seq_num;    // 2 bytes
+  uint8_t src_mac[6];  // 6 bytes
+  uint8_t dst_mac[6];  // 6 bytes
+  uint8_t payload_len; // 1 byte
+  uint8_t flags;       // 1 byte
+  uint8_t payload[10]; // 10 bytes
+};  // Total: exactly 32 bytes
+
+static_assert(sizeof(MessagePacket) == 32, "MessagePacket must be 32 bytes");
+\`\`\`
+
+The static_assert fires at compile time if the struct size changes—prevents silent layout corruption.`,
+      },
+      {
+        heading: "FreeRTOS Mutexes & Mutable Const Methods",
+        body: `Multi-threaded access requires SemaphoreHandle_t for synchronization. Many const methods use mutable keyword to lock internally:
+
+\`\`\`cpp
+class DeviceRegistry {
+  mutable SemaphoreHandle_t _lock;
+
+  DeviceEntry* findByMac(const uint8_t mac[6]) const {
+    xSemaphoreTake(_lock, portMAX_DELAY);
+    // search logic
+    xSemaphoreGive(_lock);
+    return result;
+  }
+};
+\`\`\`
+
+The mutable keyword allows const methods to modify _lock even though the public interface is read-only. This is the correct pattern on FreeRTOS.`,
+      },
+      {
+        heading: "Error Handling: esp_err_t & No Exceptions",
+        body: `ESP-IDF uses esp_err_t return codes, not exceptions. Every API returns an error code:
+
+\`\`\`cpp
+esp_err_t err = nvs_open("smarthome", NVS_READWRITE, &handle);
+if (err != ESP_OK) {
+  ESP_LOGE("CONFIG", "NVS open failed: %s", esp_err_to_name(err));
+  return err;
+}
+\`\`\`
+
+No exceptions means no unwinding, smaller binary, no overhead. Developers must check return values everywhere. This is discipline.`,
+      },
+      {
+        heading: "Component Dependency Graph",
+        body: `MessageProtocol is the lowest layer (depends on nobody). DeviceRegistry depends on MessageProtocol. RoomRegistry depends on both. SceneEngine depends on DeviceRegistry + MessageProtocol. AutoPair depends on MessageProtocol + ConfigStore. This forms a DAG (directed acyclic graph)—initialize bottom-up: MessageProtocol first, then DeviceRegistry, then RoomRegistry, then higher-level components.`,
+      },
+    ],
+  },
+  {
+    id: "message-protocol-deep",
+    title: "Message Protocol — Code Walkthrough",
+    icon: "📬",
+    subtitle: "Every struct, enum, and function",
+    sections: [
+      {
+        heading: "MessagePacket Structure — Byte by Byte",
+        body: `The 32-byte packet is exactly:
+
+Bytes 0-3: magic = 0x534D4D53 (SMMS)—proves packet is ours, not noise
+Byte 4: msg_type (MsgType enum) — 0x01 COMMAND, 0x02 QUERY, 0x03 STATE, 0x04 ACK
+Byte 5: cmd_id (CmdId enum) — 0x01 ON, 0x02 OFF, 0x03 TOGGLE, 0x20 SET_LEVEL, etc.
+Bytes 6-7: seq_num (uint16_t) — sequence counter, incremented per send, matches replies
+Bytes 8-13: src_mac[6] — source device MAC address
+Bytes 14-19: dst_mac[6] — destination (or broadcast if all zeros)
+Byte 20: payload_len — 0-10 (how many bytes in payload are valid)
+Byte 21: status/flags — for ACK type: AckStatus::OK(0x00), FAIL(0x01), UNKNOWN_CMD(0x02), BUSY(0x03), NOT_SUPPORTED(0x04)
+Bytes 22-31: payload[10] — raw data (temperature as float, brightness as uint8_t, etc.)`,
+      },
+      {
+        heading: "MsgType & CmdId Enums",
+        body: `MsgType is 4 values:
+  0x00 reserved (invalid)
+  0x01 COMMAND (directive to change state)
+  0x02 QUERY (request for information)
+  0x03 STATE (unsolicited or response to QUERY)
+  0x04 ACK (acknowledgment, includes success/failure)
+
+CmdId uses ranges for organization:
+  0x00-0x0F: Generic (PING=0x00, REBOOT=0x01, FACTORY_RESET=0x02, IDENTIFY=0x03)
+  0x10-0x1F: On/Off (ON=0x10, OFF=0x11, TOGGLE=0x12)
+  0x20-0x2F: Level/Brightness (SET_LEVEL=0x20, FADE_TO=0x21)
+  0x30-0x3F: Color (SET_RGB=0x30, SET_TEMP_K=0x31)
+  0x40-0x4F: Sensor Queries (GET_TEMP=0x40, GET_HUMIDITY=0x41, GET_STATE=0x42, GET_BATTERY=0x43)
+  0x50-0x5F: State Reports (REPORT_TEMP=0x50, REPORT_HUMIDITY=0x51, REPORT_ON_OFF=0x52, REPORT_LEVEL=0x53, REPORT_BATTERY=0x54)
+  0x60-0x6F: Garage (GARAGE_OPEN=0x60, GARAGE_CLOSE=0x61, GARAGE_STOP=0x62)
+  0xF0-0xFF: Custom/Future expansion
+
+Gaps within ranges allow adding commands without shifting existing IDs.`,
+      },
+      {
+        heading: "AckStatus Enum & Auto-ACK Pattern",
+        body: `When a device receives a COMMAND or QUERY, it auto-sends an ACK:
+
+  0x00 OK — command succeeded
+  0x01 FAIL — command failed (device error)
+  0x02 UNKNOWN_CMD — cmd_id not recognized
+  0x03 BUSY — device too busy, retry later
+  0x04 NOT_SUPPORTED — cmd_id valid but device doesn't support it
+
+The handler returns AckStatus, framework sends ACK automatically:
+
+\`\`\`cpp
+AckStatus onCommand(const MessagePacket& pkt) {
+  if (pkt.cmd_id == CmdId::ON) {
+    if (turnsOnSuccessfully()) return AckStatus::OK;
+    else return AckStatus::FAIL;
+  }
+  return AckStatus::UNKNOWN_CMD;  // auto-sends ACK
+}
+\`\`\``,
+      },
+      {
+        heading: "Callback Types & Handler Registration",
+        body: `Four callback types handle messages:
+
+MsgCommandHandler(CmdId cmd, const uint8_t* payload, uint8_t len, const uint8_t src[6]) → AckStatus
+  Receives COMMAND, must return AckStatus. Auto-sends ACK.
+
+MsgQueryHandler(CmdId cmd, const uint8_t src[6], uint16_t seq_num) → (returns nothing, you call sendState())
+  Receives QUERY, you decide when/if to send STATE. Allows async responses.
+
+MsgStateHandler(const uint8_t* payload, uint8_t len, const uint8_t src[6])
+  Receives STATE message (unsolicited or query response).
+
+MsgAckHandler(AckStatus status, uint16_t seq_num, const uint8_t src[6])
+  Receives ACK to a prior command. Match seq_num to know which command succeeded/failed.`,
+      },
+      {
+        heading: "Transport Registration & Broadcast/Unicast",
+        body: `MessageProtocol doesn't know WiFi/ESP-NOW/LoRa. You register send functions:
+
+\`\`\`cpp
+typedef void (*BroadcastFunc)(const uint8_t* data, uint8_t len);
+typedef void (*UnicastFunc)(const uint8_t mac[6], const uint8_t* data, uint8_t len);
+
+msg.registerTransport(TRANSPORT_ID, broadcast_fn, unicast_fn);
+\`\`\`
+
+Internally: uint8_t _seq_counter (uint16_t, wraps at 65536). Every send increments it. The protocol stores up to 5 transports. When you call sendCommand(), it:
+  1. Increments _seq_counter
+  2. Calls ALL registered broadcast functions
+  3. Stores seq_number for timeout matching
+
+Nullable unicast_fn allows broadcast-only transports (ESP-NOW in broadcast mode).`,
+      },
+    ],
+  },
+  {
+    id: "device-registry-deep",
+    title: "Device Registry — Code Walkthrough",
+    icon: "📡",
+    subtitle: "Discovery, heartbeats, and device table",
+    sections: [
+      {
+        heading: "AnnouncementPacket & Magic Numbers",
+        body: `Announcement packets use a DIFFERENT magic than MessageProtocol:
+
+MessageProtocol magic: 0x534D4D53 (SMMS—SmartMsg)
+AnnouncementPacket magic: 0x534D4854 (SMHT—SmartHome Thing)
+
+Why different? So you can distinguish packet types:
+
+\`\`\`cpp
+uint32_t magic = *(uint32_t*)buffer;
+if (magic == 0x534D4D53) processMessagePacket();
+else if (magic == 0x534D4854) processAnnouncement();
+else discard();
+\`\`\`
+
+AnnouncementPacket (32 bytes): magic + mac[6] + role + name[16] + fw_version + transports + state_flags.`,
+      },
+      {
+        heading: "DeviceRole Enum & State Flags Bitmask",
+        body: `DeviceRole is a simple enum:
+  0x00 UNKNOWN
+  0x01 CONTROLLER — main hub
+  0x02 LIGHT — dimmable/color
+  0x03 SENSOR — temp/humidity/motion
+  0x04 SWITCH — button/wall control
+  0x05 SOCKET — smart outlet with relay
+  0x06 GATEWAY — protocol bridge
+  0x07 CAMERA — video/intercom
+  0x08 AUDIO — speaker/mic
+  0x09 GARAGE — door controller
+  0xFF CUSTOM — user-defined
+
+State flags are a bitmask (uint8_t):
+  0x01 ONLINE — seen recently
+  0x02 CONFIGURED — has been set up
+  0x04 OTA_READY — firmware update available
+  0x08 LOW_BATTERY — battery < 20%
+  0x10 ERROR — internal error flag set
+
+Combined: state_flags = ONLINE | CONFIGURED | LOW_BATTERY = 0x01 | 0x02 | 0x08 = 0x0B`,
+      },
+      {
+        heading: "DeviceIdentity vs DeviceEntry",
+        body: `DeviceIdentity is WHAT YOU SET about yourself:
+  mac[6] — your hardware address
+  role — what you are (LIGHT, SENSOR, etc.)
+  name[16] — human name
+  transports — which protocols you support (bitmask)
+
+DeviceEntry is WHAT THE REGISTRY TRACKS about OTHER devices:
+  All fields from DeviceIdentity PLUS:
+  last_seen_us — esp_timer microseconds (for timeout checking)
+  heartbeat_count — how many announcements received
+  state_flags — computed from last announcement
+
+When you call setSelf(identity), registry copies to a local DeviceEntry and broadcasts it periodically. When you receive an announcement, you create/update a DeviceEntry for that device.`,
+      },
+      {
+        heading: "FreeRTOS Timers: Heartbeat & Stale Detection",
+        body: `Two FreeRTOS timers manage discovery:
+
+_heartbeat_timer: fires every 5 seconds (default), calls sendHeartbeat()
+  Broadcasts your identity as AnnouncementPacket over all transports.
+
+_stale_timer: fires every 1 second (default), calls checkStaleDevices()
+  Iterates device table. For each entry:
+    elapsed = esp_timer_get_time() - entry.last_seen_us
+    if (elapsed > 30_000_000 microseconds = 30 seconds) {
+      entry.state_flags &= ~ONLINE;
+      fire RegistryEvent::DEVICE_LEFT callback
+    }
+
+You can customize timing:
+\`\`\`cpp
+registry.begin(heartbeat_ms, stale_timeout_ms);  // default: 5000, 30000
+\`\`\``,
+      },
+      {
+        heading: "processAnnouncement() & fw_version Packing",
+        body: `When an announcement arrives:
+
+\`\`\`cpp
+void processAnnouncement(const uint8_t* packet) {
+  uint32_t magic = *(uint32_t*)packet;
+  if (magic != 0x534D4854) return;  // not ours
+
+  uint8_t mac[6] = /* extract bytes 4-9 */;
+  DeviceRole role = (DeviceRole)packet[10];
+  char name[16] = /* extract bytes 11-26 */;
+
+  uint16_t fw_version = *(uint16_t*)(packet + 28);
+  uint8_t fw_major = fw_version >> 8;
+  uint8_t fw_minor = fw_version & 0xFF;
+  // fw_version = 0x0102 means v1.2
+
+  // Find or create slot
+  DeviceEntry* slot = findOrCreateSlot(mac);
+  if (!slot) return;  // table full
+
+  // Update
+  slot->last_seen_us = esp_timer_get_time();
+  slot->heartbeat_count++;
+  slot->state_flags |= ONLINE;
+
+  // Fire callback
+  fireCallback(RegistryEvent::DEVICE_JOINED, slot);
+}
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "config-store-deep",
+    title: "Config Store — Code Walkthrough",
+    icon: "🗄️",
+    subtitle: "NVS internals and type system",
+    sections: [
+      {
+        heading: "NVS Handle & Namespace",
+        body: `ConfigStore wraps ESP-IDF's NVS API:
+
+\`\`\`cpp
+nvs_handle_t _handle;
+
+esp_err_t ConfigStore::begin() {
+  esp_err_t err = nvs_open("smarthome", NVS_READWRITE, &_handle);
+  if (err != ESP_OK) return err;
+  return ESP_OK;
+}
+\`\`\`
+
+nvs_open creates/opens a namespace called "smarthome" (15 char max). All your keys live in this namespace. Other components can have their own (e.g., "wifi", "mqtt"). Each namespace is isolated.`,
+      },
+      {
+        heading: "Standard ConfigKeys & Type Mapping",
+        body: `Predefined constexpr keys (all 15 chars or less):
+
+\`\`\`cpp
+namespace ConfigKeys {
+  constexpr const char* DEV_NAME = "dev_name";      // string
+  constexpr const char* DEV_ROLE = "dev_role";      // uint8_t
+  constexpr const char* GROUP_ID = "group_id";      // uint8_t
+  constexpr const char* FW_MAJOR = "fw_major";      // uint8_t
+  constexpr const char* FW_MINOR = "fw_minor";      // uint8_t
+  constexpr const char* TRANSPORTS = "transports";  // uint8_t (bitmask)
+  constexpr const char* PAIR_MAC_1 = "pair_mac_1";  // 6-byte blob
+  constexpr const char* CONFIGURED = "configured";  // uint8_t (bool)
+}
+\`\`\`
+
+NVS types: integers (8/16/32/64-bit), strings, blobs. No native float support.`,
+      },
+      {
+        heading: "Float Bitcast Trick",
+        body: `NVS has no float type. ConfigStore stores floats as uint32_t using bitcast:
+
+\`\`\`cpp
+float brightness = 0.75f;
+uint32_t bits;
+memcpy(&bits, &brightness, sizeof(float));  // bitcast
+nvs_set_u32(_handle, "brightness_default", bits);
+
+// Read back:
+uint32_t bits_read;
+nvs_get_u32(_handle, "brightness_default", &bits_read);
+float brightness;
+memcpy(&brightness, &bits_read, sizeof(float));  // bitcast back
+\`\`\`
+
+The bits are identical—same IEEE 754 representation, just interpreted differently.`,
+      },
+      {
+        heading: "6-Byte MAC Blobs & commit()",
+        body: `MAC addresses (6 bytes) are stored as blobs:
+
+\`\`\`cpp
+uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
+nvs_set_blob(_handle, "pair_mac_1", mac, 6);
+nvs_commit(_handle);  // flush RAM buffer to flash
+
+// Later:
+uint8_t mac_read[6];
+size_t len = 6;
+nvs_get_blob(_handle, "pair_mac_1", mac_read, &len);
+\`\`\`
+
+nvs_commit() is critical—writes buffered changes to SPI flash. Without it, data is lost on reboot.`,
+      },
+      {
+        heading: "eraseAll() & Change Callbacks",
+        body: `Factory reset:
+
+\`\`\`cpp
+nvs_erase_all(_handle);
+nvs_commit(_handle);  // must commit!
+\`\`\`
+
+Change callback (fired when any key in namespace changes):
+
+\`\`\`cpp
+typedef void (*ConfigChangeCb)(const char* key);
+
+void ConfigStore::setChangeCallback(ConfigChangeCb cb) {
+  _change_cb = cb;
+}
+
+// Internally, every setX() calls:
+setString("dev_name", value);
+nvs_commit(_handle);
+if (_change_cb) _change_cb("dev_name");  // notify listeners
+\`\`\`
+
+Allows other components to react to config changes (e.g., if name changes, re-announce).`,
+      },
+    ],
+  },
+  {
+    id: "room-registry-deep",
+    title: "Room Registry — Code Walkthrough",
+    icon: "🏠",
+    subtitle: "Rooms, assignments, and room-wide commands",
+    sections: [
+      {
+        heading: "RoomSlot Structure & Memory Layout",
+        body: `Each room is a fixed struct (max 8 rooms):
+
+\`\`\`cpp
+struct RoomSlot {
+  bool active;              // is this room in use?
+  char name[16];            // "Kitchen", "Bedroom", etc.
+  uint8_t device_macs[4][6]; // 4 devices max, each MAC is 6 bytes
+  uint8_t device_count;     // how many slots filled (0-4)
+};
+
+RoomSlot _rooms[8];  // exactly 8 rooms, no dynamic allocation
+\`\`\`
+
+Total per room: ~60 bytes. 8 rooms = ~480 bytes—negligible RAM.`,
+      },
+      {
+        heading: "Dependencies: device_registry.h, message_protocol.h, config_store.h",
+        body: `RoomRegistry needs three things:
+
+DeviceRegistry::instance() — to look up device online status and role
+MessageProtocol::instance() — to send room-wide commands
+ConfigStore::instance() — to persist room assignments to NVS
+
+Initialize order matters:
+1. ConfigStore::begin() first (lowest level)
+2. MessageProtocol::begin()
+3. DeviceRegistry::begin()
+4. RoomRegistry::begin() — loads from NVS
+
+This ensures dependencies are ready before each component starts.`,
+      },
+      {
+        heading: "assignDevice() & Auto-Move Logic",
+        body: `\`\`\`cpp
+esp_err_t assignDevice(int room_id, const uint8_t mac[6]) {
+  if (room_id < 0 || room_id >= 8) return ESP_ERR_INVALID_ARG;
+  if (!_rooms[room_id].active) return ESP_ERR_INVALID_ARG;
+
+  RoomSlot& room = _rooms[room_id];
+
+  // Check if already assigned
+  for (int i = 0; i < room.device_count; i++) {
+    if (memcmp(room.device_macs[i], mac, 6) == 0)
+      return ESP_OK;  // already here
+  }
+
+  // Remove from other rooms (auto-move)
+  for (int r = 0; r < 8; r++) {
+    if (r == room_id) continue;
+    for (int i = 0; i < _rooms[r].device_count; i++) {
+      if (memcmp(_rooms[r].device_macs[i], mac, 6) == 0) {
+        // Shift array, decrement count
+        memmove(&_rooms[r].device_macs[i],
+                &_rooms[r].device_macs[i+1],
+                (_rooms[r].device_count - i - 1) * 6);
+        _rooms[r].device_count--;
+        break;
+      }
+    }
+  }
+
+  // Add to target room
+  if (room.device_count >= 4) return ESP_ERR_NO_MEM;
+  memcpy(room.device_macs[room.device_count], mac, 6);
+  room.device_count++;
+
+  return ESP_OK;
+}
+\`\`\``,
+      },
+      {
+        heading: "RoomDeviceInfo & sendToRoom()",
+        body: `When querying devices in a room:
+
+\`\`\`cpp
+struct RoomDeviceInfo {
+  uint8_t mac[6];
+  DeviceEntry* entry;  // may be nullptr if device offline
+};
+
+void sendToRoom(int room_id, CmdId cmd) {
+  if (room_id < 0 || room_id >= 8 || !_rooms[room_id].active) return;
+
+  RoomSlot& room = _rooms[room_id];
+  MessageProtocol& msg = MessageProtocol::instance();
+  DeviceRegistry& reg = DeviceRegistry::instance();
+
+  for (int i = 0; i < room.device_count; i++) {
+    DeviceEntry* entry = reg.findByMac(room.device_macs[i]);
+    if (!entry || !(entry->state_flags & DEVICE_ONLINE)) {
+      // Device offline, skip silently
+      continue;
+    }
+    msg.sendCommand(room.device_macs[i], cmd);
+  }
+}
+\`\`\``,
+      },
+      {
+        heading: "save() / load(): NVS Blob Serialization",
+        body: `Rooms are persisted as a single NVS blob:
+
+\`\`\`cpp
+esp_err_t save() {
+  // Serialize 8 RoomSlots into one blob
+  uint8_t buffer[8 * 64];  // max size
+  int offset = 0;
+  for (int i = 0; i < 8; i++) {
+    memcpy(&buffer[offset], &_rooms[i], sizeof(RoomSlot));
+    offset += sizeof(RoomSlot);
+  }
+
+  ConfigStore& cfg = ConfigStore::instance();
+  cfg.setBlob("room_data", buffer, offset);
+  return ESP_OK;
+}
+
+esp_err_t load() {
+  ConfigStore& cfg = ConfigStore::instance();
+  uint8_t buffer[8 * 64];
+  size_t len = sizeof(buffer);
+
+  esp_err_t err = cfg.getBlob("room_data", buffer, &len);
+  if (err != ESP_OK) return err;  // no saved data
+
+  memcpy(_rooms, buffer, len);
+  return ESP_OK;
+}
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "scene-engine-deep",
+    title: "Scene Engine — Code Walkthrough",
+    icon: "⚙️",
+    subtitle: "Conditions, actions, and edge detection",
+    sections: [
+      {
+        heading: "Condition & Action Struct Factories",
+        body: `Condition struct holds evaluation logic:
+
+\`\`\`cpp
+enum class ConditionType {
+  TEMP_ABOVE, TEMP_BELOW,
+  HUMIDITY_ABOVE, HUMIDITY_BELOW,
+  DEVICE_ONLINE, DEVICE_OFFLINE,
+  STATE_ON, STATE_OFF
+};
+
+struct Condition {
+  ConditionType type;
+  DeviceRole target_role;
+  float threshold;  // for temp/humidity
+
+  static Condition tempAbove(float t) {
+    return {ConditionType::TEMP_ABOVE, DeviceRole::UNKNOWN, t};
+  }
+};
+
+struct Action {
+  enum Type { CMD_ON, CMD_OFF, CMD_LEVEL,
+              GARAGE_OPEN, GARAGE_CLOSE, GARAGE_STOP };
+
+  Type type;
+  DeviceRole target_role;
+  uint8_t value;  // for CMD_LEVEL, brightness 0-255
+
+  static Action cmdOn(DeviceRole r) { return {CMD_ON, r, 0}; }
+};
+\`\`\``,
+      },
+      {
+        heading: "SceneRule & One-Shot Edge Detection",
+        body: `\`\`\`cpp
+struct SceneRule {
+  bool active;
+  bool fired;        // one-shot flag: has this rule fired?
+  bool one_shot;     // rules are one-shot by default
+  char name[20];
+
+  Condition condition;
+  Action action;
+};
+
+SceneRule _rules[16];
+uint8_t _rule_count = 0;
+
+void addRule(Condition cond, Action act, const char* name,
+             bool one_shot = true) {
+  if (_rule_count >= 16) return;
+  SceneRule& r = _rules[_rule_count];
+  r.active = true;
+  r.fired = false;
+  r.one_shot = one_shot;
+  strncpy(r.name, name, 20);
+  r.condition = cond;
+  r.action = act;
+  _rule_count++;
+}
+\`\`\`
+
+One-shot prevents spam: if temp > 30 THEN fan on without one-shot fires EVERY evaluation while temp stays above 30. With one-shot:
+- Condition becomes true → fires once, sets fired=true
+- Condition becomes false → resets fired=false
+- Condition becomes true again → fires once again
+
+Only fires on FALSE→TRUE transitions.`,
+      },
+      {
+        heading: "evaluate() Logic — Stateless Evaluation",
+        body: `\`\`\`cpp
+void evaluate(float temp, float humidity, bool light_on) {
+  DeviceRegistry& reg = DeviceRegistry::instance();
+
+  for (int i = 0; i < _rule_count; i++) {
+    if (!_rules[i].active) continue;
+
+    SceneRule& r = _rules[i];
+    bool condition_met = false;
+
+    // Check condition
+    switch (r.condition.type) {
+      case ConditionType::TEMP_ABOVE:
+        condition_met = (temp > r.condition.threshold);
+        break;
+      case ConditionType::DEVICE_OFFLINE:
+        condition_met = (reg.findByRole(r.condition.target_role) == nullptr);
+        break;
+      // ... more cases
+    }
+
+    // One-shot edge detection
+    if (r.one_shot) {
+      if (condition_met && !r.fired) {
+        r.fired = true;
+        executeAction(r.action);
+      } else if (!condition_met) {
+        r.fired = false;  // reset for next edge
+      }
+    } else {
+      // Always fire while true
+      if (condition_met) executeAction(r.action);
+    }
+  }
+}
+\`\`\``,
+      },
+      {
+        heading: "executeAction() & Lazy Device Lookup",
+        body: `\`\`\`cpp
+void executeAction(const Action& act) {
+  MessageProtocol& msg = MessageProtocol::instance();
+  DeviceRegistry& reg = DeviceRegistry::instance();
+
+  // Lazy lookup: find device now, not at rule creation
+  DeviceEntry* device = reg.findByRole(act.target_role);
+  if (!device || !(device->state_flags & DEVICE_ONLINE)) {
+    // Device offline, silently skip
+    return;
+  }
+
+  switch (act.type) {
+    case Action::CMD_ON:
+      msg.sendCommand(device->mac, CmdId::ON);
+      break;
+    case Action::CMD_LEVEL:
+      msg.sendCommand(device->mac, CmdId::SET_LEVEL, &act.value, 1);
+      break;
+    case Action::GARAGE_OPEN:
+      msg.sendCommand(device->mac, CmdId::GARAGE_OPEN);
+      break;
+  }
+}
+\`\`\`
+
+Lazy lookup means if your light goes offline/online, rules still work—they look up the MAC fresh each time.`,
+      },
+    ],
+  },
+  {
+    id: "scheduler-deep",
+    title: "Scheduler — Code Walkthrough",
+    icon: "⏱️",
+    subtitle: "Time tracking and the soft clock",
+    sections: [
+      {
+        heading: "ScheduledTask Union-Like Fields",
+        body: `Tasks have 3 types, each with different fields. Using a union-like pattern:
+
+\`\`\`cpp
+enum TaskType { INTERVAL, TIME_OF_DAY, ONE_SHOT };
+
+struct ScheduledTask {
+  TaskType type;
+  bool active;
+  uint32_t task_id;
+  std::function<void()> callback;
+
+  // INTERVAL-specific
+  uint32_t interval_sec;
+  uint64_t last_fire_us;
+
+  // TIME_OF_DAY-specific
+  uint8_t hour, minute;
+  bool fired_today;
+
+  // ONE_SHOT-specific
+  uint64_t fire_at_us;  // absolute esp_timer time
+};
+\`\`\``,
+      },
+      {
+        heading: "INTERVAL: Count-Based Firing",
+        body: `Fire when elapsed time >= interval:
+
+\`\`\`cpp
+// Add task
+scheduler.addIntervalTask(1800, []() {
+  // Fire every 1800 seconds (30 minutes)
+  SensorRegistry::instance().pollAllSensors();
+});
+
+// Evaluate (in main loop or FreeRTOS timer):
+void updateIntervalTask(ScheduledTask& task) {
+  if (task.type != TaskType::INTERVAL) return;
+
+  uint64_t now = esp_timer_get_time();
+  uint64_t elapsed = now - task.last_fire_us;
+  uint64_t interval_us = task.interval_sec * 1000000ULL;
+
+  if (elapsed >= interval_us) {
+    task.callback();
+    task.last_fire_us = now;  // reset timer
+  }
+}
+\`\`\`
+
+No clock needed. Works at boot, before NTP.`,
+      },
+      {
+        heading: "TIME_OF_DAY: Clock-Based Firing",
+        body: `Fire at specific HH:MM daily. Requires clock to be set:
+
+\`\`\`cpp
+scheduler.addTimeOfDayTask(22, 0, []() {
+  // Fire at 22:00 (10 PM) every day
+  MessageProtocol::instance().sendToAll(CmdId::OFF);
+});
+
+void updateTimeOfDayTask(ScheduledTask& task) {
+  if (task.type != TaskType::TIME_OF_DAY) return;
+
+  // Soft clock: _time_base_sec + elapsed since setTime()
+  uint64_t now_us = esp_timer_get_time();
+  uint64_t elapsed_us = now_us - _time_base_us;
+  time_t now_sec = _time_base_sec + (elapsed_us / 1000000ULL);
+
+  struct tm* tm = localtime(&now_sec);
+  int current_hour = tm->tm_hour;
+  int current_min = tm->tm_min;
+
+  if (current_hour == task.hour && current_min == task.minute) {
+    if (!task.fired_today) {
+      task.callback();
+      task.fired_today = true;
+    }
+  } else {
+    task.fired_today = false;  // reset when hour/min changes
+  }
+}
+\`\`\``,
+      },
+      {
+        heading: "ONE_SHOT: Absolute Timestamp Firing",
+        body: `Fire once at absolute time, then auto-remove:
+
+\`\`\`cpp
+// Timer: "in 10 minutes, turn off socket"
+uint64_t fire_at = esp_timer_get_time() + (10 * 60 * 1000000ULL);
+scheduler.addOneShotTask(fire_at, []() {
+  MessageProtocol::instance().sendCommand(socket_mac, CmdId::OFF);
+});
+
+void updateOneShotTask(ScheduledTask& task) {
+  if (task.type != TaskType::ONE_SHOT) return;
+
+  uint64_t now = esp_timer_get_time();
+  if (now >= task.fire_at_us) {
+    task.callback();
+    // Auto-remove this task
+    removeTask(task.task_id);
+  }
+}
+\`\`\`
+
+One-shot tasks disappear after firing. Great for kitchen timers.`,
+      },
+      {
+        heading: "Soft Clock: setTime() & elapsed tracking",
+        body: `No battery-backed RTC needed. When setTime() is called (e.g., from NTP):
+
+\`\`\`cpp
+uint64_t _time_base_us;      // esp_timer value at setTime()
+time_t _time_base_sec;       // actual time_t at that moment
+
+void setTime(time_t now) {
+  _time_base_us = esp_timer_get_time();
+  _time_base_sec = now;
+}
+
+time_t getCurrentTime() {
+  uint64_t now_us = esp_timer_get_time();
+  uint64_t elapsed_us = now_us - _time_base_us;
+  return _time_base_sec + (elapsed_us / 1000000ULL);
+}
+
+uint8_t getCurrentHour() {
+  time_t t = getCurrentTime();
+  struct tm* tm = localtime(&t);
+  return tm->tm_hour;
+}
+\`\`\`
+
+Works perfectly until reboot. On reboot, start fresh.`,
+      },
+    ],
+  },
+  {
+    id: "auto-pair-deep",
+    title: "Auto Pair — Code Walkthrough",
+    icon: "🔗",
+    subtitle: "Pairing state machine and NVS persistence",
+    sections: [
+      {
+        heading: "PairState Machine & Transitions",
+        body: `Four-state machine:
+
+\`\`\`cpp
+enum class PairState {
+  UNPAIRED,       // no pairing info
+  REQUESTING,     // broadcasting pair requests
+  WAITING,        // request sent, waiting for response
+  PAIRED,         // accepted (or REJECTED, then retry)
+};
+\`\`\`
+
+Flow: UNPAIRED → broadcast PAIR_REQUEST → REQUESTING → wait for PAIR_ACCEPT → PAIRED (or PAIR_REJECT → REQUESTING → retry).`,
+      },
+      {
+        heading: "PairRequestInfo & PairLED Enum",
+        body: `When you initiate pairing:
+
+\`\`\`cpp
+struct PairRequestInfo {
+  uint8_t mac[6];
+  DeviceRole role;
+  char name[16];
+  uint16_t fw_version;  // (major << 8) | minor
+};
+
+// Broadcast packet structure stores these fields
+
+enum class PairLED {
+  OFF,           // not pairing
+  FAST_BLINK,    // actively broadcasting pair requests (5 Hz)
+  SLOW_BLINK,    // waiting for response (1 Hz)
+  SOLID_ON,      // paired!
+  TRIPLE_BLINK,  // rejection, will retry
+};
+\`\`\``,
+      },
+      {
+        heading: "Device Mode & Controller Mode",
+        body: `Two usage patterns:
+
+**Device mode** (most devices):
+\`\`\`cpp
+AutoPair& pair = AutoPair::instance();
+pair.begin();  // starts broadcast loop if UNPAIRED
+// Waits for controller to accept pairing
+// Once PAIRED, controller's MAC is saved to NVS
+\`\`\`
+
+**Controller mode** (main hub):
+\`\`\`cpp
+AutoPair& pair = AutoPair::instance();
+pair.beginAsController();
+// Listens for pair requests
+pair.acceptDevice(mac);  // approve device by MAC
+// or
+pair.rejectDevice(mac);  // deny device
+\`\`\``,
+      },
+      {
+        heading: "Dual NVS Persistence: Controller MAC & Pairing List",
+        body: `Device stores 1 MAC (its controller):
+
+\`\`\`cpp
+void loadPairing() {
+  uint8_t controller_mac[6];
+  esp_err_t err = cfg.getBlob("controller_mac",
+                               controller_mac, 6);
+  if (err == ESP_OK) {
+    memcpy(_controller_mac, controller_mac, 6);
+    _state = PairState::PAIRED;  // skip requesting
+  } else {
+    _state = PairState::UNPAIRED;
+  }
+}
+
+void savePairing() {
+  cfg.setBlob("controller_mac", _controller_mac, 6);
+  cfg.commit();
+}
+\`\`\`
+
+Controller stores up to 8 paired devices:
+
+\`\`\`cpp
+struct PairedDeviceRecord {
+  uint8_t mac[6];
+  DeviceRole role;
+  char name[16];
+};
+
+PairedDeviceRecord _paired_devices[8];
+
+void savePairedDevices() {
+  uint8_t buffer[8 * 32];
+  for (int i = 0; i < 8; i++) {
+    memcpy(&buffer[i*32], &_paired_devices[i], 32);
+  }
+  cfg.setBlob("paired_list", buffer, 8 * 32);
+}
+\`\`\``,
+      },
+      {
+        heading: "update() Function & State Machine",
+        body: `Called every few seconds from main loop:
+
+\`\`\`cpp
+void update() {
+  switch (_state) {
+    case PairState::UNPAIRED:
+      loadPairing();
+      if (_state == PairState::PAIRED) break;
+      _state = PairState::REQUESTING;
+      _request_start_us = esp_timer_get_time();
+      setLED(PairLED::FAST_BLINK);
+      // fall through
+
+    case PairState::REQUESTING:
+      broadcastPairRequest();
+      _state = PairState::WAITING;
+      setLED(PairLED::SLOW_BLINK);
+      break;
+
+    case PairState::WAITING:
+      if (receivedAccept()) {
+        _state = PairState::PAIRED;
+        savePairing();
+        setLED(PairLED::SOLID_ON);
+      } else if (receivedReject()) {
+        setLED(PairLED::TRIPLE_BLINK);
+        _state = PairState::REQUESTING;
+      } else if (timeoutElapsed()) {
+        _state = PairState::REQUESTING;
+      }
+      break;
+
+    case PairState::PAIRED:
+      setLED(PairLED::SOLID_ON);
+      break;
+  }
+}
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "setup-wizard-deep",
+    title: "Setup Wizard — Code Walkthrough",
+    icon: "🪄",
+    subtitle: "LVGL screens and first-boot detection",
+    sections: [
+      {
+        heading: "WizardStep Enum & LVGL Screen Management",
+        body: `Six wizard steps:
+
+\`\`\`cpp
+enum class WizardStep {
+  WELCOME = 0,
+  DEVICE_NAME,
+  DEVICE_ROLE,
+  ROOMS,
+  ROOM_ASSIGNMENT,
+  COMPLETE
+};
+
+class SetupWizard {
+  lv_obj_t* _screen;           // main screen object
+  lv_obj_t* _keyboard;          // text input
+  WizardStep _current_step;
+
+  void create_step_screen(WizardStep step) {
+    // Destroy old screen
+    if (_screen) lv_obj_del(_screen);
+
+    // Create new screen
+    _screen = lv_obj_create(nullptr);
+    lv_obj_set_style_bg_color(_screen, colors.bg,
+                               LV_PART_MAIN);
+
+    switch (step) {
+      case WizardStep::WELCOME:
+        addWelcomeContent();
+        break;
+      case WizardStep::DEVICE_NAME:
+        addNameInputScreen();
+        break;
+    }
+
+    lv_scr_load(_screen);  // display it
+  }
+};
+\`\`\`
+
+SetupWizard takes over the display. LVGL callbacks are static, forwarded to singleton instance().`,
+      },
+      {
+        heading: "DeviceNameEntry & RoomEntry Structures",
+        body: `\`\`\`cpp
+struct DeviceNameEntry {
+  uint8_t mac[6];
+  char name[16];
+  DeviceRole role;
+  bool active;
+};
+
+struct RoomEntry {
+  char name[16];
+  bool device_assigned[8];  // which devices in this room?
+  uint8_t device_count;
+};
+
+const uint8_t MAX_WIZARD_DEVICES = 8;
+const uint8_t MAX_WIZARD_ROOMS = 4;
+
+DeviceNameEntry _devices[MAX_WIZARD_DEVICES];
+RoomEntry _rooms[MAX_WIZARD_ROOMS];
+uint8_t _device_count = 0;
+uint8_t _room_count = 0;
+\`\`\``,
+      },
+      {
+        heading: "Static Callbacks & Instance Forwarding",
+        body: `LVGL requires static callbacks. SetupWizard forwards to instance():
+
+\`\`\`cpp
+class SetupWizard {
+  static SetupWizard* _instance;
+
+public:
+  static SetupWizard& instance() {
+    if (!_instance) _instance = new SetupWizard();
+    return _instance;
+  }
+
+private:
+  static void button_callback(lv_event_t* e) {
+    SetupWizard& wiz = instance();
+    lv_event_code_t code = lv_event_get_code(e);
+
+    if (code == LV_EVENT_CLICKED) {
+      wiz.on_button_clicked(e);
+    }
+  }
+
+  void on_button_clicked(lv_event_t* e) {
+    // Instance method
+    nextStep();
+  }
+};
+\`\`\``,
+      },
+      {
+        heading: "finishSetup(): Persistence & Callback",
+        body: `When user taps Finish:
+
+\`\`\`cpp
+void finishSetup() {
+  // Write collected data to NVS & RoomRegistry
+  ConfigStore& cfg = ConfigStore::instance();
+  RoomRegistry& rooms = RoomRegistry::instance();
+
+  // Save device config
+  for (int i = 0; i < _device_count; i++) {
+    if (_devices[i].active) {
+      cfg.setString("dev_name", _devices[i].name);
+      cfg.setU8("dev_role", (uint8_t)_devices[i].role);
+    }
+  }
+
+  // Create rooms and assign devices
+  for (int i = 0; i < _room_count; i++) {
+    int room_id = rooms.createRoom(_rooms[i].name);
+    for (int d = 0; d < MAX_WIZARD_DEVICES; d++) {
+      if (_rooms[i].device_assigned[d]) {
+        rooms.assignDevice(room_id, _devices[d].mac);
+      }
+    }
+  }
+
+  rooms.save();
+  cfg.setBool("configured", true);  // never show wizard again
+  cfg.commit();
+
+  // Call completion callback
+  if (_done_cb) {
+    _done_cb();  // void(*)(), raw function pointer
+  }
+
+  // Destroy wizard screen
+  lv_obj_del(_screen);
+}
+
+typedef void (*WizardDoneCb)();
+void setDoneCallback(WizardDoneCb cb) { _done_cb = cb; }
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "provision-portal-deep",
+    title: "Provision Portal — Code Walkthrough",
+    icon: "📶",
+    subtitle: "Captive portal and blocking provisioning",
+    sections: [
+      {
+        heading: "Minimal Class API & Blocking begin()",
+        body: `ProvisionPortal is the lightest system component:
+
+\`\`\`cpp
+class ProvisionPortal {
+  static ProvisionPortal* _instance;
+
+  volatile bool _configured;
+  esp_netif_t* _ap_netif;
+  httpd_handle_t _server;
+
+public:
+  static ProvisionPortal& instance();
+
+  void begin();           // blocks until configured
+  void begin_async();     // non-blocking
+  bool isConfigured();    // check status
+};
+
+// Usage:
+ProvisionPortal& portal = ProvisionPortal::instance();
+portal.begin();  // BLOCKS until user submits form!
+\`\`\``,
+      },
+      {
+        heading: "AP Creation & Default Credentials",
+        body: `\`\`\`cpp
+void startAP() {
+  // Get device MAC last 4 bytes (hex)
+  uint8_t mac[6];
+  esp_efuse_mac_get_default(mac);
+
+  // SSID: SmartHome-XXYYZZ
+  char ssid[32];
+  snprintf(ssid, sizeof(ssid), "SmartHome-%02X%02X%02X",
+           mac[3], mac[4], mac[5]);
+
+  wifi_config_t wifi_config = {};
+  strcpy((char*)wifi_config.ap.ssid, ssid);
+  strcpy((char*)wifi_config.ap.password, "12345678");
+  wifi_config.ap.ssid_len = strlen(ssid);
+  wifi_config.ap.channel = 1;
+  wifi_config.ap.authmode = WIFI_AUTH_WPA_WPA2_PSK;
+  wifi_config.ap.max_connection = 4;
+
+  esp_wifi_set_mode(WIFI_MODE_AP);
+  esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
+  esp_wifi_start();
+}
+\`\`\``,
+      },
+      {
+        heading: "Three HTTP Handlers",
+        body: `\`\`\`cpp
+// 1. Root: serve config form
+esp_err_t handleRoot(httpd_req_t *req) {
+  const char html[] = R"html(
+    <form method="POST" action="/submit">
+      <input name="ssid" placeholder="WiFi SSID">
+      <input name="password" type="password">
+      <input name="dev_name" placeholder="Device Name">
+      <select name="dev_role">
+        <option value="1">Controller</option>
+        <option value="2">Light</option>
+        <option value="3">Sensor</option>
+      </select>
+      <button type="submit">Save</button>
+    </form>
+  )html";
+
+  httpd_resp_send(req, html, strlen(html));
+  return ESP_OK;
+}
+
+// 2. Submit: parse form, save, signal completion
+esp_err_t handleSubmit(httpd_req_t *req) {
+  // Parse POST data
+  char buf[100];
+  httpd_req_recv(req, buf, sizeof(buf) - 1);
+
+  // Extract fields, save to ConfigStore
+  ConfigStore& cfg = ConfigStore::instance();
+  cfg.setString("wifi_ssid", ssid);
+  cfg.setString("wifi_pass", password);
+  cfg.setString("dev_name", dev_name);
+  cfg.setU8("dev_role", dev_role);
+  cfg.setBool("configured", true);
+  cfg.commit();
+
+  // Signal completion
+  _configured = true;
+
+  httpd_resp_sendstr(req, "Saved!");
+  return ESP_OK;
+}
+
+// 3. Captive portal redirect
+esp_err_t handleCaptiveRedirect(httpd_req_t *req) {
+  httpd_resp_set_status(req, "302 Found");
+  httpd_resp_set_hdr(req, "Location", "http://192.168.4.1/");
+  httpd_resp_send(req, nullptr, 0);
+  return ESP_OK;
+}
+\`\`\``,
+      },
+      {
+        heading: "Blocking begin() & Captive Portal Trick",
+        body: `\`\`\`cpp
+void begin() {
+  startAP();
+  startHTTPServer();
+
+  // Block until configured
+  while (!_configured) {
+    vTaskDelay(100 / portTICK_PERIOD_MS);
+  }
+
+  // Stop server, return
+  httpd_stop(_server);
+}
+
+// Captive portal: intercept connectivity check URLs
+//
+// When phone connects to WiFi AP, it checks internet by pinging:
+//  - captive.apple.com/hotspot.html (iPhone)
+//  - connectivitycheck.gstatic.com/generate_204 (Android)
+//  - msftconnecttest.com/ncsi.txt (Windows)
+//
+// Our HTTP server catches ALL and returns 302 redirect
+// to 192.168.4.1. Phone's WiFi settings auto-open browser.
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "event-logger-deep",
+    title: "Event Logger — Code Walkthrough",
+    icon: "📊",
+    subtitle: "Ring buffer internals and JSON export",
+    sections: [
+      {
+        heading: "Ring Buffer Structure & Memory Layout",
+        body: `Fixed ring buffer (no heap allocation):
+
+\`\`\`cpp
+const uint8_t RING_SIZE = 64;
+
+struct EventEntry {
+  bool valid;                // was this slot ever written?
+  uint32_t timestamp_ms;     // milliseconds since boot
+  uint8_t severity;          // DEBUG, INFO, WARN, ERROR, ALERT
+  uint8_t category;          // USER_DEFINED enum
+  uint8_t source_mac[6];     // which device generated this
+  char message[48];          // null-terminated string
+};
+
+EventEntry _ring[RING_SIZE];  // 64 slots
+uint8_t _head = 0;            // write position
+uint64_t _total_count = 0;    // total writes (wraps)
+\`\`\`
+
+Memory: 64 entries × ~64 bytes = ~4 KB. Tiny.`,
+      },
+      {
+        heading: "log() With Format Checking",
+        body: `\`\`\`cpp
+void log(uint8_t severity, uint8_t category,
+         const uint8_t src_mac[6],
+         const char* fmt, ...)
+  __attribute__((format(printf, 4, 5))) {
+
+  if (severity < DEBUG || severity > ALERT) return;
+
+  EventEntry& entry = _ring[_head];
+  entry.valid = true;
+  entry.timestamp_ms = esp_timer_get_time() / 1000;
+  entry.severity = severity;
+  entry.category = category;
+  memcpy(entry.source_mac, src_mac, 6);
+
+  // Format string (safe, 48 char limit)
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(entry.message, sizeof(entry.message),
+            fmt, args);
+  va_end(args);
+
+  _head = (_head + 1) % RING_SIZE;  // wrap
+  _total_count++;
+}
+
+// __attribute__((format(printf, 4, 5))) tells compiler:
+// "parameter 4 is a printf format string, arguments start at 5"
+// Enables compile-time format string checking!
+\`\`\``,
+      },
+      {
+        heading: "addEntry() With Wrapping & Query Methods",
+        body: `\`\`\`cpp
+void addEntry(const EventEntry& e) {
+  _ring[_head] = e;
+  _head = (_head + 1) % RING_SIZE;
+  _total_count++;
+}
+
+// Query: get last N events
+uint8_t getRecent(uint8_t count, EventEntry* out) {
+  if (count > RING_SIZE) count = RING_SIZE;
+  uint8_t copied = 0;
+
+  // Walk backward from head-1
+  for (int i = 0; i < count && i < _total_count; i++) {
+    int idx = (_head - 1 - i + RING_SIZE) % RING_SIZE;
+    out[i] = _ring[idx];
+    copied++;
+  }
+  return copied;
+}
+
+// Filter by category
+uint8_t getByCategory(uint8_t cat, EventEntry* out,
+                      uint8_t max_count) {
+  uint8_t found = 0;
+  for (int i = 0; i < RING_SIZE && found < max_count; i++) {
+    if (_ring[i].valid && _ring[i].category == cat) {
+      out[found++] = _ring[i];
+    }
+  }
+  return found;
+}
+\`\`\``,
+      },
+      {
+        heading: "toJSON() & Web API Export",
+        body: `\`\`\`cpp
+void toJSON(char* buffer, size_t buf_len) {
+  // Build JSON array
+  snprintf(buffer, buf_len, "[");
+
+  EventEntry recent[16];
+  uint8_t count = getRecent(16, recent);
+
+  for (int i = 0; i < count; i++) {
+    char entry_json[200];
+    snprintf(entry_json, sizeof(entry_json),
+      R"({\"ts\":%u,\"sev\":%u,\"cat\":%u,\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\",\"msg\":\"%s\"}%s)",
+      recent[i].timestamp_ms,
+      recent[i].severity,
+      recent[i].category,
+      recent[i].source_mac[0],
+      recent[i].source_mac[1],
+      recent[i].source_mac[2],
+      recent[i].source_mac[3],
+      recent[i].source_mac[4],
+      recent[i].source_mac[5],
+      recent[i].message,
+      i < count - 1 ? "," : "");
+
+    strlcat(buffer, entry_json, buf_len);
+  }
+
+  strlcat(buffer, "]", buf_len);
+}
+
+// Web handler:
+esp_err_t handleLogsAPI(httpd_req_t* req) {
+  EventLogger& logger = EventLogger::instance();
+  char json[4096];
+  logger.toJSON(json, sizeof(json));
+
+  httpd_resp_set_type(req, "application/json");
+  httpd_resp_send(req, json, strlen(json));
+  return ESP_OK;
+}
+\`\`\``,
+      },
+      {
+        heading: "RAM-Only: Flash Cycles & Ephemeral Design",
+        body: `EventLogger is never persisted to NVS. Why?
+
+1. Flash wear: Every write wears flash. Logging 100s/day exhausts flash in months.
+2. Logs are ephemeral: They're debugging aids, not critical data. Losing them on reboot is fine.
+3. RAM is cheap: 4 KB is negligible.
+4. History API: Web dashboard periodically exports JSON while device runs, storing history server-side.
+
+If you need persistent logs, implement a web API endpoint that POSTs logs to a server while the device runs.`,
+      },
+    ],
+  },
+  {
+    id: "notify-deep",
+    title: "Notify — Code Walkthrough",
+    icon: "🔊",
+    subtitle: "LVGL banners and SSE web push",
+    sections: [
+      {
+        heading: "Dual Output: LVGL Banner + SSE Callback",
+        body: `Notify outputs to two targets:
+
+1. Display (LVGL banner widget) — visible only on touchscreen devices
+2. Web subscribers (SSE callback) — sent to all browser tabs
+
+\`\`\`cpp
+enum class NotifyType {
+  INFO,
+  SUCCESS,
+  WARNING,
+  ERROR_N      // ERROR_N to avoid ESP-IDF conflict
+};
+
+struct Notification {
+  NotifyType type;
+  char message[100];
+  uint32_t display_duration_ms;
+};
+
+typedef void (*NotifyWebPushCb)(const char* json);
+
+class Notify {
+  static Notify* _instance;
+
+  NotifyWebPushCb _web_push_cb;
+  lv_obj_t* _banner;
+  Queue<Notification> _queue;
+
+public:
+  void setWebPushCallback(NotifyWebPushCb cb) {
+    _web_push_cb = cb;
+  }
+
+  void show(NotifyType type, const char* msg,
+            uint32_t duration = 4000) {
+    Notification n = {type, {}, duration};
+    strncpy(n.message, msg, sizeof(n.message) - 1);
+    _queue.push(n);
+  }
+};
+\`\`\``,
+      },
+      {
+        heading: "Queue & History Ring Buffers",
+        body: `\`\`\`cpp
+const uint8_t QUEUE_SIZE = 8;
+const uint8_t HISTORY_SIZE = 16;
+
+Queue<Notification> _queue;  // pending notifications
+Notification _history[HISTORY_SIZE];  // past notifications
+uint8_t _history_head = 0;
+
+void queueNotification(Notification n) {
+  if (!_queue.push(n)) {
+    // Queue full, drop oldest
+  }
+
+  // Also add to history
+  _history[_history_head] = n;
+  _history_head = (_history_head + 1) % HISTORY_SIZE;
+}
+\`\`\``,
+      },
+      {
+        heading: "LVGL Banner Creation & Lifetime",
+        body: `\`\`\`cpp
+void displayBanner(const Notification& n) {
+  // Destroy old banner
+  if (_banner) {
+    lv_obj_del(_banner);
+    _banner = nullptr;
+  }
+
+  // Create new banner
+  _banner = lv_msgbox_create(nullptr, nullptr,
+                              n.message, nullptr, false);
+
+  // Style based on type
+  lv_color_t bg_color;
+  switch (n.type) {
+    case NotifyType::SUCCESS:
+      bg_color = lv_color_hex(0x34d399);
+      break;
+    case NotifyType::INFO:
+      bg_color = lv_color_hex(0x60a5fa);
+      break;
+    case NotifyType::WARNING:
+      bg_color = lv_color_hex(0xfbbf24);
+      break;
+    case NotifyType::ERROR_N:
+      bg_color = lv_color_hex(0xf87171);
+      break;
+  }
+  lv_obj_set_style_bg_color(_banner, bg_color,
+                             LV_PART_MAIN);
+}
+
+void update() {
+  // Called from main task ~every 100ms
+
+  // Check expiry of current banner
+  if (_banner) {
+    uint32_t duration = (intptr_t)lv_obj_get_user_data(
+      _banner);
+    // (track elapsed with timer, dismiss when expired)
+  }
+
+  // Process queue: dequeue next notification
+  if (!_banner && !_queue.empty()) {
+    Notification n = _queue.pop();
+    displayBanner(n);
+  }
+}
+\`\`\``,
+      },
+      {
+        heading: "Web Push via SSE Callback",
+        body: `\`\`\`cpp
+void show(NotifyType type, const char* msg) {
+  // Queue for display
+  queueNotification({type, msg, 4000});
+
+  // Web push immediately
+  if (_web_push_cb) {
+    char json[200];
+    const char* type_str = (type == NotifyType::SUCCESS ?
+      "success" : type == NotifyType::INFO ? "info" :
+      type == NotifyType::WARNING ? "warning" : "error");
+
+    snprintf(json, sizeof(json),
+      "data: {\"type\":\"%s\",\"message\":\"%s\","
+      "\"ts\":%u}\\n\\n",
+      type_str, msg, esp_timer_get_time() / 1000);
+
+    _web_push_cb(json);  // Server sends SSE
+  }
+}
+
+// Web server SSE handler:
+esp_err_t handleSSE(httpd_req_t* req) {
+  httpd_resp_set_type(req, "text/event-stream");
+  httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+  httpd_resp_set_hdr(req, "Connection", "keep-alive");
+
+  // Register request handle with Notify
+  Notify::instance().registerSSEClient(req);
+
+  // Client stays connected, receives updates
+  return ESP_OK;
+}
+\`\`\``,
+      },
+    ],
+  },
+  {
+    id: "sleep-manager-deep",
+    title: "Sleep Manager — Code Walkthrough",
+    icon: "🔋",
+    subtitle: "Deep sleep, RTC memory, and wake sources",
+    sections: [
+      {
+        heading: "Lightest Component: No Mutex, No Timer, No FreeRTOS",
+        body: `SleepManager is purely functional—just methods, no state. Called from app_main():
+
+\`\`\`cpp
+class SleepManager {
+  static SleepManager& instance() {
+    static SleepManager _inst;
+    return _inst;
+  }
+
+  // No _lock, no _timer, no task
+  // Pure methods that call esp_sleep_* APIs
+
+  esp_sleep_wakeup_cause_t getWakeReason();
+  bool isFirstBoot();
+  void enableTimerWake(uint32_t seconds);
+  void enableGPIOWake(uint32_t gpio_mask);
+  void sleepFor(uint32_t seconds);  // NEVER RETURNS
+};
+\`\`\`
+
+Why so minimal? Sleep management is one-way—once you sleep, you reboot. No background tasks needed.`,
+      },
+      {
+        heading: "WakeReason Enum & RTC_DATA_ATTR",
+        body: `\`\`\`cpp
+enum class WakeReason {
+  FIRST_BOOT,      // never slept before
+  TIMER,           // woke from timer
+  GPIO,            // external pin triggered
+  TOUCHPAD,        // capacitive touch
+  OTHER            // unknown reason
+};
+
+WakeReason getWakeReason() {
+  esp_sleep_wakeup_cause_t cause =
+    esp_sleep_get_wakeup_cause();
+
+  switch (cause) {
+    case ESP_SLEEP_WAKEUP_TIMER:
+      return WakeReason::TIMER;
+    case ESP_SLEEP_WAKEUP_EXT0:
+    case ESP_SLEEP_WAKEUP_EXT1:
+      return WakeReason::GPIO;
+    case ESP_SLEEP_WAKEUP_TOUCHPAD:
+      return WakeReason::TOUCHPAD;
+    default:
+      return WakeReason::OTHER;
+  }
+}
+
+bool isFirstBoot() {
+  return getWakeReason() != WakeReason::TIMER &&
+         getWakeReason() != WakeReason::GPIO;
+}
+
+// RTC memory survives deep sleep
+RTC_DATA_ATTR uint32_t boot_count = 0;
+
+void incrementBootCount() {
+  boot_count++;  // persists across sleep/wake cycles
+}
+\`\`\`
+
+RTC_DATA_ATTR allocates in the tiny RTC SRAM (~8 KB), which survives deep sleep.`,
+      },
+      {
+        heading: "Timer & GPIO Wake Sources",
+        body: `\`\`\`cpp
+void enableTimerWake(uint32_t seconds) {
+  uint64_t microseconds = seconds * 1000000ULL;
+  esp_sleep_enable_timer_wakeup(microseconds);
+
+  // ESP32 has a 48-bit RTC timer
+  // Max: ~140 years, no overflow in practice
+}
+
+void enableGPIOWake(uint32_t gpio_num, bool level = 1) {
+  // ext0: single pin, edge-triggered
+  esp_sleep_enable_ext0_wakeup((gpio_num_t)gpio_num,
+                                level);
+}
+
+void enableGPIOWakeMulti(uint64_t gpio_mask,
+  esp_sleep_ext1_wakeup_mode_t mode) {
+  // ext1: multiple pins, bitmask
+  // mode: ESP_EXT1_WAKEUP_ANY (OR),
+  //       ESP_EXT1_WAKEUP_ALL (AND)
+  esp_sleep_enable_ext1_wakeup(gpio_mask, mode);
+
+  // Example: wake on button (GPIO 0) OR sensor (GPIO 35)
+  // enableGPIOWakeMulti((1ULL << 0) | (1ULL << 35),
+  //                     ESP_EXT1_WAKEUP_ANY);
+}
+
+// Combine wakeup sources:
+enableTimerWake(30);          // wake in 30 seconds
+enableGPIOWake(0);            // OR on button press
+// Device wakes if EITHER happens first
+\`\`\``,
+      },
+      {
+        heading: "sleepFor() & Pre-Sleep Callback",
+        body: `\`\`\`cpp
+typedef void (*PreSleepCb)();
+
+class SleepManager {
+  static PreSleepCb _pre_sleep_cb;
+
+public:
+  void setPreSleepCallback(PreSleepCb cb) {
+    _pre_sleep_cb = cb;
+  }
+
+  void sleepFor(uint32_t seconds) {
+    // Configure timer wake
+    enableTimerWake(seconds);
+
+    // Call pre-sleep hook
+    if (_pre_sleep_cb) {
+      _pre_sleep_cb();
+    }
+
+    // Go to sleep
+    // WARNING: this is a no-return function!
+    esp_deep_sleep_start();
+
+    // This line is never reached
+    while (true);  // unreachable, but good for analysis
+  }
+};
+
+// Usage in app_main():
+void app_main() {
+  // Initialize components
+  SleepManager& sleep = SleepManager::instance();
+  DeviceRegistry& reg = DeviceRegistry::instance();
+
+  sleep.setPreSleepCallback([]() {
+    // Last chance to send data
+    reg.sendHeartbeat();
+  });
+
+  // Main work
+  float temp = readSensor();
+  broadcastTemperature(temp);
+
+  // Sleep for 30 seconds, wake on button or timer
+  sleep.enableGPIOWake(BUTTON_GPIO);
+  sleep.sleepFor(30);
+  // Never returns!
+}
+
+// On wake, app_main() runs again from top
+\`\`\``,
+      },
+      {
+        heading: "Light Sleep Disadvantage: Why Deep Sleep Only",
+        body: `Light sleep exists but is NOT used in this system. Why?
+
+**Light Sleep:**
+- CPU pauses, RAM stays powered
+- Can wake from interrupt
+- Resumes where it left off
+- Lower power than active (~10-15 mA)
+
+**Deep Sleep:**
+- Everything off, only RTC awake
+- Full reboot on wake
+- Highest power savings (~10 µA)
+
+The system uses only deep sleep because:
+1. Sensor devices don't need fast wake—30s sleep is fine
+2. Full reboot = cleaner state (no stuck locks, dangling connections)
+3. Simpler code (no light-sleep edge cases)
+4. RTC memory survives boot count, last reading timestamp, etc.
+
+If you needed sub-second responsiveness, light sleep + multiple wake sources would be needed. But most battery sensors are coarse-grained (read every 30s), so deep sleep is optimal.`,
+      },
+    ],
+  },
+];
+
+const QUIZZES = {
+  architecture: [
+    { q: "What does the deleted copy/assign operator prevent?", options: ["Compilation errors", "Accidental duplication of singleton instances", "Memory leaks", "Function overloading"], answer: 1, explain: "Declaring copy constructor and assignment operator as deleted makes it a compile error if someone tries to copy the singleton, enforcing the singleton pattern." },
+    { q: "What is the purpose of static_assert in MessagePacket?", options: ["Check sizeof at runtime", "Prevent invalid data at compile time", "Verify packet payload", "Enable encryption"], answer: 1, explain: "static_assert(sizeof(MessagePacket)==32) fires at compile time if struct size changes due to accidental padding, catching layout bugs before they break the system." },
+    { q: "Why does ConfigStore use the mutable keyword on const methods?", options: ["It's a typo", "To allow const methods to lock/unlock the mutex", "To hide internal state", "To skip synchronization"], answer: 1, explain: "mutable SemaphoreHandle_t allows const methods like findByMac() to acquire the lock internally. Public interface is const (read-only), internal locking is hidden." },
+    { q: "What error handling pattern does ESP-IDF use instead of exceptions?", options: ["Return codes (esp_err_t)", "Errno globals", "Signal handlers", "Longjmp"], answer: 0, explain: "ESP-IDF uses esp_err_t return values. No exceptions means no unwinding, smaller binary, predictable on embedded systems. Developers must check every return value." },
+  ],
+  "message-protocol-deep": [
+    { q: "What does the magic number 0x534D4D53 in MessagePacket represent?", options: ["Encryption key", "Protocol version", "SMMS (SmartMsg)—proves packet is from our system", "Random noise filter"], answer: 2, explain: "0x534D4D53 is 'SMMS' in ASCII. First 4 bytes of every message. Receiver checks this to reject random wireless noise." },
+    { q: "How many command IDs are reserved in the 0xF0-0xFF range?", options: ["0 (reserved, never used)", "1 (F0 only)", "16 (F0-FF for custom expansion)", "unlimited"], answer: 2, explain: "0xF0-0xFF is reserved for future custom commands. Organizing by ranges (0x00, 0x10, 0x20, etc.) allows adding new commands without renumbering old ones." },
+    { q: "What happens when a device receives a COMMAND and the handler returns AckStatus::BUSY?", options: ["Device reboots", "Auto-sends ACK with BUSY status", "Command is queued for later", "Device goes offline"], answer: 1, explain: "All AckStatus values (OK, FAIL, UNKNOWN_CMD, BUSY, NOT_SUPPORTED) auto-send an ACK packet back. The sender matches seq_num to know which command got which response." },
+    { q: "What does 'transport agnostic' mean for MessageProtocol?", options: ["It works over all transports equally", "It doesn't know or care HOW packets travel—same 32 bytes work over ESP-NOW, WiFi, LoRa, BLE", "It automatically picks the best transport", "It requires WiFi"], answer: 1, explain: "The protocol doesn't hardcode ESP-NOW or WiFi. You register send functions for whichever transports you have. Same packet goes out all of them." },
+    { q: "What happens when you call sendCommand() with multiple registered transports?", options: ["It picks one at random", "It sends on all of them simultaneously for redundancy", "It fails with an error", "It queues them"], answer: 1, explain: "Broadcasting on all transports simultaneously increases reliability—if one transport fails, another might succeed. Redundancy is cheap." },
+  ],
+  "device-registry-deep": [
+    { q: "Why does AnnouncementPacket use a DIFFERENT magic (0x534D4854) than MessageProtocol (0x534D4D53)?", options: ["Accidental bug", "To distinguish packet types—announcements vs messages", "For encryption", "No reason, they're the same"], answer: 1, explain: "Different magics let the receiver quickly identify packet type: 0x534D4D53='SMMS' (messages), 0x534D4854='SMHT' (announcements). No need to parse further." },
+    { q: "What does the state_flags bitmask 0x0B represent?", options: ["Only ONLINE", "ONLINE | CONFIGURED | LOW_BATTERY (0x01|0x02|0x08)", "Only ERROR", "UNKNOWN"], answer: 1, explain: "0x01=ONLINE, 0x02=CONFIGURED, 0x08=LOW_BATTERY. OR them together: 0x01|0x02|0x08=0x0B. Bitmasks let you pack multiple bools into one byte." },
+    { q: "How many FreeRTOS timers does DeviceRegistry use and for what?", options: ["None (uses tasks)", "1 (heartbeat only)", "2 (_heartbeat_timer broadcasts every 5s, _stale_timer checks every 1s)", "3 or more"], answer: 2, explain: "_heartbeat_timer broadcasts your identity periodically. _stale_timer watches for devices that haven't announced in 30s and marks them OFFLINE, firing DEVICE_LEFT callbacks." },
+    { q: "How is fw_version packed into 16 bits from major.minor?", options: ["major * minor", "(major << 8) | minor, e.g., v1.2 = 0x0102", "Stored separately as bytes", "Not packed, takes 32 bits"], answer: 1, explain: "fw_version = (major << 8) | minor. v1.2 becomes 0x0102. Unpacking: major = (fw>>8), minor = (fw&0xFF). Saves space in 32-byte packet." },
+  ],
+  "config-store-deep": [
+    { q: "What does nvs_commit() do?", options: ["Opens a new NVS session", "Flushes RAM buffer to SPI flash—critical!", "Encrypts data", "Closes the namespace"], answer: 1, explain: "Without nvs_commit(), changes stay in RAM. On reboot, they're lost. commit() writes to flash so data survives power cycles." },
+    { q: "Why does ConfigStore bitcast floats to uint32_t?", options: ["Floats are too slow", "NVS has no native float type", "To compress data", "Security reason"], answer: 1, explain: "ESP-IDF's NVS supports int8/16/32/64, strings, blobs—but not floats. memcpy bitcast converts float ↔ uint32_t using the same bit pattern." },
+    { q: "What is the max length of an NVS key?", options: ["8 characters", "15 characters", "32 characters", "unlimited"], answer: 1, explain: "NVS key limit is 15 characters. That's why keys are short: 'dev_name', 'pair_mac_1', etc. Design constraint of the ESP-IDF NVS API." },
+    { q: "What happens when you call eraseAll() without commit()?", options: ["Nothing, data stays", "Data is erased but only in RAM—lost on reboot", "Data is erased from flash immediately", "Error returned"], answer: 1, explain: "eraseAll() removes keys from the RAM buffer. commit() writes that removal to flash. Without commit(), reboot restores old data from flash!" },
+  ],
+  "room-registry-deep": [
+    { q: "Why does assignDevice() auto-move a device from old room to new room?", options: ["Prevents duplicates—device can't be in 2 rooms", "Saves on NVS space", "User convenience", "Required by FreeRTOS"], answer: 0, explain: "A device's location should be unambiguous. Moving it from Kitchen to Garage removes it from Kitchen to prevent conflict." },
+    { q: "What does RoomDeviceInfo's nullable entry pointer mean?", options: ["Device is broken", "Device is offline (not in DeviceRegistry yet)", "Room is empty", "Memory allocation failed"], answer: 1, explain: "RoomDeviceInfo.entry = NULL means the device's MAC is assigned to a room, but it hasn't announced yet (not seen by DeviceRegistry), so it's offline." },
+    { q: "How are room assignments persisted across reboots?", options: ["They aren't, you reconfigure on each boot", "Serialized as a single NVS blob containing all 8 RoomSlots", "Stored in flash individually", "EEPROM only"], answer: 1, explain: "save() packs all 8 RoomSlots into one binary blob and stores in NVS. load() deserializes on startup. Prevents 8 separate NVS keys." },
+  ],
+  "scene-engine-deep": [
+    { q: "What's the difference between 'always fire' and 'one-shot' rules?", options: ["One-shot is always better", "Always-fire: fires every eval while condition true. One-shot: fires only on FALSE→TRUE edge.", "Same thing, different name", "Always-fire uses more battery"], answer: 1, explain: "Without one-shot, 'temp>30 then fan on' sends ON every evaluation. With one-shot, only sends once when temp crosses 30, then resets when temp drops below 30." },
+    { q: "How many rules can SceneEngine hold?", options: ["4", "8", "16", "unlimited"], answer: 2, explain: "MAX_RULES = 16. Fixed array in RAM (no malloc). Grows dynamically would be risky on embedded—fixed limits are safer." },
+    { q: "What does 'lazy device lookup' in executeAction() mean?", options: ["Lookup is slow", "Device is looked up at rule-fire time, not at rule-creation time", "Device lookup is disabled", "Cached from boot"], answer: 1, explain: "When rule fires, executeAction() calls reg.findByRole() fresh. If device was offline at rule creation but came online later, lazy lookup finds it now." },
+  ],
+  "scheduler-deep": [
+    { q: "Which task type needs NTP or manual clock set to work?", options: ["INTERVAL", "TIME_OF_DAY", "ONE_SHOT", "All equally"], answer: 1, explain: "INTERVAL counts elapsed time (no clock needed). ONE_SHOT uses elapsed time from now. TIME_OF_DAY needs actual hour:minute from a clock source (NTP or setTime())." },
+    { q: "What happens to a ONE_SHOT task after it fires?", options: ["It repeats forever", "It auto-removes itself from the task list", "It pauses indefinitely", "Device reboots"], answer: 1, explain: "One-shot tasks fire once (when now >= fire_at_us) then call removeTask(). Like a kitchen timer—rings once, done." },
+    { q: "How does the 'soft clock' work without battery-backed RTC?", options: ["It reads from internet every second", "Stores esp_timer snapshot at setTime(), calculates current = base + elapsed", "Doesn't work", "Uses WiFi NTP"], answer: 1, explain: "setTime() records esp_timer microseconds + actual time. getCurrentTime() = base_time + (now_esp_timer - base_esp_timer) / 1_000_000. Works until next reboot." },
+  ],
+  "auto-pair-deep": [
+    { q: "What's the complete pairing state sequence?", options: ["PAIRED → UNPAIRED", "UNPAIRED → REQUESTING → WAITING → PAIRED (or loop back)", "REQUESTING → PAIRED only", "LINEAR flow with no branching"], answer: 1, explain: "UNPAIRED → REQUESTING (broadcast) → WAITING → PAIRED (or REJECTED, then loop). Can timeout in WAITING and retry." },
+    { q: "Where is the paired controller's MAC stored on a device?", options: ["Only RAM, lost on reboot", "NVS flash, survives reboot—loadPairing() checks at boot", "In the controller only", "SD card"], answer: 1, explain: "Saved as NVS blob 'controller_mac'. On next boot, device checks NVS first—if paired MAC exists, skip the whole broadcast cycle." },
+    { q: "What does PairLED::FAST_BLINK indicate?", options: ["Paired successfully", "Device actively broadcasting pair requests", "Error/rejection", "Low battery"], answer: 1, explain: "LED states: OFF=idle, FAST_BLINK=requesting, SLOW_BLINK=waiting, SOLID_ON=paired, TRIPLE_BLINK=rejected (will retry)." },
+  ],
+  "setup-wizard-deep": [
+    { q: "When does the Setup Wizard run?", options: ["Every boot", "Only if CONFIGURED=false in NVS (first boot)", "When WiFi fails", "Never, it's optional"], answer: 1, explain: "At boot, check NVS key 'configured'. If false/missing, run wizard. After finish, set configured=true—wizard never runs again unless factory reset." },
+    { q: "What does finishSetup() do with collected data?", options: ["Displays it only", "Writes to NVS, creates rooms, sets CONFIGURED=true, calls done callback", "Deletes it", "Sends to cloud"], answer: 1, explain: "Persists everything to NVS and RoomRegistry, then calls the done callback. Callback builds normal UI (non-wizard), wizard screen is destroyed." },
+    { q: "Which devices can use the Setup Wizard?", options: ["All devices", "Only touchscreen controllers (have LVGL display)", "Only sensors", "Only WiFi devices"], answer: 1, explain: "Wizard needs LVGL on a display (like ILI9341 on a controller). Devices without screens use Provision Portal instead." },
+  ],
+  "provision-portal-deep": [
+    { q: "How does begin() work in ProvisionPortal?", options: ["Returns immediately", "Blocks until user submits config form, then returns", "Runs forever", "Non-blocking, separate thread"], answer: 1, explain: "begin() creates AP + HTTP server, then blocks in a loop: while(!_configured) vTaskDelay(). Only returns when HTTP handler sets _configured=true." },
+    { q: "What's the captive portal trick?", options: ["Hacking WiFi", "Intercepting phone connectivity-check URLs and redirecting to 192.168.4.1", "Using Bluetooth", "DNS spoofing only"], answer: 1, explain: "Phones ping captive.apple.com, connectivitycheck.gstatic.com, etc. to detect internet. Your HTTP server intercepts ALL requests and returns 302 redirect. Phone auto-opens config page." },
+    { q: "What IP address does the AP serve config from?", options: ["192.168.1.1", "192.168.4.1 (default for ESP32 AP mode)", "10.0.0.1", "127.0.0.1"], answer: 1, explain: "192.168.4.1 is the default IP for soft-AP on ESP32. Hardcoded in WiFi driver, configurable but not usually changed." },
+  ],
+  "event-logger-deep": [
+    { q: "What data structure does EventLogger use?", options: ["Linked list", "Ring buffer (fixed 64 entries, circular)", "Heap array", "Flash-based"], answer: 1, explain: "Fixed-size ring buffer: _ring[64]. When full, oldest entry overwrites. No dynamic allocation, no fragmentation—safe for embedded." },
+    { q: "What are the 5 severity levels?", options: ["LOW/MED/HIGH", "DEBUG/INFO/WARN/ERROR/ALERT", "1/2/3/4/5", "TRACE/DEBUG/INFO/WARN/ERROR"], answer: 1, explain: "DEBUG (0, noisy), INFO (1, normal), WARN (2, unusual), ERROR (3, failed), ALERT (4, needs immediate attention)." },
+    { q: "Why not persist logs to NVS flash?", options: ["No space", "Flash wear: every write wears flash. Logs are ephemeral. Better to export to server via web API.", "Too slow", "Unnecessary encryption"], answer: 1, explain: "Flash has limited write cycles (~100k). Logging 100s/day would exhaust flash in weeks. Logs are debugging aids, not critical. Export via web API while device runs." },
+  ],
+  notify: [
+    { q: "How does Notify differ from EventLogger?", options: ["They're identical", "Logger = silent history, Notify = visible banner + web push", "Logger is faster", "Notify stores to disk"], answer: 1, explain: "Logger silently records to ring buffer (diary). Notify shows LVGL banners on screen (if available) and sends SSE to web browsers (if callback set)." },
+    { q: "How long does a notification banner display by default?", options: ["1 second", "4 seconds (configurable)", "10 seconds", "Until manually dismissed"], answer: 1, explain: "Default duration is 4000 ms. setDisplayDuration() changes it. After timeout, banner auto-dismisses and next queued notification displays." },
+    { q: "What technology delivers notifications to web dashboard?", options: ["WebSocket", "SSE (Server-Sent Events)—one-way server→browser push", "Long polling", "Email"], answer: 1, explain: "SSE is lighter than WebSocket (one-way only). Server sends JSON events to subscribed browsers. Browser reconnects if connection drops." },
+  ],
+  "sleep-manager-deep": [
+    { q: "What happens when esp_deep_sleep_start() is called?", options: ["Returns after sleep", "Never returns—full shutdown, full reboot on wake", "Pauses CPU briefly", "Puts WiFi to sleep only"], answer: 1, explain: "Deep sleep is one-way: everything turns off except RTC. On wake (timer/GPIO), full reboot—app_main() runs from scratch. That's why RTC memory is needed for boot count." },
+    { q: "How much power does deep sleep use vs active?", options: ["2x less", "10x less", "~100x less", "~10,000x less (~100mA → ~10µA)"], answer: 3, explain: "Active ≈100mA, deep sleep ≈10µA. That's 10,000x reduction. With 30s sleep cycle: wake 300ms (busy), sleep 30s. Only 1% duty cycle = months of battery." },
+    { q: "What survives deep sleep?", options: ["All RAM", "RTC memory only (declared with RTC_DATA_ATTR)", "WiFi connection", "Variable state from app_main()"], answer: 1, explain: "RTC_DATA_ATTR variables survive deep sleep. Regular RAM, WiFi, tasks—all gone. Use RTC for boot count, last reading timestamp, etc." },
+    { q: "What's typical sensor duty cycle with 30s sleep?", options: ["50% awake", "10% awake", "~1% (300ms wake / 30000ms cycle)", "0.01%"], answer: 2, explain: "Wake: read sensor + send (~300ms). Sleep: 30s. 300/30000 = 0.01 = 1% awake. Massive battery savings for periodic sensors." },
+  ],
+};
+
+const colors = {
+  bg: "#0f1117",
+  sidebar: "#161922",
+  sidebarHover: "#1e2233",
+  sidebarActive: "#252a3a",
+  card: "#1a1d2b",
+  cardBorder: "#2a2e3f",
+  accent: "#6c63ff",
+  accentSoft: "rgba(108,99,255,0.12)",
+  text: "#e4e4e7",
+  textDim: "#8b8fa3",
+  textMuted: "#5a5e73",
+  heading: "#f0f0f5",
+  codeBg: "#12141e",
+  codeBorder: "#2a2e3f",
+  diagramBg: "#12141e",
+  success: "#34d399",
+  warning: "#fbbf24",
+  danger: "#f87171",
+  info: "#60a5fa",
+};
+
+function Quiz({ questions, topicId }) {
+  const [current, setCurrent] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [showResult, setShowResult] = useState(false);
+  const [score, setScore] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const [answers, setAnswers] = useState([]);
+
+  useEffect(() => {
+    setCurrent(0); setSelected(null); setShowResult(false);
+    setScore(0); setFinished(false); setAnswers([]);
+  }, [topicId]);
+
+  if (!questions || questions.length === 0) return null;
+
+  const q = questions[current];
+  const total = questions.length;
+  const isCorrect = selected === q.answer;
+
+  const handleSelect = (idx) => {
+    if (showResult) return;
+    setSelected(idx);
+  };
+
+  const handleCheck = () => {
+    if (selected === null) return;
+    setShowResult(true);
+    const correct = selected === q.answer;
+    if (correct) setScore((s) => s + 1);
+    setAnswers((a) => [...a, { selected, correct: q.answer, isCorrect: correct }]);
+  };
+
+  const handleNext = () => {
+    if (current < total - 1) {
+      setCurrent((c) => c + 1);
+      setSelected(null);
+      setShowResult(false);
+    } else {
+      setFinished(true);
+    }
+  };
+
+  const handleRetry = () => {
+    setCurrent(0); setSelected(null); setShowResult(false);
+    setScore(0); setFinished(false); setAnswers([]);
+  };
+
+  if (finished) {
+    const pct = Math.round((score / total) * 100);
+    const passed = pct >= 70;
+    return (
+      React.createElement("div", { style: { background: colors.card, border: `1px solid ${colors.cardBorder}`, borderRadius: 12, padding: 32, marginTop: 48, textAlign: "center" } },
+        React.createElement("div", { style: { fontSize: 48, marginBottom: 16 } }, passed ? "🎉" : "📚"),
+        React.createElement("div", { style: { fontSize: 22, fontWeight: 700, color: colors.heading, marginBottom: 8 } },
+          passed ? "Quiz Passed!" : "Keep Learning!"),
+        React.createElement("div", { style: { fontSize: 36, fontWeight: 700, color: passed ? colors.success : colors.warning, marginBottom: 8 } },
+          `${score}/${total}`),
+        React.createElement("div", { style: { fontSize: 14, color: colors.textDim, marginBottom: 24 } },
+          `${pct}% correct ${passed ? "— great understanding!" : "— review the material and try again"}`),
+        React.createElement("div", { style: { textAlign: "left", marginBottom: 24 } },
+          questions.map((qu, i) => {
+            const a = answers[i];
+            return React.createElement("div", { key: i, style: {
+              display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0",
+              borderBottom: i < total - 1 ? `1px solid ${colors.cardBorder}` : "none",
+            } },
+              React.createElement("span", { style: { fontSize: 16, flexShrink: 0, marginTop: 1 } },
+                a && a.isCorrect ? "✅" : "❌"),
+              React.createElement("div", { style: { flex: 1 } },
+                React.createElement("div", { style: { fontSize: 13, color: colors.text, marginBottom: 2 } }, qu.q),
+                a && !a.isCorrect && React.createElement("div", { style: { fontSize: 12, color: colors.textDim } },
+                  `Correct: ${qu.options[qu.answer]}`)
+              )
+            );
+          })
+        ),
+        React.createElement("button", { onClick: handleRetry, style: {
+          background: colors.accentSoft, border: `1px solid ${colors.accent}`,
+          color: colors.accent, borderRadius: 8, padding: "10px 24px",
+          cursor: "pointer", fontSize: 14, fontWeight: 600,
+        } }, "Retry Quiz")
+      )
+    );
+  }
+
+  return (
+    React.createElement("div", { style: { background: colors.card, border: `1px solid ${colors.cardBorder}`, borderRadius: 12, padding: 28, marginTop: 48 } },
+      React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 } },
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
+          React.createElement("span", { style: { fontSize: 20 } }, "🧠"),
+          React.createElement("span", { style: { fontSize: 16, fontWeight: 700, color: colors.heading } }, "Quiz")
+        ),
+        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
+          React.createElement("span", { style: { fontSize: 12, color: colors.textDim } },
+            `Question ${current + 1} of ${total}`),
+          React.createElement("div", { style: { display: "flex", gap: 4 } },
+            questions.map((_, i) =>
+              React.createElement("div", { key: i, style: {
+                width: 8, height: 8, borderRadius: "50%",
+                background: i < current ? (answers[i]?.isCorrect ? colors.success : colors.danger) :
+                           i === current ? colors.accent : colors.cardBorder,
+                transition: "background 0.3s ease",
+              } })
+            )
+          )
+        )
+      ),
+      React.createElement("div", { style: { fontSize: 15, fontWeight: 500, color: colors.heading, marginBottom: 20, lineHeight: 1.5 } }, q.q),
+      React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 } },
+        q.options.map((opt, i) => {
+          let bg = colors.codeBg;
+          let border = colors.cardBorder;
+          let textColor = colors.text;
+          if (showResult) {
+            if (i === q.answer) { bg = "rgba(52,211,153,0.15)"; border = colors.success; textColor = colors.success; }
+            else if (i === selected && i !== q.answer) { bg = "rgba(248,113,113,0.15)"; border = colors.danger; textColor = colors.danger; }
+          } else if (i === selected) {
+            bg = colors.accentSoft; border = colors.accent; textColor = colors.accent;
+          }
+          return React.createElement("div", { key: i, onClick: () => handleSelect(i), style: {
+            padding: "12px 16px", borderRadius: 8, cursor: showResult ? "default" : "pointer",
+            background: bg, border: `1px solid ${border}`, transition: "all 0.15s ease",
+            display: "flex", alignItems: "center", gap: 12,
+          } },
+            React.createElement("div", { style: {
+              width: 24, height: 24, borderRadius: "50%", border: `2px solid ${border}`,
+              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
+              fontSize: 12, fontWeight: 600, color: textColor,
+              background: (showResult && i === q.answer) ? colors.success :
+                         (showResult && i === selected && i !== q.answer) ? colors.danger :
+                         (i === selected ? colors.accent : "transparent"),
+              ...((showResult && (i === q.answer || i === selected)) || i === selected) ? { color: colors.bg } : {},
+            } }, String.fromCharCode(65 + i)),
+            React.createElement("span", { style: { fontSize: 13, color: textColor } }, opt)
+          );
+        })
+      ),
+      showResult && React.createElement("div", { style: {
+        padding: "12px 16px", borderRadius: 8, marginBottom: 16,
+        background: isCorrect ? "rgba(52,211,153,0.08)" : "rgba(248,113,113,0.08)",
+        borderLeft: `3px solid ${isCorrect ? colors.success : colors.danger}`,
+      } },
+        React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: isCorrect ? colors.success : colors.danger, marginBottom: 4 } },
+          isCorrect ? "Correct!" : "Not quite"),
+        React.createElement("div", { style: { fontSize: 13, color: colors.textDim, lineHeight: 1.5 } }, q.explain)
+      ),
+      React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+        !showResult ?
+          React.createElement("button", { onClick: handleCheck, disabled: selected === null, style: {
+            background: selected === null ? colors.codeBg : colors.accent,
+            border: `1px solid ${selected === null ? colors.cardBorder : colors.accent}`,
+            color: selected === null ? colors.textMuted : "#fff",
+            borderRadius: 8, padding: "8px 20px", cursor: selected === null ? "not-allowed" : "pointer",
+            fontSize: 13, fontWeight: 600,
+          } }, "Check Answer") :
+          React.createElement("button", { onClick: handleNext, style: {
+            background: colors.accent, border: `1px solid ${colors.accent}`, color: "#fff",
+            borderRadius: 8, padding: "8px 20px", cursor: "pointer", fontSize: 13, fontWeight: 600,
+          } }, current < total - 1 ? "Next Question →" : "See Results")
+      )
+    )
+  );
+}
+
+function App() {
+  const [activeId, setActiveId] = useState("architecture");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [search, setSearch] = useState("");
+  const [progress, setProgress] = useState({});
+  const contentRef = useRef(null);
+
+  const activeTopic = TOPICS.find((t) => t.id === activeId);
+  const filteredTopics = TOPICS.filter(
+    (t) =>
+      t.title.toLowerCase().includes(search.toLowerCase()) ||
+      t.subtitle.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const completedCount = Object.values(progress).filter(Boolean).length;
+  const totalCount = TOPICS.length;
+  const progressPct = Math.round((completedCount / totalCount) * 100);
+
+  const toggleComplete = (id) => {
+    setProgress((p) => ({ ...p, [id]: !p[id] }));
+  };
+
+  useEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [activeId]);
+
+  const goNext = () => {
+    const idx = TOPICS.findIndex((t) => t.id === activeId);
+    if (idx < TOPICS.length - 1) setActiveId(TOPICS[idx + 1].id);
+  };
+  const goPrev = () => {
+    const idx = TOPICS.findIndex((t) => t.id === activeId);
+    if (idx > 0) setActiveId(TOPICS[idx - 1].id);
+  };
+  const currentIdx = TOPICS.findIndex((t) => t.id === activeId);
+
+  const renderBody = (body) => {
+    return body.split("\n\n").map((para, j) =>
+      React.createElement("p", { key: j, style: { margin: "0 0 12px 0" } },
+        para.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, k) => {
+          if (part && part.startsWith("**") && part.endsWith("**"))
+            return React.createElement("strong", { key: k, style: { color: colors.heading, fontWeight: 600 } }, part.slice(2, -2));
+          if (part && part.startsWith("`") && part.endsWith("`"))
+            return React.createElement("code", { key: k, style: { background: colors.codeBg, padding: "2px 6px", borderRadius: 4, fontSize: 12, fontFamily: "'JetBrains Mono', 'Fira Code', monospace", color: "#c084fc", border: `1px solid ${colors.codeBorder}` } }, part.slice(1, -1));
+          return part;
+        })
+      )
+    );
+  };
+
+  return (
+    React.createElement("div", { style: { display: "flex", height: "100vh", background: colors.bg, color: colors.text, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", overflow: "hidden" } },
+      React.createElement("div", { style: {
+        width: sidebarOpen ? 300 : 0, minWidth: sidebarOpen ? 300 : 0,
+        background: colors.sidebar, borderRight: `1px solid ${colors.cardBorder}`,
+        display: "flex", flexDirection: "column", transition: "all 0.25s ease", overflow: "hidden",
+      } },
+        React.createElement("div", { style: { padding: "24px 20px 8px", borderBottom: `1px solid ${colors.cardBorder}` } },
+          React.createElement("div", { style: { fontSize: 13, fontWeight: 700, letterSpacing: 1.5, color: colors.accent, textTransform: "uppercase", marginBottom: 4 } }, "Smart Home Ecosystem"),
+          React.createElement("div", { style: { fontSize: 20, fontWeight: 700, color: colors.heading } }, "System Layer Deep Dive"),
+          React.createElement("div", { style: { fontSize: 12, color: colors.textDim, marginTop: 4, marginBottom: 12 } }, "13 components, code details"),
+          React.createElement("div", { style: { marginBottom: 16 } },
+            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 11, color: colors.textDim, marginBottom: 6 } },
+              React.createElement("span", null, "Progress"),
+              React.createElement("span", null, `${completedCount}/${totalCount} (${progressPct}%)`)
+            ),
+            React.createElement("div", { style: { height: 4, borderRadius: 2, background: colors.cardBorder } },
+              React.createElement("div", { style: { height: "100%", borderRadius: 2, background: `linear-gradient(90deg, ${colors.accent}, #a78bfa)`, width: `${progressPct}%`, transition: "width 0.4s ease" } })
+            )
+          ),
+          React.createElement("input", {
+            type: "text", placeholder: "Search topics...", value: search,
+            onChange: (e) => setSearch(e.target.value),
+            style: {
+              width: "100%", padding: "8px 12px", background: colors.codeBg,
+              border: `1px solid ${colors.cardBorder}`, borderRadius: 8,
+              color: colors.text, fontSize: 13, outline: "none", boxSizing: "border-box", marginBottom: 8,
+            }
+          })
+        ),
+        React.createElement("div", { style: { flex: 1, overflowY: "auto", padding: "8px 8px" } },
+          filteredTopics.map((t) => {
+            const isActive = t.id === activeId;
+            const isDone = progress[t.id];
+            return React.createElement("div", {
+              key: t.id, onClick: () => setActiveId(t.id),
+              style: {
+                display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
+                borderRadius: 8, cursor: "pointer",
+                background: isActive ? colors.sidebarActive : "transparent",
+                borderLeft: isActive ? `3px solid ${colors.accent}` : "3px solid transparent",
+                transition: "all 0.15s ease", marginBottom: 2,
+              }
+            },
+              React.createElement("span", { style: { fontSize: 18, width: 28, textAlign: "center", flexShrink: 0 } }, t.icon),
+              React.createElement("div", { style: { flex: 1, minWidth: 0 } },
+                React.createElement("div", { style: {
+                  fontSize: 13, fontWeight: isActive ? 600 : 400,
+                  color: isActive ? colors.heading : colors.text,
+                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+                } }, t.title),
+                React.createElement("div", { style: { fontSize: 11, color: colors.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, t.subtitle)
+              ),
+              isDone && React.createElement("span", { style: { fontSize: 14, color: colors.success, flexShrink: 0 } }, "✓")
+            );
+          })
+        )
+      ),
+      React.createElement("div", { style: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" } },
+        React.createElement("div", { style: {
+          display: "flex", alignItems: "center", justifyContent: "space-between",
+          padding: "12px 24px", borderBottom: `1px solid ${colors.cardBorder}`,
+          background: colors.sidebar, minHeight: 48,
+        } },
+          React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12 } },
+            React.createElement("button", {
+              onClick: () => setSidebarOpen(!sidebarOpen),
+              style: {
+                background: "none", border: `1px solid ${colors.cardBorder}`,
+                color: colors.textDim, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 16,
+              }
+            }, sidebarOpen ? "◀" : "▶"),
+            React.createElement("span", { style: { fontSize: 12, color: colors.textMuted } }, `${currentIdx + 1} of ${TOPICS.length}`)
+          ),
+          React.createElement("div", { style: { display: "flex", gap: 8 } },
+            React.createElement("button", { onClick: goPrev, disabled: currentIdx === 0, style: {
+              background: currentIdx === 0 ? colors.codeBg : colors.card,
+              border: `1px solid ${colors.cardBorder}`,
+              color: currentIdx === 0 ? colors.textMuted : colors.text,
+              borderRadius: 6, padding: "6px 16px", cursor: currentIdx === 0 ? "not-allowed" : "pointer", fontSize: 13,
+            } }, "← Prev"),
+            React.createElement("button", {
+              onClick: () => toggleComplete(activeId),
+              style: {
+                background: progress[activeId] ? colors.success : colors.accentSoft,
+                border: `1px solid ${progress[activeId] ? colors.success : colors.accent}`,
+                color: progress[activeId] ? colors.bg : colors.accent,
+                borderRadius: 6, padding: "6px 16px", cursor: "pointer", fontSize: 13, fontWeight: 600,
+              }
+            }, progress[activeId] ? "✓ Learned" : "Mark as Learned"),
+            React.createElement("button", { onClick: goNext, disabled: currentIdx === TOPICS.length - 1, style: {
+              background: currentIdx === TOPICS.length - 1 ? colors.codeBg : colors.card,
+              border: `1px solid ${colors.cardBorder}`,
+              color: currentIdx === TOPICS.length - 1 ? colors.textMuted : colors.text,
+              borderRadius: 6, padding: "6px 16px", cursor: currentIdx === TOPICS.length - 1 ? "not-allowed" : "pointer", fontSize: 13,
+            } }, "Next →")
+          )
+        ),
+        React.createElement("div", { ref: contentRef, style: { flex: 1, overflowY: "auto", padding: "32px 48px 80px" } },
+          activeTopic && React.createElement("div", { style: { maxWidth: 800, margin: "0 auto" } },
+            React.createElement("div", { style: { marginBottom: 32 } },
+              React.createElement("div", { style: { fontSize: 40, marginBottom: 8 } }, activeTopic.icon),
+              React.createElement("h1", { style: { fontSize: 28, fontWeight: 700, color: colors.heading, margin: 0, marginBottom: 6 } }, activeTopic.title),
+              React.createElement("p", { style: { fontSize: 15, color: colors.textDim, margin: 0 } }, activeTopic.subtitle)
+            ),
+            activeTopic.sections.map((sec, i) =>
+              React.createElement("div", { key: i, style: { marginBottom: 36 } },
+                React.createElement("h2", { style: {
+                  fontSize: 18, fontWeight: 600, color: colors.heading,
+                  margin: "0 0 12px 0", paddingBottom: 8, borderBottom: `1px solid ${colors.cardBorder}`,
+                } }, sec.heading),
+                React.createElement("div", { style: { fontSize: 14, lineHeight: 1.75, color: colors.text } },
+                  renderBody(sec.body)
+                ),
+                sec.diagram && React.createElement("pre", { style: {
+                  background: colors.diagramBg, border: `1px solid ${colors.cardBorder}`,
+                  borderRadius: 10, padding: 20, fontSize: 12, lineHeight: 1.5,
+                  fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+                  color: "#a78bfa", overflowX: "auto", margin: "16px 0",
+                } }, sec.diagram)
+              )
+            ),
+            QUIZZES[activeTopic.id] && React.createElement(Quiz, { questions: QUIZZES[activeTopic.id], topicId: activeTopic.id }),
+            currentIdx < TOPICS.length - 1 && React.createElement("div", {
+              onClick: goNext,
+              style: {
+                display: "flex", alignItems: "center", justifyContent: "space-between",
+                padding: "16px 20px", background: colors.accentSoft,
+                border: `1px solid ${colors.accent}33`, borderRadius: 10, cursor: "pointer", marginTop: 48,
+              }
+            },
+              React.createElement("div", null,
+                React.createElement("div", { style: { fontSize: 12, color: colors.textDim, marginBottom: 4 } }, "Next up"),
+                React.createElement("div", { style: { fontSize: 15, fontWeight: 600, color: colors.heading } },
+                  `${TOPICS[currentIdx + 1].icon} ${TOPICS[currentIdx + 1].title}`),
+                React.createElement("div", { style: { fontSize: 12, color: colors.textDim } }, TOPICS[currentIdx + 1].subtitle)
+              ),
+              React.createElement("span", { style: { fontSize: 24, color: colors.accent } }, "→")
+            )
+          )
+        )
+      )
+    )
+  );
+}
+
+ReactDOM.render(React.createElement(App), document.getElementById("root"));
+  </script>
+</body>
+</html>

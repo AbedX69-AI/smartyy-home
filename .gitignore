@@ -9,3 +9,21 @@ __pycache__/
 .DS_Store
 Thumbs.db
 youtube-recordings/
+
+# ESP-IDF build output
+**/build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+
+# Staging/merge inputs and archives - not project source
+updated stuff/
+*.zip
+
+# Media - keep in cloud storage, not git
+*.mp4
+*.mov
+phone-footage/
+screen-recordings/
+edited-videos/

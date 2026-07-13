@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SmartHome Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+--bg:#08090d;--s1:#10121a;--s2:#181c28;--s3:#1f2435;
+--b1:#252a3a;--b2:#2f3548;
+--t1:#ebedf5;--t2:#9499ad;--t3:#5d6275;
+--acc:#5b8def;--acc2:#4070d0;--accg:linear-gradient(135deg,#5b8def,#8b5cf6);
+--grn:#2dd4a0;--grn2:#1a3a2f;--red:#f06;--red2:#3a1a2a;
+--org:#f59e0b;--org2:#3a2e1a;--ylw:#eab308;
+--r:10px;--r2:14px;
+--font:'DM Sans',system-ui,sans-serif;--mono:'JetBrains Mono',monospace;
+--shadow:0 4px 24px rgba(0,0,0,.35);
+--transition:all .2s cubic-bezier(.4,0,.2,1);
+}
+html{font-size:14px}
+body{font-family:var(--font);background:var(--bg);color:var(--t1);overflow:hidden;height:100vh}
+::selection{background:var(--acc);color:#fff}
+input,select,textarea,button{font-family:inherit;font-size:inherit}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--b2);border-radius:3px}
+
+/* ── Layout ─────────────────────────────────────────────── */
+.app{display:flex;height:100vh}
+.sidebar{width:230px;background:var(--s1);border-right:1px solid var(--b1);display:flex;flex-direction:column;flex-shrink:0;transition:var(--transition)}
+.sidebar .brand{padding:20px;display:flex;align-items:center;gap:10px}
+.sidebar .brand .icon{width:34px;height:34px;background:var(--accg);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700;color:#fff}
+.sidebar .brand h1{font-size:15px;font-weight:600;line-height:1.2}
+.sidebar .brand h1 span{display:block;font-size:11px;font-weight:400;color:var(--t3);letter-spacing:.5px;text-transform:uppercase}
+.sidebar nav{flex:1;padding:8px;display:flex;flex-direction:column;gap:2px}
+.sidebar nav a{display:flex;align-items:center;gap:10px;padding:9px 14px;color:var(--t2);border-radius:8px;font-size:13px;font-weight:500;transition:var(--transition);cursor:pointer;text-decoration:none;position:relative}
+.sidebar nav a:hover{color:var(--t1);background:var(--s2)}
+.sidebar nav a.active{color:var(--t1);background:var(--s2)}
+.sidebar nav a.active::before{content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);width:3px;height:18px;background:var(--acc);border-radius:0 3px 3px 0}
+.sidebar nav a .badge-count{margin-left:auto;background:var(--red);color:#fff;font-size:10px;padding:1px 6px;border-radius:10px;font-weight:600}
+.sidebar nav .spacer{flex:1}
+.sidebar .user-bar{padding:12px;border-top:1px solid var(--b1);display:flex;align-items:center;gap:10px}
+.sidebar .user-bar .avatar{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:#fff}
+.sidebar .user-bar .info{font-size:12px;line-height:1.3}
+.sidebar .user-bar .info .name{font-weight:600;color:var(--t1)}
+.sidebar .user-bar .info .role{color:var(--t3);text-transform:capitalize}
+
+.main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+
+/* ── Top bar ──────────────────────────────────────────── */
+.topbar{display:flex;align-items:center;gap:16px;padding:14px 24px;border-bottom:1px solid var(--b1);background:var(--s1);flex-shrink:0}
+.topbar h2{font-size:17px;font-weight:600;white-space:nowrap}
+.search-wrap{position:relative;flex:1;max-width:420px;margin-left:auto}
+.search-wrap input{width:100%;padding:8px 14px 8px 34px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none;transition:var(--transition)}
+.search-wrap input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(91,141,239,.15)}
+.search-wrap input::placeholder{color:var(--t3)}
+.search-wrap svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--t3);pointer-events:none}
+.search-wrap .kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%);background:var(--s3);border:1px solid var(--b1);border-radius:4px;padding:1px 6px;font-size:10px;color:var(--t3);font-family:var(--mono)}
+.search-results{position:absolute;top:100%;left:0;right:0;margin-top:4px;background:var(--s2);border:1px solid var(--b1);border-radius:var(--r);max-height:340px;overflow-y:auto;z-index:100;box-shadow:var(--shadow);display:none}
+.search-results.open{display:block}
+.search-results .group-title{padding:8px 14px;font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--t3);font-weight:600;background:var(--s3)}
+.search-results .item{padding:8px 14px;display:flex;align-items:center;gap:10px;cursor:pointer;transition:var(--transition)}
+.search-results .item:hover{background:var(--s3)}
+.search-results .item .meta{font-size:12px;color:var(--t2)}
+
+.live-dot{width:8px;height:8px;border-radius:50%;background:var(--grn);box-shadow:0 0 8px var(--grn);animation:pulse 2s ease-in-out infinite;margin-left:auto}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.topbar .refresh-hint{font-size:11px;color:var(--t3);margin-left:4px}
+
+/* ── Content ──────────────────────────────────────────── */
+.content{flex:1;overflow-y:auto;padding:24px;animation:fadeIn .25s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── Stats Grid ───────────────────────────────────────── */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+.stat-card{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r2);padding:18px;position:relative;overflow:hidden;transition:var(--transition)}
+.stat-card:hover{border-color:var(--b2);transform:translateY(-1px)}
+.stat-card .num{font-size:30px;font-weight:700;line-height:1;font-family:var(--mono)}
+.stat-card .sub{font-size:12px;color:var(--t2);margin-top:2px}
+.stat-card .label{font-size:12px;color:var(--t3);margin-top:8px;font-weight:500}
+.stat-card .bar{position:absolute;bottom:0;left:0;height:3px;border-radius:0 3px 0 0;transition:width .6s ease}
+.stat-card.c-acc .num{color:var(--acc)}.stat-card.c-acc .bar{background:var(--acc)}
+.stat-card.c-grn .num{color:var(--grn)}.stat-card.c-grn .bar{background:var(--grn)}
+.stat-card.c-org .num{color:var(--org)}.stat-card.c-org .bar{background:var(--org)}
+.stat-card.c-red .num{color:var(--red)}.stat-card.c-red .bar{background:var(--red)}
+
+/* ── Tables ───────────────────────────────────────────── */
+.panel{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r2);overflow:hidden;margin-bottom:20px}
+.panel-header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--b1)}
+.panel-header h3{font-size:14px;font-weight:600;flex:1}
+.panel-header .count{background:var(--s3);padding:2px 10px;border-radius:12px;font-size:11px;color:var(--t2);font-weight:500}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;padding:10px 16px;color:var(--t3);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;background:var(--s2)}
+td{padding:10px 16px;border-top:1px solid var(--b1);transition:var(--transition)}
+tr{cursor:pointer;transition:var(--transition)}
+tr:hover td{background:rgba(91,141,239,.03)}
+.mono{font-family:var(--mono);font-size:12px;color:var(--t2)}
+
+/* ── Badges ───────────────────────────────────────────── */
+.badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600;letter-spacing:.3px}
+.badge::before{content:'';width:5px;height:5px;border-radius:50%}
+.badge.active,.badge.online,.badge.resolved,.badge.grn{background:var(--grn2);color:var(--grn)}.badge.active::before,.badge.online::before,.badge.resolved::before,.badge.grn::before{background:var(--grn)}
+.badge.inactive,.badge.offline,.badge.closed{background:var(--s3);color:var(--t3)}.badge.inactive::before,.badge.offline::before,.badge.closed::before{background:var(--t3)}
+.badge.open,.badge.normal{background:var(--org2);color:var(--org)}.badge.open::before,.badge.normal::before{background:var(--org)}
+.badge.critical,.badge.red{background:var(--red2);color:var(--red)}.badge.critical::before,.badge.red::before{background:var(--red)}
+.badge.in_progress,.badge.high{background:rgba(91,141,239,.12);color:var(--acc)}.badge.in_progress::before,.badge.high::before{background:var(--acc)}
+.badge.low{background:var(--s3);color:var(--t2)}.badge.low::before{background:var(--t3)}
+.badge.starter{background:var(--s3);color:var(--t2)}.badge.starter::before{background:var(--t3)}
+.badge.pro{background:rgba(91,141,239,.12);color:var(--acc)}.badge.pro::before{background:var(--acc)}
+.badge.enterprise{background:rgba(139,92,246,.12);color:#a78bfa}.badge.enterprise::before{background:#a78bfa}
+
+/* ── Buttons ──────────────────────────────────────────── */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 16px;border-radius:8px;border:none;font-size:12px;font-weight:600;cursor:pointer;transition:var(--transition);white-space:nowrap}
+.btn-p{background:var(--acc);color:#fff}.btn-p:hover{background:var(--acc2)}
+.btn-s{background:var(--s3);color:var(--t1);border:1px solid var(--b1)}.btn-s:hover{background:var(--b1)}
+.btn-d{background:transparent;color:var(--red);border:1px solid transparent}.btn-d:hover{background:var(--red2)}
+.btn-ghost{background:transparent;color:var(--t2);padding:7px 10px}.btn-ghost:hover{color:var(--t1);background:var(--s3)}
+.btn-sm{padding:5px 10px;font-size:11px}
+
+/* ── Filter pills ─────────────────────────────────────── */
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.pill{padding:5px 12px;border-radius:20px;font-size:12px;border:1px solid var(--b1);background:transparent;color:var(--t2);cursor:pointer;transition:var(--transition);font-weight:500}
+.pill:hover{color:var(--t1);border-color:var(--b2)}
+.pill.active{background:var(--acc);color:#fff;border-color:var(--acc)}
+
+/* ── Detail View ──────────────────────────────────────── */
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.detail-card{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r2);padding:20px}
+.detail-card h3{font-size:14px;font-weight:600;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:10px}
+.field{display:flex;flex-direction:column;gap:3px}
+.field .lbl{font-size:11px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;font-weight:500}
+.field .val{font-size:13px;color:var(--t1)}
+.field .val.mono{font-family:var(--mono);font-size:12px}
+
+/* ── Modals ───────────────────────────────────────────── */
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:200;animation:fadeIn .15s ease}
+.modal{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r2);padding:24px;width:480px;max-height:80vh;overflow-y:auto;box-shadow:var(--shadow)}
+.modal h3{font-size:16px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between}
+.modal label{font-size:11px;color:var(--t3);display:block;margin:10px 0 4px;text-transform:uppercase;letter-spacing:.5px;font-weight:500}
+.modal input,.modal select,.modal textarea{width:100%;padding:9px 12px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none;transition:var(--transition)}
+.modal input:focus,.modal select:focus,.modal textarea:focus{border-color:var(--acc)}
+.modal textarea{height:80px;resize:vertical}
+.modal .actions{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+
+/* ── Toast ────────────────────────────────────────────── */
+.toast-container{position:fixed;bottom:20px;right:20px;z-index:999;display:flex;flex-direction:column;gap:8px}
+.toast{padding:12px 18px;border-radius:var(--r);font-size:13px;font-weight:500;animation:slideUp .3s ease;display:flex;align-items:center;gap:8px;box-shadow:var(--shadow)}
+.toast.success{background:#15322a;color:var(--grn);border:1px solid #1a4a35}
+.toast.error{background:#321520;color:var(--red);border:1px solid #4a1a2a}
+.toast.info{background:#152032;color:var(--acc);border:1px solid #1a3050}
+@keyframes slideUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── Timeline ─────────────────────────────────────────── */
+.timeline{display:flex;flex-direction:column;gap:0}
+.tl-item{display:flex;gap:12px;padding:10px 0;position:relative}
+.tl-item::before{content:'';position:absolute;left:11px;top:32px;bottom:-2px;width:1px;background:var(--b1)}
+.tl-item:last-child::before{display:none}
+.tl-dot{width:24px;height:24px;border-radius:50%;background:var(--s3);border:2px solid var(--b1);flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:10px}
+.tl-dot.grn{border-color:var(--grn);color:var(--grn)}
+.tl-dot.red{border-color:var(--red);color:var(--red)}
+.tl-dot.acc{border-color:var(--acc);color:var(--acc)}
+.tl-body .text{font-size:13px}
+.tl-body .time{font-size:11px;color:var(--t3);margin-top:2px}
+
+/* ── Responsive ───────────────────────────────────────── */
+@media(max-width:1200px){.stats-grid{grid-template-columns:repeat(2,1fr)}.detail-grid{grid-template-columns:1fr}}
+@media(max-width:768px){.sidebar{width:60px}.sidebar .brand h1,.sidebar nav a span,.sidebar .user-bar .info{display:none}.sidebar nav a{justify-content:center;padding:12px}}
+
+/* ── Login ────────────────────────────────────────────── */
+.login-page{height:100vh;display:flex;align-items:center;justify-content:center;background:var(--bg)}
+.login-card{background:var(--s1);border:1px solid var(--b1);border-radius:var(--r2);padding:40px;width:380px;text-align:center;box-shadow:var(--shadow)}
+.login-card .icon{width:48px;height:48px;background:var(--accg);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;color:#fff;margin:0 auto 20px}
+.login-card h2{font-size:20px;margin-bottom:4px}
+.login-card p{color:var(--t3);font-size:13px;margin-bottom:24px}
+.login-card input{width:100%;padding:10px 14px;margin-bottom:10px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none;transition:var(--transition);text-align:center}
+.login-card input:focus{border-color:var(--acc)}
+.login-card .err{color:var(--red);font-size:12px;margin-bottom:8px;min-height:16px}
+.login-card button{width:100%;padding:11px;background:var(--accg);border:none;border-radius:8px;color:#fff;font-weight:600;cursor:pointer;font-size:14px;transition:var(--transition)}
+.login-card button:hover{opacity:.9}
+
+/* ── Empty state ──────────────────────────────────────── */
+.empty{text-align:center;padding:40px;color:var(--t3)}
+.empty .icon{font-size:32px;margin-bottom:10px}
+
+/* ── Two col layout ───────────────────────────────────── */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:1100px){.two-col{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="toast-container" id="toasts"></div>
+<script>
+const A='/api';let T=localStorage.getItem('sh_token'),U=null,P='dashboard',SUB=null,
+REFRESH=null,SEARCH_TO=null,OPEN_TICKETS=0;
+
+/* ── API ──────────────────────────────────────────────── */
+async function api(p,o={}){
+    const h={'Content-Type':'application/json'};if(T)h.Authorization='Bearer '+T;
+    try{const r=await fetch(A+p,{...o,headers:h});
+    if(r.status===401){T=null;U=null;localStorage.removeItem('sh_token');render();return null}
+    return r.json()}catch(e){toast('Connection error','error');return null}
+}
+const GET=p=>api(p),POST=(p,d)=>api(p,{method:'POST',body:JSON.stringify(d)}),
+PUT=(p,d)=>api(p,{method:'PUT',body:JSON.stringify(d)}),DEL=p=>api(p,{method:'DELETE'});
+
+/* ── Toast ────────────────────────────────────────────── */
+function toast(msg,type='info'){
+    const d=document.createElement('div');d.className='toast '+type;
+    d.innerHTML=(type==='success'?'✓':type==='error'?'✕':'ℹ')+' '+msg;
+    document.getElementById('toasts').appendChild(d);setTimeout(()=>d.remove(),3500);
+}
+
+/* ── Time helpers ─────────────────────────────────────── */
+function ago(dt){if(!dt)return'never';const s=Math.floor((Date.now()-new Date(dt+'Z'))/1000);
+if(s<60)return'just now';if(s<3600)return Math.floor(s/60)+'m ago';if(s<86400)return Math.floor(s/3600)+'h ago';return Math.floor(s/86400)+'d ago'}
+function shortDate(dt){return dt?dt.slice(0,10):'—'}
+
+/* ── Render ───────────────────────────────────────────── */
+function render(){
+    if(REFRESH){clearInterval(REFRESH);REFRESH=null}
+    document.getElementById('app').innerHTML=T?shell():loginPage();
+    if(T){setNav();loadPage()}
+}
+
+/* ── Login ────────────────────────────────────────────── */
+function loginPage(){return`<div class="login-page"><div class="login-card">
+<div class="icon">S</div><h2>SmartHome</h2><p>Admin Panel</p>
+<div class="err" id="lerr"></div>
+<input id="lu" placeholder="Username" value="admin">
+<input id="lp" type="password" placeholder="Password" value="admin123" onkeydown="if(event.key==='Enter')doLogin()">
+<button onclick="doLogin()">Sign In</button></div></div>`}
+
+async function doLogin(){
+    const r=await POST('/login',{username:$('#lu').value,password:$('#lp').value});
+    if(r?.token){T=r.token;U=r.user;localStorage.setItem('sh_token',T);render();toast('Welcome back, '+U.name,'success')}
+    else $('#lerr').textContent='Invalid credentials';
+}
+
+/* ── Shell ────────────────────────────────────────────── */
+function shell(){return`<div class="app">
+<div class="sidebar">
+    <div class="brand"><div class="icon">S</div><h1>SmartHome<span>Admin Panel</span></h1></div>
+    <nav>
+        <a data-p="dashboard"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Dashboard</span></a>
+        <a data-p="customers"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Customers</span></a>
+        <a data-p="installations"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg><span>Installations</span></a>
+        <a data-p="devices"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 3h-8l-2 4h12z"/></svg><span>Devices</span></a>
+        <a data-p="tickets"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Support</span><span class="badge-count" id="tkt-count" style="display:none"></span></a>
+        <div class="spacer"></div>
+        <a data-p="activity"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg><span>Activity</span></a>
+        <a onclick="T=null;U=null;localStorage.removeItem('sh_token');render()" style="cursor:pointer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Logout</span></a>
+    </nav>
+    ${U?`<div class="user-bar"><div class="avatar" style="background:${U.avatar_color||'var(--acc)'}">${(U.name||'?')[0]}</div><div class="info"><div class="name">${U.name}</div><div class="role">${U.role}</div></div></div>`:''}
+</div>
+<div class="main">
+    <div class="topbar">
+        <h2 id="page-title">Dashboard</h2>
+        <div class="live-dot" title="Auto-refreshing"></div>
+        <span class="refresh-hint">Live</span>
+        <div class="search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="gsearch" placeholder="Search customers, devices, tickets..." oninput="globalSearch(this.value)" onfocus="if(this.value.length>=2)$('#gresults').classList.add('open')" onblur="setTimeout(()=>$('#gresults').classList.remove('open'),200)">
+            <span class="kbd">/</span>
+            <div class="search-results" id="gresults"></div>
+        </div>
+    </div>
+    <div class="content" id="page"></div>
+</div></div>`}
+
+const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
+
+document.addEventListener('click',e=>{
+    const a=e.target.closest('[data-p]');if(!a)return;e.preventDefault();
+    P=a.dataset.p;SUB=null;setNav();loadPage();
+});
+
+// Keyboard shortcut: / to focus search
+document.addEventListener('keydown',e=>{
+    if(e.key==='/'&&document.activeElement.tagName!=='INPUT'&&document.activeElement.tagName!=='TEXTAREA'){
+        e.preventDefault();const s=$('#gsearch');if(s)s.focus();
+    }
+    if(e.key==='Escape'){const s=$('#gsearch');if(s){s.blur();s.value='';$('#gresults').classList.remove('open')}}
+});
+
+function setNav(){
+    $$('.sidebar nav a[data-p]').forEach(a=>a.classList.toggle('active',a.dataset.p===P));
+    const title=$('#page-title');
+    if(title)title.textContent={dashboard:'Dashboard',customers:'Customers',installations:'Installations',devices:'Devices',tickets:'Support Tickets',activity:'Activity Log'}[P]||P;
+}
+
+/* ── Auto-refresh ─────────────────────────────────────── */
+function startRefresh(fn,ms=30000){if(REFRESH)clearInterval(REFRESH);REFRESH=setInterval(fn,ms)}
+
+/* ── Global Search ────────────────────────────────────── */
+async function globalSearch(q){
+    clearTimeout(SEARCH_TO);
+    if(q.length<2){$('#gresults').classList.remove('open');return}
+    SEARCH_TO=setTimeout(async()=>{
+        const r=await GET('/search?q='+encodeURIComponent(q));if(!r)return;
+        let h='';
+        if(r.customers.length){h+=`<div class="group-title">Customers</div>`;r.customers.forEach(c=>h+=`<div class="item" onclick="P='customers';SUB=${c.id};setNav();loadPage()"><span class="badge ${c.status}">${c.status}</span><div><div>${c.name}</div><div class="meta">${c.email}</div></div></div>`)}
+        if(r.devices.length){h+=`<div class="group-title">Devices</div>`;r.devices.forEach(d=>h+=`<div class="item" onclick="P='devices';SUB=${d.id};setNav();loadPage()"><span class="mono">${d.mac}</span><div><div>${d.name||d.role}</div><div class="meta">${d.iname}</div></div></div>`)}
+        if(r.tickets.length){h+=`<div class="group-title">Tickets</div>`;r.tickets.forEach(t=>h+=`<div class="item" onclick="P='tickets';SUB=${t.id};setNav();loadPage()"><span class="badge ${t.priority}">${t.priority}</span><div>${t.subject}</div></div>`)}
+        if(!h)h='<div class="empty" style="padding:20px">No results</div>';
+        $('#gresults').innerHTML=h;$('#gresults').classList.add('open');
+    },250);
+}
+
+/* ── Page Router ──────────────────────────────────────── */
+function loadPage(){
+    const el=$('#page');if(!el)return;
+    if(SUB){
+        if(P==='customers')return viewCustomer(SUB);
+        if(P==='installations')return viewInstallation(SUB);
+        if(P==='tickets')return viewTicket(SUB);
+        if(P==='devices')return viewDevice(SUB);
+    }
+    ({dashboard:pgDash,customers:pgCust,installations:pgInst,devices:pgDev,tickets:pgTickets,activity:pgActivity}[P]||pgDash)(el);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * DASHBOARD
+ * ══════════════════════════════════════════════════════════ */
+async function pgDash(el){
+    const s=await GET('/dashboard');if(!s)return;
+    OPEN_TICKETS=s.open_tickets;updateTicketBadge();
+    const devPct=s.devices?Math.round(s.dev_online/s.devices*100):0;
+    const instPct=s.installations?Math.round(s.inst_online/s.installations*100):0;
+    el.innerHTML=`
+    <div class="stats-grid">
+        <div class="stat-card c-acc"><div class="num">${s.customers}</div><div class="sub">${s.active_custs} active</div><div class="label">Customers</div><div class="bar" style="width:100%"></div></div>
+        <div class="stat-card c-grn"><div class="num">${s.inst_online}<span style="font-size:14px;color:var(--t3)">/${s.installations}</span></div><div class="sub">${instPct}% online</div><div class="label">Installations</div><div class="bar" style="width:${instPct}%"></div></div>
+        <div class="stat-card c-grn"><div class="num">${s.dev_online}<span style="font-size:14px;color:var(--t3)">/${s.devices}</span></div><div class="sub">${devPct}% online</div><div class="label">Devices</div><div class="bar" style="width:${devPct}%"></div></div>
+        <div class="stat-card ${s.critical?'c-red':'c-org'}"><div class="num">${s.open_tickets}</div><div class="sub">${s.critical} critical</div><div class="label">Open Tickets</div><div class="bar" style="width:${Math.min(s.open_tickets*10,100)}%"></div></div>
+    </div>
+    <div class="two-col">
+        <div>
+            <div class="panel"><div class="panel-header"><h3>Urgent Tickets</h3><span class="count">${s.urgent_tickets.length}</span></div>
+            <table><tr><th>Customer</th><th>Issue</th><th>Priority</th><th>Age</th></tr>
+            ${s.urgent_tickets.map(t=>`<tr onclick="P='tickets';SUB=${t.id};setNav();loadPage()"><td>${t.cname}</td><td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.subject}</td><td><span class="badge ${t.priority}">${t.priority}</span></td><td style="color:var(--t3)">${ago(t.created_at)}</td></tr>`).join('')}
+            ${!s.urgent_tickets.length?'<tr><td colspan="4" class="empty">All clear ✓</td></tr>':''}
+            </table></div>
+            ${s.offline_insts.length?`<div class="panel"><div class="panel-header"><h3>⚠ Offline Installations</h3><span class="count">${s.offline_insts.length}</span></div>
+            <table><tr><th>Customer</th><th>Installation</th><th>Last Seen</th></tr>
+            ${s.offline_insts.map(i=>`<tr onclick="P='installations';SUB=${i.id};setNav();loadPage()"><td>${i.cname}</td><td>${i.name}</td><td style="color:var(--t3)">${ago(i.last_heartbeat)}</td></tr>`).join('')}
+            </table></div>`:''}
+        </div>
+        <div>
+            <div class="panel"><div class="panel-header"><h3>Device Fleet</h3></div>
+            <table><tr><th>Type</th><th>Total</th><th>Online</th><th>Health</th></tr>
+            ${s.device_roles.map(r=>{const pct=r.count?Math.round((r.online_count||0)/r.count*100):0;return`<tr><td style="text-transform:capitalize">${r.role.replace('_',' ')}</td><td>${r.count}</td><td>${r.online_count||0}</td><td><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:4px;background:var(--s3);border-radius:2px"><div style="height:100%;width:${pct}%;background:${pct>80?'var(--grn)':pct>50?'var(--org)':'var(--red)'};border-radius:2px"></div></div><span style="font-size:11px;color:var(--t3)">${pct}%</span></div></td></tr>`}).join('')}
+            </table></div>
+            <div class="panel"><div class="panel-header"><h3>Recent Activity</h3></div>
+            <div style="padding:12px 16px">
+            <div class="timeline">
+            ${s.activity.slice(0,8).map(a=>{
+                const c=a.action.includes('delete')||a.action.includes('error')?'red':a.action.includes('resolve')||a.action.includes('add')?'grn':'acc';
+                const icon=a.action.includes('delete')?'✕':a.action.includes('resolve')?'✓':a.action.includes('ticket')?'⚡':'+';
+                return`<div class="tl-item"><div class="tl-dot ${c}">${icon}</div><div class="tl-body"><div class="text">${a.detail||a.action}</div><div class="time">${a.admin_name||'System'} · ${ago(a.created_at)}</div></div></div>`}).join('')}
+            </div></div></div>
+            <div class="panel"><div class="panel-header"><h3>Firmware Versions</h3></div>
+            <table>${s.fw_versions.map(f=>`<tr><td class="mono">${f.fw_version}</td><td>${f.count} installation${f.count>1?'s':''}</td></tr>`).join('')}
+            ${!s.fw_versions.length?'<tr><td class="empty">No data</td></tr>':''}
+            </table></div>
+        </div>
+    </div>`;
+    startRefresh(()=>pgDash(el),30000);
+}
+
+function updateTicketBadge(){
+    const el=$('#tkt-count');if(!el)return;
+    if(OPEN_TICKETS>0){el.textContent=OPEN_TICKETS;el.style.display=''}else el.style.display='none';
+}
+
+/* ══════════════════════════════════════════════════════════
+ * CUSTOMERS
+ * ══════════════════════════════════════════════════════════ */
+async function pgCust(el){
+    const rows=await GET('/customers');if(!rows)return;
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+        <input style="flex:1;max-width:280px;padding:8px 14px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none" placeholder="Filter customers..." id="cf" oninput="filterCust()">
+        <div class="filters" id="cfilters">
+            <span class="pill active" data-v="all" onclick="cfStatus='all';filterCust()">All</span>
+            <span class="pill" data-v="active" onclick="cfStatus='active';filterCust()">Active</span>
+            <span class="pill" data-v="inactive" onclick="cfStatus='inactive';filterCust()">Inactive</span>
+        </div>
+        <button class="btn btn-p" onclick="modalAddCust()">+ Add Customer</button>
+    </div>
+    <div class="panel"><table><thead><tr><th>Customer</th><th>Plan</th><th>Installations</th><th>Devices</th><th>Country</th><th>Status</th><th>Joined</th></tr></thead>
+    <tbody id="ctbody"></tbody></table></div><div id="mroot"></div>`;
+    window._custs=rows;window.cfStatus='all';renderCustRows(rows);
+}
+function renderCustRows(rows){
+    $('#ctbody').innerHTML=rows.map(c=>`<tr onclick="SUB=${c.id};loadPage()">
+    <td><div style="font-weight:500">${c.name}</div><div style="font-size:11px;color:var(--t3)">${c.email}</div></td>
+    <td><span class="badge ${c.plan}">${c.plan}</span></td>
+    <td>${c.inst_count}</td><td>${c.dev_online||0}/${c.dev_count||0}</td>
+    <td>${c.country||'—'}</td>
+    <td><span class="badge ${c.status}">${c.status}</span></td>
+    <td style="color:var(--t3)">${shortDate(c.created_at)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">No customers found</td></tr>';
+}
+window.filterCust=async()=>{
+    const q=$('#cf').value;const s=window.cfStatus;
+    const r=await GET(`/customers?search=${encodeURIComponent(q)}&status=${s}`);if(!r)return;
+    renderCustRows(r);
+    $$('#cfilters .pill').forEach(p=>p.classList.toggle('active',p.dataset.v===s));
+}
+window.modalAddCust=()=>{
+    $('#mroot').innerHTML=`<div class="modal-bg" onclick="if(event.target===this)this.remove()"><div class="modal">
+    <h3>New Customer<button class="btn-ghost" onclick="this.closest('.modal-bg').remove()">✕</button></h3>
+    <div class="form-row"><div><label>Name *</label><input id="nc-n"></div><div><label>Email *</label><input id="nc-e" type="email"></div></div>
+    <div class="form-row"><div><label>Phone</label><input id="nc-ph"></div><div><label>Plan</label><select id="nc-pl"><option>starter</option><option>pro</option><option>enterprise</option></select></div></div>
+    <div class="form-row"><div><label>Country</label><input id="nc-co"></div><div><label>City</label><input id="nc-ci"></div></div>
+    <label>Notes</label><textarea id="nc-no"></textarea>
+    <div class="actions"><button class="btn btn-s" onclick="this.closest('.modal-bg').remove()">Cancel</button><button class="btn btn-p" onclick="submitCust()">Add Customer</button></div>
+    </div></div>`;$('#nc-n').focus();
+}
+window.submitCust=async()=>{
+    const r=await POST('/customers',{name:$('#nc-n').value,email:$('#nc-e').value,phone:$('#nc-ph').value,plan:$('#nc-pl').value,country:$('#nc-co').value,city:$('#nc-ci').value,notes:$('#nc-no').value});
+    if(r?.id){toast('Customer added','success');$('.modal-bg').remove();pgCust($('#page'))}else toast(r?.error||'Failed','error');
+}
+
+async function viewCustomer(id){
+    const c=await GET('/customers/'+id);if(!c)return;
+    const el=$('#page');
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px">
+        <button class="btn btn-s btn-sm" onclick="SUB=null;loadPage()">← Back</button>
+        <h2 style="font-size:18px;flex:1">${c.name}</h2>
+        <span class="badge ${c.plan}">${c.plan}</span>
+        <span class="badge ${c.status}">${c.status}</span>
+        <select style="padding:5px 8px;background:var(--s3);border:1px solid var(--b1);border-radius:6px;color:var(--t1);font-size:12px" onchange="updateCustStatus(${c.id},this.value)">
+            <option ${c.status==='active'?'selected':''}>active</option>
+            <option ${c.status==='inactive'?'selected':''}>inactive</option>
+            <option ${c.status==='suspended'?'selected':''}>suspended</option>
+        </select>
+        <button class="btn btn-d btn-sm" onclick="if(confirm('Delete ${c.name}?')){DEL('/customers/${c.id}').then(()=>{toast('Deleted','info');SUB=null;loadPage()})}">Delete</button>
+    </div>
+    <div class="detail-grid">
+        <div class="detail-card"><h3>Contact Info</h3>
+            <div class="field-row"><div class="field"><div class="lbl">Email</div><div class="val">${c.email}</div></div><div class="field"><div class="lbl">Phone</div><div class="val">${c.phone||'—'}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Location</div><div class="val">${[c.city,c.country].filter(Boolean).join(', ')||'—'}</div></div><div class="field"><div class="lbl">Member Since</div><div class="val">${shortDate(c.created_at)}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Last Seen</div><div class="val">${ago(c.last_seen)}</div></div><div class="field"><div class="lbl">Notes</div><div class="val">${c.notes||'—'}</div></div></div>
+        </div>
+        <div class="detail-card"><h3>Installations <span class="count">${c.installations.length}</span></h3>
+            <table><tr><th>Name</th><th>Devices</th><th>FW</th><th>Status</th></tr>
+            ${c.installations.map(i=>`<tr onclick="P='installations';SUB=${i.id};setNav();loadPage()">
+                <td>${i.name}</td><td>${i.dev_online||0}/${i.dev_count||0}</td><td class="mono">${i.fw_version||'—'}</td>
+                <td><span class="badge ${i.online?'online':'offline'}">${i.online?'online':'offline'}</span></td></tr>`).join('')}
+            ${!c.installations.length?'<tr><td colspan="4" class="empty">No installations</td></tr>':''}
+            </table>
+        </div>
+    </div>
+    ${c.tickets.length?`<div class="panel" style="margin-top:20px"><div class="panel-header"><h3>Support History</h3><span class="count">${c.tickets.length}</span></div>
+    <table><tr><th>Subject</th><th>Priority</th><th>Status</th><th>Created</th></tr>
+    ${c.tickets.map(t=>`<tr onclick="P='tickets';SUB=${t.id};setNav();loadPage()"><td>${t.subject}</td><td><span class="badge ${t.priority}">${t.priority}</span></td><td><span class="badge ${t.status}">${t.status}</span></td><td style="color:var(--t3)">${ago(t.created_at)}</td></tr>`).join('')}
+    </table></div>`:''}`;
+}
+window.updateCustStatus=async(id,s)=>{await PUT('/customers/'+id,{status:s});toast('Status updated','success')}
+
+/* ══════════════════════════════════════════════════════════
+ * INSTALLATIONS
+ * ══════════════════════════════════════════════════════════ */
+async function pgInst(el){
+    const rows=await GET('/installations');if(!rows)return;
+    el.innerHTML=`<div class="panel"><table>
+    <tr><th>Customer</th><th>Name</th><th>Controller</th><th>Devices</th><th>Firmware</th><th>Status</th><th>Last Seen</th></tr>
+    ${rows.map(i=>`<tr onclick="SUB=${i.id};loadPage()">
+    <td><div style="font-weight:500">${i.cname}</div><div style="font-size:11px;color:var(--t3)">${i.cemail}</div></td>
+    <td>${i.name}</td><td class="mono">${i.controller_ip||'—'}</td>
+    <td>${i.dev_online||0}/${i.dev_count||0}</td><td class="mono">${i.fw_version||'—'}</td>
+    <td><span class="badge ${i.online?'online':'offline'}">${i.online?'online':'offline'}</span></td>
+    <td style="color:var(--t3)">${ago(i.last_heartbeat)}</td></tr>`).join('')}
+    </table></div>`;
+    startRefresh(()=>pgInst(el),30000);
+}
+
+async function viewInstallation(id){
+    const i=await GET('/installations/'+id);if(!i)return;
+    const el=$('#page');
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px">
+        <button class="btn btn-s btn-sm" onclick="SUB=null;loadPage()">← Back</button>
+        <h2 style="font-size:18px;flex:1">${i.cname} — ${i.name}</h2>
+        <span class="badge ${i.online?'online':'offline'}">${i.online?'online':'offline'}</span>
+    </div>
+    <div class="detail-grid">
+        <div class="detail-card"><h3>System Info</h3>
+            <div class="field-row"><div class="field"><div class="lbl">Controller MAC</div><div class="val mono">${i.controller_mac||'—'}</div></div><div class="field"><div class="lbl">IP Address</div><div class="val mono">${i.controller_ip||'—'}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Firmware</div><div class="val mono">${i.fw_version||'—'}</div></div><div class="field"><div class="lbl">Last Heartbeat</div><div class="val">${ago(i.last_heartbeat)}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">WiFi SSID</div><div class="val">${i.wifi_ssid||'—'}</div></div><div class="field"><div class="lbl">MQTT Host</div><div class="val mono">${i.mqtt_host||'—'}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Address</div><div class="val">${i.address||'—'}</div></div><div class="field"><div class="lbl">Notes</div><div class="val">${i.notes||'—'}</div></div></div>
+        </div>
+        <div class="detail-card"><h3>Devices <span class="count">${i.devices.length}</span></h3>
+            <table><tr><th>Name</th><th>Role</th><th>Board</th><th>FW</th><th>Status</th></tr>
+            ${i.devices.map(d=>`<tr onclick="P='devices';SUB=${d.id};setNav();loadPage()">
+                <td>${d.name||'—'}</td><td style="text-transform:capitalize">${d.role.replace('_',' ')}</td>
+                <td class="mono">${d.board_type||'—'}</td><td class="mono">${d.fw_major}.${d.fw_minor}</td>
+                <td><span class="badge ${d.online?'online':'offline'}">${d.online?'online':'offline'}</span></td></tr>`).join('')}
+            </table>
+        </div>
+    </div>
+    ${i.recent_logs.length?`<div class="panel" style="margin-top:20px"><div class="panel-header"><h3>Device Logs</h3><span class="count">${i.recent_logs.length}</span></div>
+    <table><tr><th>Device</th><th>Event</th><th>Detail</th><th>Time</th></tr>
+    ${i.recent_logs.map(l=>`<tr><td>${l.dname||l.role}</td><td><span class="badge ${l.event==='error'?'red':l.event==='boot'?'grn':'low'}">${l.event}</span></td><td style="color:var(--t2);max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${l.detail||'—'}</td><td style="color:var(--t3)">${ago(l.created_at)}</td></tr>`).join('')}
+    </table></div>`:''}`;
+    startRefresh(()=>viewInstallation(id),30000);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * DEVICES
+ * ══════════════════════════════════════════════════════════ */
+async function pgDev(el){
+    const rows=await GET('/devices');if(!rows)return;
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+        <input style="flex:1;max-width:250px;padding:8px 14px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none" placeholder="Search MAC or name..." id="df" oninput="filterDev()">
+        <div class="filters" id="dfilters">
+            <span class="pill active" data-v="" onclick="dfRole='';filterDev()">All</span>
+            <span class="pill" data-v="controller" onclick="dfRole='controller';filterDev()">Controllers</span>
+            <span class="pill" data-v="light" onclick="dfRole='light';filterDev()">Lights</span>
+            <span class="pill" data-v="sensor" onclick="dfRole='sensor';filterDev()">Sensors</span>
+            <span class="pill" data-v="garage" onclick="dfRole='garage';filterDev()">Garage</span>
+            <span class="pill" data-v="socket" onclick="dfRole='socket';filterDev()">Sockets</span>
+        </div>
+    </div>
+    <div class="panel" id="dtable"><table>
+    <tr><th>Device</th><th>MAC</th><th>Role</th><th>Customer</th><th>Installation</th><th>FW</th><th>Status</th></tr>
+    <tbody id="dtbody"></tbody></table></div>`;
+    window.dfRole='';renderDevRows(rows);
+    startRefresh(()=>pgDev(el),30000);
+}
+function renderDevRows(rows){
+    $('#dtbody').innerHTML=rows.map(d=>`<tr onclick="SUB=${d.id};loadPage()">
+    <td style="font-weight:500">${d.name||'—'}</td><td class="mono">${d.mac}</td>
+    <td style="text-transform:capitalize">${d.role.replace('_',' ')}</td><td>${d.cname}</td><td>${d.iname}</td>
+    <td class="mono">${d.fw_major}.${d.fw_minor}</td>
+    <td><span class="badge ${d.online?'online':'offline'}">${d.online?'online':'offline'}</span></td></tr>`).join('')||'<tr><td colspan="7" class="empty">No devices</td></tr>';
+}
+window.filterDev=async()=>{
+    const q=$('#df').value;const r=window.dfRole;
+    const rows=await GET(`/devices?search=${encodeURIComponent(q)}&role=${r}`);if(!rows)return;
+    renderDevRows(rows);$$('#dfilters .pill').forEach(p=>p.classList.toggle('active',p.dataset.v===r));
+}
+
+async function viewDevice(id){
+    const d=await GET('/devices/'+id);if(!d)return;
+    const el=$('#page');
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px">
+        <button class="btn btn-s btn-sm" onclick="SUB=null;loadPage()">← Back</button>
+        <h2 style="font-size:18px;flex:1">${d.name||d.role}</h2>
+        <span class="badge ${d.online?'online':'offline'}">${d.online?'online':'offline'}</span>
+    </div>
+    <div class="detail-grid">
+        <div class="detail-card"><h3>Device Info</h3>
+            <div class="field-row"><div class="field"><div class="lbl">MAC Address</div><div class="val mono">${d.mac}</div></div><div class="field"><div class="lbl">Role</div><div class="val" style="text-transform:capitalize">${d.role.replace('_',' ')}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Board</div><div class="val">${d.board_type||'—'}</div></div><div class="field"><div class="lbl">Firmware</div><div class="val mono">${d.fw_major}.${d.fw_minor}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Customer</div><div class="val">${d.cname}</div></div><div class="field"><div class="lbl">Installation</div><div class="val">${d.iname}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Last Seen</div><div class="val">${ago(d.last_seen)}</div></div><div class="field"><div class="lbl">Errors</div><div class="val">${d.error_count>0?`<span class="badge red">${d.error_count} errors</span>`:'0'}</div></div></div>
+        </div>
+        <div class="detail-card"><h3>Event Log <span class="count">${d.logs.length}</span></h3>
+            ${d.logs.length?`<div style="max-height:300px;overflow-y:auto"><table><tr><th>Event</th><th>Detail</th><th>Time</th></tr>
+            ${d.logs.map(l=>`<tr><td><span class="badge ${l.event==='error'?'red':l.event==='boot'?'grn':'low'}">${l.event}</span></td><td style="color:var(--t2)">${l.detail||'—'}</td><td style="color:var(--t3)">${ago(l.created_at)}</td></tr>`).join('')}
+            </table></div>`:'<div class="empty">No logs yet</div>'}
+        </div>
+    </div>`;
+}
+
+/* ══════════════════════════════════════════════════════════
+ * TICKETS
+ * ══════════════════════════════════════════════════════════ */
+async function pgTickets(el){
+    const rows=await GET('/tickets');if(!rows)return;
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+        <input style="flex:1;max-width:250px;padding:8px 14px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none" placeholder="Search tickets..." id="tf" oninput="filterTkt()">
+        <div class="filters" id="tfilters">
+            <span class="pill active" data-v="all" onclick="tfStat='all';filterTkt()">All</span>
+            <span class="pill" data-v="open" onclick="tfStat='open';filterTkt()">Open</span>
+            <span class="pill" data-v="in_progress" onclick="tfStat='in_progress';filterTkt()">In Progress</span>
+            <span class="pill" data-v="resolved" onclick="tfStat='resolved';filterTkt()">Resolved</span>
+            <span class="pill" data-v="closed" onclick="tfStat='closed';filterTkt()">Closed</span>
+        </div>
+        <button class="btn btn-p" onclick="modalAddTicket()">+ New Ticket</button>
+    </div>
+    <div class="panel"><table><thead><tr><th>Priority</th><th>Customer</th><th>Subject</th><th>Status</th><th>Assigned</th><th>Age</th></tr></thead>
+    <tbody id="ttbody"></tbody></table></div><div id="mroot"></div>`;
+    window.tfStat='all';renderTktRows(rows);
+}
+function renderTktRows(rows){
+    $('#ttbody').innerHTML=rows.map(t=>`<tr onclick="SUB=${t.id};loadPage()">
+    <td><span class="badge ${t.priority}">${t.priority}</span></td>
+    <td>${t.cname}</td>
+    <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.subject}</td>
+    <td><span class="badge ${t.status}">${t.status.replace('_',' ')}</span></td>
+    <td>${t.assigned_name||'—'}</td>
+    <td style="color:var(--t3)">${ago(t.created_at)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">No tickets</td></tr>';
+}
+window.filterTkt=async()=>{
+    const q=$('#tf').value;const s=window.tfStat;
+    const r=await GET(`/tickets?search=${encodeURIComponent(q)}&status=${s}`);if(!r)return;
+    renderTktRows(r);$$('#tfilters .pill').forEach(p=>p.classList.toggle('active',p.dataset.v===s));
+}
+
+window.modalAddTicket=async()=>{
+    const custs=await GET('/customers');if(!custs)return;
+    $('#mroot').innerHTML=`<div class="modal-bg" onclick="if(event.target===this)this.remove()"><div class="modal">
+    <h3>New Ticket<button class="btn-ghost" onclick="this.closest('.modal-bg').remove()">✕</button></h3>
+    <label>Customer *</label><select id="nt-c">${custs.map(c=>`<option value="${c.id}">${c.name} (${c.email})</option>`).join('')}</select>
+    <label>Subject *</label><input id="nt-s">
+    <label>Description</label><textarea id="nt-d"></textarea>
+    <label>Priority</label><select id="nt-p"><option>low</option><option selected>normal</option><option>high</option><option>critical</option></select>
+    <div class="actions"><button class="btn btn-s" onclick="this.closest('.modal-bg').remove()">Cancel</button><button class="btn btn-p" onclick="submitTicket()">Create Ticket</button></div>
+    </div></div>`;$('#nt-s').focus();
+}
+window.submitTicket=async()=>{
+    const r=await POST('/tickets',{customer_id:+$('#nt-c').value,subject:$('#nt-s').value,description:$('#nt-d').value,priority:$('#nt-p').value});
+    if(r?.id){toast('Ticket created','success');$('.modal-bg').remove();pgTickets($('#page'))}else toast('Failed','error');
+}
+
+async function viewTicket(id){
+    const t=await GET('/tickets/'+id);if(!t)return;
+    const admins=await GET('/admin-users')||[];
+    const el=$('#page');
+    el.innerHTML=`
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:20px">
+        <button class="btn btn-s btn-sm" onclick="SUB=null;loadPage()">← Back</button>
+        <h2 style="font-size:16px;flex:1">${t.subject}</h2>
+        <span class="badge ${t.priority}">${t.priority}</span>
+        <select style="padding:5px 8px;background:var(--s3);border:1px solid var(--b1);border-radius:6px;color:var(--t1);font-size:12px" onchange="PUT('/tickets/${t.id}',{status:this.value}).then(()=>{toast('Updated','success');viewTicket(${t.id})})">
+            <option ${t.status==='open'?'selected':''}>open</option>
+            <option ${t.status==='in_progress'?'selected':''}>in_progress</option>
+            <option ${t.status==='resolved'?'selected':''}>resolved</option>
+            <option ${t.status==='closed'?'selected':''}>closed</option>
+        </select>
+    </div>
+    <div class="detail-grid">
+        <div class="detail-card"><h3>Details</h3>
+            <div class="field-row"><div class="field"><div class="lbl">Customer</div><div class="val"><a href="#" onclick="P='customers';SUB=${t.customer_id};setNav();loadPage();return false">${t.cname}</a></div></div>
+            <div class="field"><div class="lbl">Email</div><div class="val">${t.cemail}</div></div></div>
+            <div class="field-row"><div class="field"><div class="lbl">Assigned To</div>
+                <select style="padding:5px 8px;background:var(--s3);border:1px solid var(--b1);border-radius:6px;color:var(--t1);font-size:12px;width:100%" onchange="PUT('/tickets/${t.id}',{assigned_to:+this.value}).then(()=>toast('Assigned','success'))">
+                    <option value="">Unassigned</option>${admins.map(a=>`<option value="${a.id}" ${t.assigned_to===a.id?'selected':''}>${a.name}</option>`).join('')}
+                </select>
+            </div>
+            <div class="field"><div class="lbl">Created</div><div class="val">${ago(t.created_at)}</div></div></div>
+            ${t.description?`<div class="field" style="margin-top:8px"><div class="lbl">Description</div><div class="val" style="white-space:pre-wrap;background:var(--s2);padding:10px;border-radius:8px;margin-top:4px">${t.description}</div></div>`:''}
+            ${t.installation?`<div class="field" style="margin-top:8px"><div class="lbl">Installation</div><div class="val"><a href="#" onclick="P='installations';SUB=${t.installation.id};setNav();loadPage();return false">${t.installation.name} (${t.installation.controller_ip||t.installation.controller_mac||'—'})</a></div></div>`:''}
+        </div>
+        <div class="detail-card"><h3>Messages</h3>
+            <div style="max-height:250px;overflow-y:auto;margin-bottom:12px" id="tmsgs">
+            ${t.messages.length?t.messages.map(m=>`<div style="padding:8px 0;border-bottom:1px solid var(--b1)"><div style="display:flex;justify-content:space-between"><span style="font-weight:500;font-size:12px">${m.sender}</span><span style="font-size:11px;color:var(--t3)">${ago(m.created_at)}</span></div><div style="font-size:13px;color:var(--t2);margin-top:4px">${m.message}</div></div>`).join(''):'<div class="empty" style="padding:20px">No messages yet</div>'}
+            </div>
+            <div style="display:flex;gap:8px"><input id="tmsg" placeholder="Add a note..." style="flex:1;padding:8px 12px;background:var(--s2);border:1px solid var(--b1);border-radius:8px;color:var(--t1);outline:none" onkeydown="if(event.key==='Enter')sendTMsg(${t.id})"><button class="btn btn-p btn-sm" onclick="sendTMsg(${t.id})">Send</button></div>
+        </div>
+    </div>`;
+}
+window.sendTMsg=async(id)=>{
+    const m=$('#tmsg').value;if(!m.trim())return;
+    await POST(`/tickets/${id}/message`,{message:m});$('#tmsg').value='';toast('Note added','success');viewTicket(id);
+}
+
+/* ══════════════════════════════════════════════════════════
+ * ACTIVITY LOG
+ * ══════════════════════════════════════════════════════════ */
+async function pgActivity(el){
+    const rows=await GET('/activity');if(!rows)return;
+    el.innerHTML=`<div class="panel"><div class="panel-header"><h3>Activity Log</h3><span class="count">${rows.length}</span></div>
+    <div style="padding:16px"><div class="timeline">
+    ${rows.map(a=>{
+        const c=a.action.includes('delete')?'red':a.action.includes('resolve')||a.action.includes('add')?'grn':a.action.includes('ticket')?'acc':'';
+        return`<div class="tl-item"><div class="tl-dot ${c}">•</div><div class="tl-body"><div class="text">${a.detail||a.action}</div><div class="time">${a.admin_name||'System'} · ${ago(a.created_at)}</div></div></div>`}).join('')}
+    </div></div></div>`;
+}
+
+/* ── Init ──────────────────────────────────────────────── */
+render();
+</script>
+</body>
+</html>
