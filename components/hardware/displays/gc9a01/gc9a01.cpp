@@ -10,7 +10,7 @@
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include "../shared/font_5x7.h"
+#include "font_5x7.h"
 
 
 static const char* TAG = "GC9A01";
@@ -33,6 +33,9 @@ static const char* TAG = "GC9A01";
 #define GC9A01_CASET        0x2A    // Column address set
 #define GC9A01_RASET        0x2B    // Row address set
 #define GC9A01_RAMWR        0x2C    // Memory write
+#define GC9A01_PTLON        0x12    // Partial mode on
+#define GC9A01_NORON        0x13    // Normal (full) display mode
+#define GC9A01_PTLAR        0x30    // Partial area
 #define GC9A01_MADCTL       0x36    // Memory access control
 #define GC9A01_COLMOD       0x3A    // Pixel format
 
@@ -56,7 +59,8 @@ GC9A01::GC9A01(gpio_num_t mosiPin, gpio_num_t sckPin, gpio_num_t csPin,
       initialized(false),
       rotation(0),
       width(GC9A01_WIDTH),
-      height(GC9A01_HEIGHT)
+      height(GC9A01_HEIGHT),
+      partialMode(false)
 {
 }
 
@@ -702,7 +706,7 @@ void GC9A01::fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color) 
 uint8_t GC9A01::drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg, uint8_t size) {
     if (c < 32 || c > 126) c = '?';
     
-    const uint8_t* charData = &font5x7[(c - 32) * 5];
+    const uint8_t* charData = &FONT_5X7[(c - 32) * 5];
     
     for (uint8_t col = 0; col < 5; col++) {
         uint8_t colData = charData[col];
@@ -793,6 +797,86 @@ void GC9A01::setRotation(uint8_t r) {
 
 void GC9A01::setInverted(bool invert) {
     sendCommand(invert ? GC9A01_INVON : GC9A01_INVOFF);
+}
+
+
+/*
+ * =============================================================================
+ * PARTIAL DISPLAY MODE
+ * =============================================================================
+ *
+ * Partial mode only refreshes a horizontal strip of the display.
+ * The rest of the display holds its content but stops refreshing.
+ *
+ * USE CASES:
+ *     - Status bar that updates frequently (clock, battery, etc.)
+ *     - Scrolling text ticker
+ *     - Power saving when only part of screen needs updating
+ *
+ * HOW IT WORKS:
+ *
+ *     Normal mode:          Partial mode (rows 100-140):
+ *     ┌─────────────┐       ┌─────────────┐
+ *     │ refreshing  │       │   frozen    │
+ *     │ refreshing  │       │   frozen    │
+ *     │ refreshing  │       ├─────────────┤
+ *     │ refreshing  │  -->  │ REFRESHING  │ ← only this strip updates
+ *     │ refreshing  │       ├─────────────┤
+ *     │ refreshing  │       │   frozen    │
+ *     └─────────────┘       └─────────────┘
+ *
+ *     Power: ~25mA          Power: ~15mA (depending on strip size)
+ *
+ * EXAMPLE:
+ *
+ *     // Show a status bar at bottom, freeze rest
+ *     display.setPartialArea(200, 239);
+ *
+ *     // Update only the status bar
+ *     display.fillRect(0, 200, 240, 40, COLOR_BLACK);
+ *     display.drawString(10, 210, "12:34", COLOR_WHITE);
+ *
+ *     // Back to normal full-screen updates
+ *     display.setNormalMode();
+ *
+ * NOTE:
+ *     - Frozen areas retain their content but won't update if you draw to them
+ *     - Round display: partial area is still rectangular (full width)
+ *     - Call setNormalMode() before updating frozen areas
+ */
+
+void GC9A01::setPartialArea(uint16_t startRow, uint16_t endRow) {
+    // Clamp to valid range
+    if (startRow >= height) startRow = height - 1;
+    if (endRow >= height) endRow = height - 1;
+    if (startRow > endRow) {
+        uint16_t tmp = startRow;
+        startRow = endRow;
+        endRow = tmp;
+    }
+
+    // Set partial area (start and end rows)
+    sendCommand(GC9A01_PTLAR);
+    sendData16(startRow);
+    sendData16(endRow);
+
+    // Enable partial mode
+    sendCommand(GC9A01_PTLON);
+    partialMode = true;
+
+    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow, endRow);
+}
+
+
+void GC9A01::setNormalMode() {
+    sendCommand(GC9A01_NORON);
+    partialMode = false;
+    ESP_LOGI(TAG, "Normal mode (full display)");
+}
+
+
+bool GC9A01::isPartialMode() const {
+    return partialMode;
 }
 
 
