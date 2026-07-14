@@ -48,6 +48,7 @@
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_netif.h"
+#include "esp_system.h"
 #include "nvs_flash.h"
 
 #include "lvgl.h"
@@ -1080,6 +1081,16 @@ static void initLVGL() {
     /* Allocate draw buffers (PSRAM preferred) */
     draw_buf1 = (uint8_t*)heap_caps_malloc(DRAW_BUF_SIZE, MALLOC_CAP_DMA);
     draw_buf2 = (uint8_t*)heap_caps_malloc(DRAW_BUF_SIZE, MALLOC_CAP_DMA);
+
+    /* If PSRAM/DMA-capable memory isn't available, these come back NULL.
+     * Handing NULL to lv_display_set_buffers() below would crash later,
+     * inside LVGL's own flush machinery, far from this actual root cause -
+     * fail loudly here instead and restart rather than limp along. */
+    if (draw_buf1 == nullptr || draw_buf2 == nullptr) {
+        ESP_LOGE(TAG, "Failed to allocate LVGL draw buffers (%d bytes each, DMA-capable) - out of memory",
+                 (int)DRAW_BUF_SIZE);
+        esp_restart();
+    }
 
     /* Display driver */
     lv_disp = lv_display_create(320, 240);

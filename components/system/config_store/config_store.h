@@ -149,20 +149,50 @@ public:
     esp_err_t setU8(const char* key, uint8_t value);
     uint8_t   getU8(const char* key, uint8_t default_val = 0);
 
+    /**
+     * @brief Read a uint8_t and validate it falls within [min_val, max_val].
+     *
+     * @details
+     * NVS can end up holding a stale or corrupted value (partial write,
+     * flash wear, a firmware downgrade that reused a key for something
+     * else, etc). A raw getU8() would happily hand that garbage value
+     * straight to the caller. This overload rejects anything outside the
+     * caller-supplied bounds and returns default_val instead, so a single
+     * out-of-range read can't propagate into GPIO math, array indexing, etc.
+     *
+     * @return The stored value if present and in-range, otherwise default_val.
+     */
+    uint8_t   getU8(const char* key, uint8_t default_val, uint8_t min_val, uint8_t max_val);
+
     esp_err_t setI8(const char* key, int8_t value);
     int8_t    getI8(const char* key, int8_t default_val = 0);
+
+    /** @brief Bounds-checked variant of getI8(). See getU8() for rationale. */
+    int8_t    getI8(const char* key, int8_t default_val, int8_t min_val, int8_t max_val);
 
     esp_err_t setU16(const char* key, uint16_t value);
     uint16_t  getU16(const char* key, uint16_t default_val = 0);
 
+    /** @brief Bounds-checked variant of getU16(). See getU8() for rationale. */
+    uint16_t  getU16(const char* key, uint16_t default_val, uint16_t min_val, uint16_t max_val);
+
     esp_err_t setI16(const char* key, int16_t value);
     int16_t   getI16(const char* key, int16_t default_val = 0);
+
+    /** @brief Bounds-checked variant of getI16(). See getU8() for rationale. */
+    int16_t   getI16(const char* key, int16_t default_val, int16_t min_val, int16_t max_val);
 
     esp_err_t setU32(const char* key, uint32_t value);
     uint32_t  getU32(const char* key, uint32_t default_val = 0);
 
+    /** @brief Bounds-checked variant of getU32(). See getU8() for rationale. */
+    uint32_t  getU32(const char* key, uint32_t default_val, uint32_t min_val, uint32_t max_val);
+
     esp_err_t setI32(const char* key, int32_t value);
     int32_t   getI32(const char* key, int32_t default_val = 0);
+
+    /** @brief Bounds-checked variant of getI32(). See getU8() for rationale. */
+    int32_t   getI32(const char* key, int32_t default_val, int32_t min_val, int32_t max_val);
 
     /* ─── Bool ─────────────────────────────────────────────────────────── */
 
@@ -174,6 +204,9 @@ public:
 
     esp_err_t setFloat(const char* key, float value);
     float     getFloat(const char* key, float default_val = 0.0f);
+
+    /** @brief Bounds-checked variant of getFloat(). See getU8() for rationale. */
+    float     getFloat(const char* key, float default_val, float min_val, float max_val);
 
     /* ─── Blob (raw bytes) ─────────────────────────────────────────────── */
 

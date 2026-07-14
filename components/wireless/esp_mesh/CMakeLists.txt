@@ -23,6 +23,6 @@ idf_component_register(
         esp_timer
         log
     PRIV_REQUIRES
-        wifi_manager
-        esp_now_manager
+        wifi
+        esp_now
 )

@@ -154,6 +154,16 @@ uint8_t ConfigStore::getU8(const char* key, uint8_t default_val) {
     return val;
 }
 
+uint8_t ConfigStore::getU8(const char* key, uint8_t default_val, uint8_t min_val, uint8_t max_val) {
+    uint8_t val = getU8(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %u out of bounds [%u,%u], using default %u",
+                 key, val, min_val, max_val, default_val);
+        return default_val;
+    }
+    return val;
+}
+
 esp_err_t ConfigStore::setI8(const char* key, int8_t value) {
     if (!_open) return ESP_ERR_INVALID_STATE;
     esp_err_t ret = nvs_set_i8(_handle, key, value);
@@ -167,6 +177,16 @@ esp_err_t ConfigStore::setI8(const char* key, int8_t value) {
 int8_t ConfigStore::getI8(const char* key, int8_t default_val) {
     int8_t val = default_val;
     if (_open) nvs_get_i8(_handle, key, &val);
+    return val;
+}
+
+int8_t ConfigStore::getI8(const char* key, int8_t default_val, int8_t min_val, int8_t max_val) {
+    int8_t val = getI8(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %d out of bounds [%d,%d], using default %d",
+                 key, val, min_val, max_val, default_val);
+        return default_val;
+    }
     return val;
 }
 
@@ -186,6 +206,16 @@ uint16_t ConfigStore::getU16(const char* key, uint16_t default_val) {
     return val;
 }
 
+uint16_t ConfigStore::getU16(const char* key, uint16_t default_val, uint16_t min_val, uint16_t max_val) {
+    uint16_t val = getU16(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %u out of bounds [%u,%u], using default %u",
+                 key, val, min_val, max_val, default_val);
+        return default_val;
+    }
+    return val;
+}
+
 esp_err_t ConfigStore::setI16(const char* key, int16_t value) {
     if (!_open) return ESP_ERR_INVALID_STATE;
     esp_err_t ret = nvs_set_i16(_handle, key, value);
@@ -199,6 +229,16 @@ esp_err_t ConfigStore::setI16(const char* key, int16_t value) {
 int16_t ConfigStore::getI16(const char* key, int16_t default_val) {
     int16_t val = default_val;
     if (_open) nvs_get_i16(_handle, key, &val);
+    return val;
+}
+
+int16_t ConfigStore::getI16(const char* key, int16_t default_val, int16_t min_val, int16_t max_val) {
+    int16_t val = getI16(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %d out of bounds [%d,%d], using default %d",
+                 key, val, min_val, max_val, default_val);
+        return default_val;
+    }
     return val;
 }
 
@@ -218,6 +258,17 @@ uint32_t ConfigStore::getU32(const char* key, uint32_t default_val) {
     return val;
 }
 
+uint32_t ConfigStore::getU32(const char* key, uint32_t default_val, uint32_t min_val, uint32_t max_val) {
+    uint32_t val = getU32(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %lu out of bounds [%lu,%lu], using default %lu",
+                 key, (unsigned long)val, (unsigned long)min_val,
+                 (unsigned long)max_val, (unsigned long)default_val);
+        return default_val;
+    }
+    return val;
+}
+
 esp_err_t ConfigStore::setI32(const char* key, int32_t value) {
     if (!_open) return ESP_ERR_INVALID_STATE;
     esp_err_t ret = nvs_set_i32(_handle, key, value);
@@ -231,6 +282,16 @@ esp_err_t ConfigStore::setI32(const char* key, int32_t value) {
 int32_t ConfigStore::getI32(const char* key, int32_t default_val) {
     int32_t val = default_val;
     if (_open) nvs_get_i32(_handle, key, &val);
+    return val;
+}
+
+int32_t ConfigStore::getI32(const char* key, int32_t default_val, int32_t min_val, int32_t max_val) {
+    int32_t val = getI32(key, default_val);
+    if (val < min_val || val > max_val) {
+        ESP_LOGW(TAG, "\"%s\" = %ld out of bounds [%ld,%ld], using default %ld",
+                 key, (long)val, (long)min_val, (long)max_val, (long)default_val);
+        return default_val;
+    }
     return val;
 }
 
@@ -266,6 +327,17 @@ float ConfigStore::getFloat(const char* key, float default_val) {
     float result;
     memcpy(&result, &raw, sizeof(result));
     return result;
+}
+
+float ConfigStore::getFloat(const char* key, float default_val, float min_val, float max_val) {
+    float val = getFloat(key, default_val);
+    /* Reject NaN/out-of-range explicitly - a bit-corrupted float can easily
+     * decode to NaN, which fails every ordinary comparison silently. */
+    if (!(val >= min_val && val <= max_val)) {
+        ESP_LOGW(TAG, "\"%s\" out of bounds or NaN, using default", key);
+        return default_val;
+    }
+    return val;
 }
 
 /* =============================================================================
