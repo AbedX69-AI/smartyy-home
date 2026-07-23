@@ -1,17 +1,12 @@
-"""End-to-end smoke test of the full device lifecycle. Run: pytest -q"""
-import os
-os.environ["SMARTYY_DB_URL"] = "sqlite:///./test_smoke.db"
-os.environ["SMARTYY_FIRMWARE_DIR"] = "./test_fw_store"
+"""End-to-end smoke test of the full device lifecycle. Run: pytest -q
 
-from fastapi.testclient import TestClient
-from app.main import app
-from app.database import init_db
+Uses the shared fixtures from conftest.py (isolated in-memory DB per test).
+"""
 
-init_db()  # create tables (lifespan startup doesn't run with a bare TestClient)
-client = TestClient(app)
+FW = b"\x00\x01\x02demo"
 
 
-def test_full_flow():
+def test_full_flow(client):
     # health
     assert client.get("/health").json()["status"] == "ok"
 
@@ -23,8 +18,7 @@ def test_full_flow():
     assert client.get("/auth/me", headers=auth).json()["email"] == "a@b.com"
 
     # provision a device (manufacturing), then claim it (user)
-    prov = client.post("/devices/provision",
-                       json={"device_type": "sensor_node"}).json()
+    prov = client.post("/devices/provision", json={"device_type": "sensor_node"}).json()
     uid, key, code = prov["uid"], prov["device_key"], prov["claim_code"]
 
     claimed = client.post("/devices/claim",
@@ -50,7 +44,6 @@ def test_full_flow():
     assert q.json()["queued"] is True
     pulled = client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()
     assert pulled["commands"][0]["cmd"] == "ON"
-    # queue cleared after pull
     assert client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()["commands"] == []
 
     # bad device key rejected
@@ -61,12 +54,10 @@ def test_full_flow():
     # OTA: upload firmware, then fetch manifest like the device would
     up = client.post("/ota/sensor_node",
                      data={"version": "1.2.0", "min_compatible": "1.0.0"},
-                     files={"file": ("fw.bin", b"\x00\x01\x02demo", "application/octet-stream")},
+                     files={"file": ("fw.bin", FW, "application/octet-stream")},
                      headers=auth)
     assert up.status_code == 201, up.text
     man = client.get("/ota/sensor_node/manifest.json").json()
     assert man["version"] == "1.2.0" and man["file"].endswith(".bin")
     dl = client.get(f"/ota/sensor_node/{man['file']}")
-    assert dl.status_code == 200 and dl.content == b"\x00\x01\x02demo"
-
-    print("ALL SMOKE CHECKS PASSED")
+    assert dl.status_code == 200 and dl.content == FW

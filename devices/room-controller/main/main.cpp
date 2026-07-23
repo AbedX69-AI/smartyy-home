@@ -75,6 +75,26 @@
 static const char* TAG = "RoomCtrl";
 
 /* ═══════════════════════════════════════════════════════════════════════
+ * CONSTANTS
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+static constexpr uint8_t  LEVEL_MAX            = 255;   /**< Full brightness (8-bit). */
+static constexpr uint8_t  VOLUME_MAX           = 100;   /**< Volume upper bound (%). */
+static constexpr int      BRIGHTNESS_STEP      = 5;     /**< Level change per encoder detent. */
+static constexpr int      VOLUME_STEP          = 2;     /**< Volume change per encoder detent. */
+static constexpr uint32_t HEARTBEAT_PERIOD_MS  = 5000;  /**< Registry heartbeat interval. */
+static constexpr uint32_t OFFLINE_TIMEOUT_MS   = 30000; /**< Peer considered offline after this. */
+static constexpr uint32_t RESTART_DELAY_MS     = 500;   /**< Grace delay before esp_restart(). */
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS  = 100;   /**< Main loop poll interval. */
+static constexpr uint32_t OLED_FAST_EVERY      = 10;    /**< Light/Audio OLED refresh cadence (loops). */
+static constexpr uint32_t OLED_SLOW_EVERY      = 30;    /**< Sensor OLED refresh cadence (loops). */
+static constexpr uint32_t GC_UI_EVERY          = 5;     /**< GC9A01 UI refresh cadence (loops). */
+static constexpr float    HOT_TEMP_C           = 35.0f; /**< E-paper "HOT!" warning threshold. */
+static constexpr uint8_t  ESPNOW_CHANNEL       = 1;     /**< Wi-Fi channel used for ESP-NOW. */
+static constexpr uint8_t  FW_VERSION_MAJOR     = 2;     /**< Firmware major version. */
+static constexpr uint8_t  FW_VERSION_MINOR     = 0;     /**< Firmware minor version. */
+
+/* ═══════════════════════════════════════════════════════════════════════
  * PINS
  * ═══════════════════════════════════════════════════════════════════════ */
 
@@ -182,7 +202,7 @@ static int32_t last_enc_vol    = 50;
 
 /* E-Paper refresh */
 static int64_t last_epaper_us = 0;
-#define EPAPER_INTERVAL_US (300000000LL)
+static constexpr int64_t EPAPER_INTERVAL_US = 300000000LL; /**< 5 min between e-paper refreshes. */
 
 /* OLED init tracking */
 enum OledCh : uint8_t { CH_LIGHT=0, CH_AUDIO=1, CH_SENSOR=2 };
@@ -199,6 +219,9 @@ static bool oled_ready[3] = {};
  * OLED HELPERS (via PCA9548A mux → SSD1306)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Route the shared SSD1306 driver to a mux channel (lazy init).
+ */
 static void oledSelect(OledCh ch) {
     mux.selectChannel(ch);
     if (!oled_ready[ch]) {
@@ -209,6 +232,9 @@ static void oledSelect(OledCh ch) {
 
 /* ── Light OLED ─────────────────────────────────────────────────────── */
 
+/**
+ * @brief Render light status (state, %, brightness bar) on OLED A.
+ */
 static void updateOLED_Light() {
     oledSelect(CH_LIGHT);
     oled.clear();
@@ -217,13 +243,13 @@ static void updateOLED_Light() {
     oled.drawString(0, 12, light_on ? "ON" : "OFF", true);
 
     char buf[20];
-    int pct = light_level * 100 / 255;
+    int pct = light_level * 100 / LEVEL_MAX;
     snprintf(buf, sizeof(buf), "%d%%", pct);
     oled.drawString(0, 26, buf, true);
 
     /* Brightness bar */
     oled.drawRect(0, 42, 128, 12, true);
-    int fill = light_level * 124 / 255;
+    int fill = light_level * 124 / LEVEL_MAX;
     oled.fillRect(2, 44, fill, 8, true);
 
     oled.update();
@@ -231,6 +257,9 @@ static void updateOLED_Light() {
 
 /* ── Audio OLED ─────────────────────────────────────────────────────── */
 
+/**
+ * @brief Render audio status (mute, volume bar) on OLED B.
+ */
 static void updateOLED_Audio() {
     oledSelect(CH_AUDIO);
     oled.clear();
@@ -244,7 +273,7 @@ static void updateOLED_Audio() {
 
     /* Volume bar */
     oled.drawRect(0, 42, 128, 12, true);
-    int fill = audio_vol * 124 / 100;
+    int fill = audio_vol * 124 / VOLUME_MAX;
     oled.fillRect(2, 44, fill, 8, true);
 
     oled.update();
@@ -252,6 +281,9 @@ static void updateOLED_Audio() {
 
 /* ── Sensor OLED ────────────────────────────────────────────────────── */
 
+/**
+ * @brief Render temperature/humidity readings on OLED C.
+ */
 static void updateOLED_Sensor() {
     oledSelect(CH_SENSOR);
     oled.clear();
@@ -278,6 +310,9 @@ static void updateOLED_Sensor() {
  * GC9A01 MAIN UI (240×240 circular display)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Render the main room UI on the GC9A01 circular display.
+ */
 static void drawGC_RoomUI() {
     gc.fillScreen(COL_BG);
 
@@ -293,7 +328,7 @@ static void drawGC_RoomUI() {
     /* Circular light indicator */
     if (light_on) {
         gc.fillCircle(120, 100, 35, COL_ACCENT);
-        snprintf(buf, sizeof(buf), "%d%%", light_level * 100 / 255);
+        snprintf(buf, sizeof(buf), "%d%%", light_level * 100 / LEVEL_MAX);
         gc.drawString(105, 95, buf, COL_BG, 2);
     } else {
         gc.drawCircle(120, 100, 35, COL_DIM);
@@ -317,6 +352,9 @@ static void drawGC_RoomUI() {
  * E-PAPER — Room info card (5 min refresh)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Redraw the e-paper room info card, then put the panel to sleep.
+ */
 static void updateEPaper() {
     ESP_LOGI(TAG, "E-paper refresh...");
     epaper.clear(EPAPER_WHITE);
@@ -330,7 +368,7 @@ static void updateEPaper() {
     epaper.drawString(5, 30, buf, EPAPER_BLACK, 1);
 
     snprintf(buf, sizeof(buf), "Light: %s %d%%",
-             light_on ? "ON" : "OFF", light_level * 100 / 255);
+             light_on ? "ON" : "OFF", light_level * 100 / LEVEL_MAX);
     epaper.drawString(5, 45, buf, EPAPER_BLACK, 1);
 
     snprintf(buf, sizeof(buf), "%.1fC  %.0f%%", sensor_temp, sensor_hum);
@@ -340,7 +378,7 @@ static void updateEPaper() {
              audio_muted ? "MUTE" : "ON", audio_vol);
     epaper.drawString(5, 75, buf, EPAPER_BLACK, 1);
 
-    if (sensor_temp > 35.0f)
+    if (sensor_temp > HOT_TEMP_C)
         epaper.drawString(5, 95, "HOT!", EPAPER_RED, 2);
 
     epaper.update();
@@ -352,11 +390,17 @@ static void updateEPaper() {
  * INPUT HANDLING
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Debounce-poll all five panel buttons.
+ */
 static void pollInputs() {
     btn_s1.update(); btn_s2.update(); btn_s3.update();
     btn_alloff.update(); btn_mute.update();
 }
 
+/**
+ * @brief Handle scene / all-off / mute button presses.
+ */
 static void handleButtons() {
     /* Scene presets */
     if (btn_s1.wasPressed()) {
@@ -391,15 +435,18 @@ static void handleButtons() {
     }
 }
 
+/**
+ * @brief Translate encoder deltas into brightness / volume changes.
+ */
 static void handleEncoders() {
     /* Encoder 1: brightness */
     int32_t pos1 = enc_bright.getPosition();
     int32_t delta1 = pos1 - last_enc_bright;
     if (delta1 != 0) {
         last_enc_bright = pos1;
-        int new_lvl = light_level + delta1 * 5;
+        int new_lvl = light_level + delta1 * BRIGHTNESS_STEP;
         if (new_lvl < 0) new_lvl = 0;
-        if (new_lvl > 255) new_lvl = 255;
+        if (new_lvl > LEVEL_MAX) new_lvl = LEVEL_MAX;
         light_level = (uint8_t)new_lvl;
 
         /* Send to light device */
@@ -424,9 +471,9 @@ static void handleEncoders() {
     int32_t delta2 = pos2 - last_enc_vol;
     if (delta2 != 0) {
         last_enc_vol = pos2;
-        int new_vol = audio_vol + delta2 * 2;
+        int new_vol = audio_vol + delta2 * VOLUME_STEP;
         if (new_vol < 0) new_vol = 0;
-        if (new_vol > 100) new_vol = 100;
+        if (new_vol > VOLUME_MAX) new_vol = VOLUME_MAX;
         audio_vol = (uint8_t)new_vol;
     }
 
@@ -441,27 +488,39 @@ static void handleEncoders() {
  * ESP-NOW TRANSPORT
  * ═══════════════════════════════════════════════════════════════════════ */
 
-static uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
 
+/**
+ * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
+ */
 static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
     DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
     MessageProtocol::instance().processMessage(data, (uint8_t)len);
 }
 
+/**
+ * @brief Broadcast transport shim for registry/protocol.
+ */
 static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
     return esp_now_send(bcast, data, len);
 }
 
+/**
+ * @brief Unicast transport shim — lazily registers the peer first.
+ */
 static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
     if (!esp_now_is_peer_exist(dst)) {
         esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, 6);
-        p.channel = 1; p.encrypt = false;
+        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
+        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
         esp_now_add_peer(&p);
     }
     return esp_now_send(dst, data, len);
 }
 
+/**
+ * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
+ */
 static void initESPNOW() {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -473,8 +532,8 @@ static void initESPNOW() {
     ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
 
     esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, 6);
-    p.channel = 1; p.encrypt = false;
+    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
+    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
     ESP_ERROR_CHECK(esp_now_add_peer(&p));
 }
 
@@ -482,18 +541,24 @@ static void initESPNOW() {
  * STATE HANDLERS (from network)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Handle an incoming ecosystem command.
+ */
 static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
                              uint8_t len, const uint8_t src[6]) {
     switch (cmd) {
         case CmdId::PING:    return AckStatus::OK;
         case CmdId::IDENTIFY: buzzer.chirp(); return AckStatus::OK;
         case CmdId::REBOOT:
-            buzzer.beep(); vTaskDelay(pdMS_TO_TICKS(500)); esp_restart();
+            buzzer.beep(); vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS)); esp_restart();
             return AckStatus::OK;
         default: return AckStatus::UNKNOWN_CMD;
     }
 }
 
+/**
+ * @brief Cache state reports (temperature, humidity, light) from peers.
+ */
 static void onState(CmdId id, const uint8_t* payload, uint8_t len,
                       const uint8_t* src) {
     switch (id) {
@@ -507,6 +572,9 @@ static void onState(CmdId id, const uint8_t* payload, uint8_t len,
     }
 }
 
+/**
+ * @brief Log device join events from the registry.
+ */
 static void onRegistryEvent(const RegistryEventInfo* info) {
     if (!info || !info->device) return;
     if (info->event == RegistryEvent::DEVICE_JOINED)
@@ -536,10 +604,10 @@ extern "C" void app_main(void) {
     if (!cfg.getBool(ConfigKeys::CONFIGURED, false)) {
         cfg.setString(ConfigKeys::DEVICE_NAME, "Room Panel");
         cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::SUB_CONTROLLER);
-        cfg.setU8(ConfigKeys::FW_MAJOR, 2);
-        cfg.setU8(ConfigKeys::FW_MINOR, 0);
+        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
         cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, 5000);
+        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
         cfg.setBool(ConfigKeys::CONFIGURED, true);
     }
 
@@ -588,15 +656,15 @@ extern "C" void app_main(void) {
     DeviceIdentity me;
     me.role = DeviceRole::SUB_CONTROLLER;
     me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, 2);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, 0);
+    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
     me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
     me.setName(name);
 
     reg.setSelf(me);
     reg.setEventCallback(onRegistryEvent);
     reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, 5000), 30000);
+    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
 
     MessageProtocol& msg = MessageProtocol::instance();
     msg.begin();
@@ -622,16 +690,16 @@ extern "C" void app_main(void) {
         handleEncoders();
 
         /* Update OLEDs */
-        if (loop % 10 == 0) {
+        if (loop % OLED_FAST_EVERY == 0) {
             updateOLED_Light();
             updateOLED_Audio();
         }
-        if (loop % 30 == 0) {
+        if (loop % OLED_SLOW_EVERY == 0) {
             updateOLED_Sensor();
         }
 
         /* Update GC9A01 main UI */
-        if (loop % 5 == 0) {
+        if (loop % GC_UI_EVERY == 0) {
             drawGC_RoomUI();
         }
 
@@ -645,6 +713,6 @@ extern "C" void app_main(void) {
         SceneEngine::instance().update();
 
         loop++;
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
     }
 }

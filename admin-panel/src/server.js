@@ -15,13 +15,19 @@ app.get('*', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'in
 
 initDb();
 
-// Auto-mark offline devices every 2 minutes
-setInterval(runMaintenance, 120000);
+/* Only start listening (and run background maintenance) when launched
+ * directly — tests import `app` and drive it in-process instead. */
+if (require.main === module) {
+    // Auto-mark offline devices every 2 minutes
+    setInterval(runMaintenance, 120000);
 
-app.listen(PORT, () => {
-    console.log(`\n  ┌─────────────────────────────────┐`);
-    console.log(`  │   SmartHome Admin Panel          │`);
-    console.log(`  │   http://localhost:${PORT}          │`);
-    console.log(`  │   Login: admin / admin123        │`);
-    console.log(`  └─────────────────────────────────┘\n`);
-});
+    app.listen(PORT, () => {
+        console.log(`\n  ┌─────────────────────────────────┐`);
+        console.log(`  │   SmartHome Admin Panel          │`);
+        console.log(`  │   http://localhost:${PORT}          │`);
+        console.log(`  │   Login: admin / admin123        │`);
+        console.log(`  └─────────────────────────────────┘\n`);
+    });
+}
+
+module.exports = { app };

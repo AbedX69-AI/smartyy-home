@@ -81,6 +81,23 @@
 static const char* TAG = "Controller";
 
 /* ═══════════════════════════════════════════════════════════════════════
+ * CONSTANTS
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+static constexpr uint8_t  LEVEL_MAX             = 255;   /**< Full brightness (8-bit). */
+static constexpr int      BRIGHTNESS_STEP       = 5;     /**< Level change per encoder detent. */
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS   = 100;   /**< Main loop poll interval. */
+static constexpr uint32_t OLED_FAST_EVERY       = 10;    /**< Lights/Climate OLED cadence (loops ≈1s). */
+static constexpr uint32_t OLED_SLOW_EVERY       = 30;    /**< Room OLED cadence (loops ≈3s). */
+static constexpr uint32_t LVGL_DATA_EVERY       = 5;     /**< LVGL data refresh cadence (loops ≈500ms). */
+static constexpr uint32_t LVGL_TICK_MS          = 5;     /**< lv_tick_inc period. */
+static constexpr uint32_t LVGL_HANDLER_MS       = 10;    /**< lv_timer_handler task delay. */
+static constexpr uint32_t LVGL_MUTEX_WAIT_MS    = 50;    /**< Handler-task mutex wait. */
+static constexpr uint32_t LVGL_UI_MUTEX_WAIT_MS = 20;    /**< Main-loop mutex wait. */
+static constexpr float    HOT_TEMP_C            = 35.0f; /**< E-paper "HIGH TEMP!" threshold. */
+static constexpr uint32_t MQTT_DEFAULT_PORT     = 1883;  /**< Default MQTT broker port. */
+
+/* ═══════════════════════════════════════════════════════════════════════
  * PIN DEFINITIONS
  * ═══════════════════════════════════════════════════════════════════════ */
 
@@ -174,7 +191,7 @@ bool     cached_garage_open = false;
 bool     audio_muted        = false;
 
 static int64_t last_epaper_us = 0;
-#define EPAPER_INTERVAL_US  (300000000LL)
+static constexpr int64_t EPAPER_INTERVAL_US = 300000000LL; /**< 5 min between e-paper refreshes. */
 
 /* ═══════════════════════════════════════════════════════════════════════
  * MQTT BRIDGE — Home Assistant Integration
@@ -212,7 +229,14 @@ static esp_mqtt_client_handle_t mqtt_client = nullptr;
 static bool mqtt_connected = false;
 static bool mqtt_discovery_sent = false;
 
-/* Publish a string to an MQTT topic. Returns msg_id or -1. */
+/**
+ * @brief Publish a string to an MQTT topic (QoS 1).
+ *
+ * @param topic   Topic to publish to.
+ * @param payload Null-terminated payload string.
+ * @param retain  Set the MQTT retain flag.
+ * @return Message ID, or -1 if not connected.
+ */
 static int mqttPub(const char* topic, const char* payload, bool retain = false) {
     if (!mqtt_connected || !mqtt_client) return -1;
     return esp_mqtt_client_publish(mqtt_client, topic, payload, 0,
@@ -222,8 +246,9 @@ static int mqttPub(const char* topic, const char* payload, bool retain = false) 
 /* ── HA Auto-Discovery ─────────────────────────────────────────────── */
 
 /**
- * Publishes Home Assistant MQTT discovery configs for all known devices.
- * Each device type gets the appropriate HA component config.
+ * @brief Publish Home Assistant MQTT auto-discovery configs.
+ *
+ * @details Each device type gets the appropriate HA component config.
  * Called once after MQTT connects, and again when new devices join.
  */
 static void mqttPublishDiscovery() {
@@ -343,6 +368,9 @@ static void mqttPublishDiscovery() {
 
 /* ── State Publishing (called when ESP-NOW state reports arrive) ──── */
 
+/**
+ * @brief Publish cached light on/off + brightness to HA state topics.
+ */
 static void mqttPublishLightState() {
     mqttPub("smarthome/light/state", cached_light_on ? "ON" : "OFF", true);
     char buf[8];
@@ -350,11 +378,17 @@ static void mqttPublishLightState() {
     mqttPub("smarthome/light/brightness", buf, true);
 }
 
+/**
+ * @brief Publish cached garage door state to HA state topic.
+ */
 static void mqttPublishGarageState() {
     mqttPub("smarthome/garage/state",
             cached_garage_open ? "open" : "closed", true);
 }
 
+/**
+ * @brief Publish cached temperature + humidity to HA state topics.
+ */
 static void mqttPublishSensorState() {
     char buf[16];
     snprintf(buf, sizeof(buf), "%.1f", cached_temp);
@@ -366,8 +400,11 @@ static void mqttPublishSensorState() {
 /* ── Command Handling (HA → ESP-NOW) ──────────────────────────────── */
 
 /**
- * Called when HA sends a command via MQTT.
- * Translates to ESP-NOW commands and forwards to the target device.
+ * @brief Translate an incoming HA MQTT command to ESP-NOW.
+ *
+ * @param topic    MQTT topic the command arrived on (not null-terminated).
+ * @param data     Payload bytes (not null-terminated).
+ * @param data_len Payload length.
  */
 static void mqttHandleCommand(const char* topic, const char* data, int data_len) {
     char val[32] = {};
@@ -423,6 +460,9 @@ static void mqttHandleCommand(const char* topic, const char* data, int data_len)
 
 /* ── MQTT Event Handler ───────────────────────────────────────────── */
 
+/**
+ * @brief MQTT client event handler (connect/disconnect/data/error).
+ */
 static void mqtt_event_handler(void* arg, esp_event_base_t base,
                                  int32_t event_id, void* event_data) {
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)event_data;
@@ -465,15 +505,16 @@ static void mqtt_event_handler(void* arg, esp_event_base_t base,
 }
 
 /**
- * Initialize MQTT client. Reads broker config from NVS.
- * Must be called after WiFi is connected.
+ * @brief Initialize the MQTT client from NVS broker config.
+ *
+ * @note Must be called after Wi-Fi is connected.
  */
 static void initMQTT() {
     ConfigStore& cfg = ConfigStore::instance();
 
     char host[64];
     cfg.getString("mqtt_host", host, sizeof(host), "homeassistant.local");
-    uint32_t port = cfg.getU32("mqtt_port", 1883);
+    uint32_t port = cfg.getU32("mqtt_port", MQTT_DEFAULT_PORT);
     char user[32], pass[32];
     cfg.getString("mqtt_user", user, sizeof(user), "");
     cfg.getString("mqtt_pass", pass, sizeof(pass), "");
@@ -530,10 +571,9 @@ static bool oled_ready[5] = {};
  * ═══════════════════════════════════════════════════════════════════════ */
 
 /**
- * LVGL display flush callback.
- * Sends pixel data to ILI9341 via SPI.
+ * @brief LVGL display flush callback — sends pixel data to ILI9341 via SPI.
  *
- * NOTE: For full integration, ILI9341 needs a writePixels(area, data)
+ * @note For full integration, ILI9341 needs a writePixels(area, data)
  * method exposed. For now this calls the existing SPI path.
  */
 static void lvgl_flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px) {
@@ -543,8 +583,7 @@ static void lvgl_flush_cb(lv_display_t* disp, const lv_area_t* area, uint8_t* px
 }
 
 /**
- * LVGL touch read callback.
- * Reads XPT2046 calibrated position.
+ * @brief LVGL touch read callback — reads XPT2046 calibrated position.
  */
 static void lvgl_touch_cb(lv_indev_t* indev, lv_indev_data_t* data) {
     int16_t x, y;
@@ -561,6 +600,9 @@ static void lvgl_touch_cb(lv_indev_t* indev, lv_indev_data_t* data) {
  * OLED HELPERS
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Route the shared SSD1306 driver to a mux channel (lazy init).
+ */
 static void oledSelect(OledCh ch) {
     mux.selectChannel(ch);
     if (!oled_ready[ch]) {
@@ -569,6 +611,9 @@ static void oledSelect(OledCh ch) {
     }
 }
 
+/**
+ * @brief Render a per-room status OLED (name, online count, temp).
+ */
 static void updateOLED_Room(OledCh ch, const char* name,
                               uint8_t total, uint8_t online, float temp) {
     oledSelect(ch);
@@ -590,6 +635,9 @@ static void updateOLED_Room(OledCh ch, const char* name,
     oled.update();
 }
 
+/**
+ * @brief Render light status on the LIGHTS OLED.
+ */
 static void updateOLED_Lights() {
     oledSelect(CH_LIGHTS);
     oled.clear();
@@ -599,14 +647,17 @@ static void updateOLED_Lights() {
     snprintf(buf, sizeof(buf), cached_light_on ? "ON" : "OFF");
     oled.drawString(0, 14, buf, true);
 
-    snprintf(buf, sizeof(buf), "Level: %d%%", cached_light_level * 100 / 255);
+    snprintf(buf, sizeof(buf), "Level: %d%%", cached_light_level * 100 / LEVEL_MAX);
     oled.drawString(0, 28, buf, true);
 
     oled.drawRect(0, 44, 128, 10, true);
-    oled.fillRect(2, 46, cached_light_level * 124 / 255, 6, true);
+    oled.fillRect(2, 46, cached_light_level * 124 / LEVEL_MAX, 6, true);
     oled.update();
 }
 
+/**
+ * @brief Render temperature/humidity on the CLIMATE OLED.
+ */
 static void updateOLED_Climate() {
     oledSelect(CH_CLIMATE);
     oled.clear();
@@ -630,6 +681,9 @@ static void updateOLED_Climate() {
  * E-PAPER — house status card (refreshes every 5 min)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Redraw the e-paper house status card, then put the panel to sleep.
+ */
 static void updateEPaper() {
     ESP_LOGI(TAG, "E-paper refresh...");
 
@@ -658,7 +712,7 @@ static void updateEPaper() {
     snprintf(buf, sizeof(buf), "Scenes: %d", SceneEngine::instance().getRuleCount());
     epaper.drawString(5, 75, buf, EPAPER_BLACK, 1);
 
-    if (cached_temp > 35.0f) {
+    if (cached_temp > HOT_TEMP_C) {
         epaper.drawString(5, 95, "HIGH TEMP!", EPAPER_RED, 2);
     }
 
@@ -674,6 +728,9 @@ static void updateEPaper() {
  * LVGL UI BUILD
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Build the LVGL tab UI (Home / Lights / Scenes / Setup).
+ */
 static void buildUI() {
     lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x0f0f1a), 0);
@@ -785,6 +842,9 @@ static void buildUI() {
  * LVGL UI UPDATE (called periodically)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Refresh LVGL labels/widgets from cached ecosystem state.
+ */
 static void updateLVGL_Data() {
     DeviceRegistry& reg = DeviceRegistry::instance();
     const DeviceEntry* devs[MAX_DEVICES];
@@ -807,7 +867,7 @@ static void updateLVGL_Data() {
     else lv_obj_remove_state(sw_light, LV_STATE_CHECKED);
 
     lv_slider_set_value(slider_bright, cached_light_level, LV_ANIM_OFF);
-    snprintf(buf, sizeof(buf), "Brightness: %d%%", cached_light_level * 100 / 255);
+    snprintf(buf, sizeof(buf), "Brightness: %d%%", cached_light_level * 100 / LEVEL_MAX);
     lv_label_set_text(lbl_bright_val, buf);
 
     /* Settings */
@@ -825,6 +885,9 @@ static void updateLVGL_Data() {
  * INPUT HANDLING
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Debounce-poll all buttons and capacitive touch pads.
+ */
 static void pollInputs() {
     /* Update all polled inputs */
     btn_s1.update();     btn_s2.update();
@@ -835,6 +898,9 @@ static void pollInputs() {
     tch_scenes.update(); tch_settings.update();
 }
 
+/**
+ * @brief Handle scene / all-off / mute / pair / power button presses.
+ */
 static void handleButtons() {
     /* Scene presets */
     if (btn_s1.wasPressed()) {
@@ -863,7 +929,7 @@ static void handleButtons() {
         ESP_LOGW(TAG, "ALL OFF!");
         buzzer.alarm();
         MessageProtocol::instance().broadcastCommand(CmdId::OFF);
-        EventLogger::instance().log(EventSeverity::WARN, "All OFF triggered");
+        EventLogger::instance().warn(EventCat::COMMAND, nullptr, "All OFF triggered");
     }
 
     /* Mute */
@@ -877,8 +943,8 @@ static void handleButtons() {
     if (btn_pair.wasPressed()) {
         ESP_LOGI(TAG, "Entering pairing mode...");
         buzzer.success();
-        AutoPair::instance().startPairing();
-        EventLogger::instance().log(EventSeverity::INFO, "Pairing mode started");
+        AutoPair::instance().beginAsController();
+        EventLogger::instance().info(EventCat::PAIRING, nullptr, "Pairing mode started");
     }
 
     /* Power/sleep */
@@ -892,6 +958,9 @@ static void handleButtons() {
     }
 }
 
+/**
+ * @brief Capacitive touch pads switch LVGL tabs.
+ */
 static void handleTouch() {
     /* Capacitive touch pads switch LVGL tabs */
     if (tch_home.wasTouched()) {
@@ -915,6 +984,9 @@ static void handleTouch() {
 static int32_t last_enc_nav = 0;
 static int32_t last_enc_adj = 0;
 
+/**
+ * @brief Encoder 1 switches tabs; encoder 2 adjusts brightness on Lights tab.
+ */
 static void handleEncoders() {
     /* Encoder 1: navigate — scrolls active LVGL list or switches tabs */
     int32_t nav = enc_nav.getPosition();
@@ -945,9 +1017,9 @@ static void handleEncoders() {
         last_enc_adj = adj;
         uint32_t tab = lv_tabview_get_tab_active(tab_view);
         if (tab == 1) {  /* Lights tab */
-            int new_level = cached_light_level + adj_delta * 5;
+            int new_level = cached_light_level + adj_delta * BRIGHTNESS_STEP;
             if (new_level < 0) new_level = 0;
-            if (new_level > 255) new_level = 255;
+            if (new_level > LEVEL_MAX) new_level = LEVEL_MAX;
             cached_light_level = (uint8_t)new_level;
 
             /* Send to light */
@@ -974,12 +1046,18 @@ static void handleEncoders() {
  * ESP-NOW MESSAGE HANDLERS
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Handle incoming ecosystem commands (controller mostly receives state).
+ */
 static AckStatus onCommand(CmdId cmd, const uint8_t* payload, uint8_t len,
                               const uint8_t* src_mac) {
     /* Controller doesn't receive many commands — mostly state reports */
     return AckStatus::OK;
 }
 
+/**
+ * @brief Cache incoming state reports and forward them to MQTT/HA.
+ */
 static void onState(CmdId state_id, const uint8_t* payload, uint8_t len,
                       const uint8_t* src_mac) {
     switch (state_id) {
@@ -1011,6 +1089,9 @@ static void onState(CmdId state_id, const uint8_t* payload, uint8_t len,
  * HARDWARE INIT
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Initialize all displays, inputs, and the buzzer.
+ */
 static void initHardware() {
     ESP_LOGI(TAG, "Initializing hardware...");
 
@@ -1075,6 +1156,9 @@ static void initHardware() {
  * LVGL INIT
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Initialize LVGL: draw buffers, display driver, touch driver, mutex.
+ */
 static void initLVGL() {
     lv_init();
 
@@ -1112,20 +1196,26 @@ static void initLVGL() {
  * LVGL TICK TASK
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief FreeRTOS task feeding LVGL's tick counter.
+ */
 static void lvgl_tick_task(void* arg) {
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(5));
-        lv_tick_inc(5);
+        vTaskDelay(pdMS_TO_TICKS(LVGL_TICK_MS));
+        lv_tick_inc(LVGL_TICK_MS);
     }
 }
 
+/**
+ * @brief FreeRTOS task running LVGL's timer handler under the UI mutex.
+ */
 static void lvgl_handler_task(void* arg) {
     while (true) {
-        if (xSemaphoreTake(lvgl_mutex, pdMS_TO_TICKS(50))) {
+        if (xSemaphoreTake(lvgl_mutex, pdMS_TO_TICKS(LVGL_MUTEX_WAIT_MS))) {
             lv_timer_handler();
             xSemaphoreGive(lvgl_mutex);
         }
-        vTaskDelay(pdMS_TO_TICKS(10));
+        vTaskDelay(pdMS_TO_TICKS(LVGL_HANDLER_MS));
     }
 }
 
@@ -1175,10 +1265,19 @@ extern "C" void app_main() {
     msg.setStateHandler(onState);
 
     /* Register self */
-    DeviceRegistry::instance().setSelf(DeviceRole::CONTROLLER, "House Controller", 0x0200);
+    {
+        DeviceIdentity me;
+        me.role = DeviceRole::CONTROLLER;
+        me.fw_major = 2;
+        me.fw_minor = 0;
+        me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
+        me.setName("House Controller");
+        DeviceRegistry::instance().setSelf(me);
+    }
 
-    /* Web server */
-    WebAPI::instance().begin();
+    /* Web server — SoftAP + REST dashboard (web_api.h exports free functions,
+     * not a singleton). Open AP for now; set a password to switch to WPA2. */
+    web_api_start("SmartyyHome-Hub", nullptr);
 
     /* MQTT bridge to Home Assistant */
     initMQTT();
@@ -1187,7 +1286,7 @@ extern "C" void app_main() {
     SetupWizard& wiz = SetupWizard::instance();
     if (wiz.needsSetup()) {
         ESP_LOGI(TAG, "First boot — launching setup wizard");
-        wiz.begin(lvgl_mutex);
+        wiz.launch(nullptr);   /* no completion callback needed */
     }
 
     /* Initial display updates */
@@ -1198,7 +1297,7 @@ extern "C" void app_main() {
     updateOLED_Climate();
     updateEPaper();
 
-    EventLogger::instance().log(EventSeverity::INFO, "Controller started");
+    EventLogger::instance().info(EventCat::SYSTEM, nullptr, "Controller started");
     ESP_LOGI(TAG, "Controller ready.\n");
 
     /* ═══════════════════════════════════════════════════════════════
@@ -1215,19 +1314,19 @@ extern "C" void app_main() {
         handleEncoders();
 
         /* Update OLEDs at different rates */
-        if (loop % 10 == 0) {      /* Every 1s */
+        if (loop % OLED_FAST_EVERY == 0) {      /* Every 1s */
             updateOLED_Lights();
             updateOLED_Climate();
         }
-        if (loop % 30 == 0) {      /* Every 3s */
+        if (loop % OLED_SLOW_EVERY == 0) {      /* Every 3s */
             updateOLED_Room(CH_ROOM1, "Living Room", 3, 2, cached_temp);
             updateOLED_Room(CH_ROOM2, "Bedroom", 2, 1, 0);
             updateOLED_Room(CH_ROOM3, "Kitchen", 2, 2, 0);
         }
 
         /* Update LVGL data */
-        if (loop % 5 == 0) {       /* Every 500ms */
-            if (xSemaphoreTake(lvgl_mutex, pdMS_TO_TICKS(20))) {
+        if (loop % LVGL_DATA_EVERY == 0) {      /* Every 500ms */
+            if (xSemaphoreTake(lvgl_mutex, pdMS_TO_TICKS(LVGL_UI_MUTEX_WAIT_MS))) {
                 updateLVGL_Data();
                 xSemaphoreGive(lvgl_mutex);
             }
@@ -1241,10 +1340,10 @@ extern "C" void app_main() {
         /* Ecosystem ticks */
         DeviceRegistry::instance().update();
         SceneEngine::instance().update();
-        Scheduler::instance().update();
+        Scheduler::instance().tick();
         Notify::instance().update();
 
         loop++;
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
     }
 }

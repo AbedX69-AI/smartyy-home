@@ -72,8 +72,20 @@ static const char* TAG = "GarageDoor";
 #define PIN_BTN_CLOSE    GPIO_NUM_7
 #define PIN_BUZZER       GPIO_NUM_4
 
-/* Safety: max motor run time */
-#define MAX_TRAVEL_MS    30000
+/* ═══════════════════════════════════════════════════════════════════════
+ * CONSTANTS
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+static constexpr uint32_t MAX_TRAVEL_MS        = 30000; /**< Safety: max motor run time. */
+static constexpr uint32_t HEARTBEAT_PERIOD_MS  = 5000;  /**< Registry heartbeat interval. */
+static constexpr uint32_t OFFLINE_TIMEOUT_MS   = 30000; /**< Peer considered offline after this. */
+static constexpr uint32_t MOTOR_WARN_DELAY_MS  = 200;   /**< Buzzer warning before motor moves. */
+static constexpr uint32_t REVERSE_PAUSE_MS     = 500;   /**< Stop→reverse settle time (TOGGLE). */
+static constexpr uint32_t RESTART_DELAY_MS     = 500;   /**< Grace delay before esp_restart(). */
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS  = 50;    /**< Main loop poll interval. */
+static constexpr uint8_t  ESPNOW_CHANNEL       = 1;     /**< Wi-Fi channel used for ESP-NOW. */
+static constexpr uint8_t  FW_VERSION_MAJOR     = 2;     /**< Firmware major version. */
+static constexpr uint8_t  FW_VERSION_MINOR     = 0;     /**< Firmware minor version. */
 
 /* ═══════════════════════════════════════════════════════════════════════
  * HARDWARE OBJECTS
@@ -120,8 +132,13 @@ static GarageState garage_state   = GarageState::UNKNOWN;
 static int64_t     motor_start_us = 0;
 
 /**
- * Core relay control with safety interlock.
- * NEVER allows both relays on simultaneously.
+ * @brief Core relay control with safety interlock.
+ *
+ * @details NEVER allows both relays on simultaneously; turns relays OFF
+ * before ON to avoid brief overlap.
+ *
+ * @param open_on  Energize the OPEN-direction relay.
+ * @param close_on Energize the CLOSE-direction relay.
  */
 static void setRelays(bool open_on, bool close_on) {
     if (open_on && close_on) {
@@ -138,24 +155,33 @@ static void setRelays(bool open_on, bool close_on) {
     if (close_on)  relay_close.on();
 }
 
+/**
+ * @brief Start opening the door (with audible pre-move warning).
+ */
 static void garageOpen() {
     ESP_LOGI(TAG, ">>> OPENING");
     buzzer.beep();  /* Warning beep before motor starts */
-    vTaskDelay(pdMS_TO_TICKS(200));
+    vTaskDelay(pdMS_TO_TICKS(MOTOR_WARN_DELAY_MS));
     setRelays(true, false);
     garage_state = GarageState::OPENING;
     motor_start_us = esp_timer_get_time();
 }
 
+/**
+ * @brief Start closing the door (with audible pre-move warning).
+ */
 static void garageClose() {
     ESP_LOGI(TAG, ">>> CLOSING");
     buzzer.beep();
-    vTaskDelay(pdMS_TO_TICKS(200));
+    vTaskDelay(pdMS_TO_TICKS(MOTOR_WARN_DELAY_MS));
     setRelays(false, true);
     garage_state = GarageState::CLOSING;
     motor_start_us = esp_timer_get_time();
 }
 
+/**
+ * @brief Kill both relays immediately and mark the door stopped.
+ */
 static void garageStop() {
     ESP_LOGI(TAG, ">>> STOPPED");
     setRelays(false, false);
@@ -163,6 +189,9 @@ static void garageStop() {
     motor_start_us = 0;
 }
 
+/**
+ * @brief Broadcast the current door state to the ecosystem.
+ */
 static void reportState() {
     uint8_t s = (uint8_t)garage_state;
     MessageProtocol::instance().broadcastState(CmdId::REPORT_DOOR_STATE, &s, 1);
@@ -172,6 +201,9 @@ static void reportState() {
  * SAFETY CHECKS (called every loop iteration)
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Per-loop safety checks: travel timeout + reed limit switches.
+ */
 static void checkSafety() {
     /* Auto-stop on travel timeout */
     if (motor_start_us > 0) {
@@ -207,6 +239,9 @@ static void checkSafety() {
  * PHYSICAL BUTTON HANDLING
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Handle wall-mount OPEN / STOP / CLOSE button presses.
+ */
 static void handleButtons() {
     if (btn_open.wasPressed()) {
         ESP_LOGI(TAG, "Wall button: OPEN");
@@ -232,27 +267,39 @@ static void handleButtons() {
  * ESP-NOW TRANSPORT
  * ═══════════════════════════════════════════════════════════════════════ */
 
-static uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
 
+/**
+ * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
+ */
 static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
     DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
     MessageProtocol::instance().processMessage(data, (uint8_t)len);
 }
 
+/**
+ * @brief Broadcast transport shim for registry/protocol.
+ */
 static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
     return esp_now_send(bcast, data, len);
 }
 
+/**
+ * @brief Unicast transport shim — lazily registers the peer first.
+ */
 static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
     if (!esp_now_is_peer_exist(dst)) {
         esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, 6);
-        p.channel = 1; p.encrypt = false;
+        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
+        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
         esp_now_add_peer(&p);
     }
     return esp_now_send(dst, data, len);
 }
 
+/**
+ * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
+ */
 static void initESPNOW() {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -264,8 +311,8 @@ static void initESPNOW() {
     ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
 
     esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, 6);
-    p.channel = 1; p.encrypt = false;
+    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
+    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
     ESP_ERROR_CHECK(esp_now_add_peer(&p));
 }
 
@@ -273,6 +320,15 @@ static void initESPNOW() {
  * COMMAND HANDLER
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Handle an incoming ecosystem command.
+ *
+ * @param cmd     Command ID.
+ * @param payload Command payload bytes (may be null when len == 0).
+ * @param len     Payload length.
+ * @param src     Sender MAC address.
+ * @return Ack status reported back to the sender.
+ */
 static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
                              uint8_t len, const uint8_t src[6]) {
     switch (cmd) {
@@ -296,11 +352,11 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
             if (garage_state == GarageState::OPEN ||
                 garage_state == GarageState::OPENING) {
                 garageStop();
-                vTaskDelay(pdMS_TO_TICKS(500));
+                vTaskDelay(pdMS_TO_TICKS(REVERSE_PAUSE_MS));
                 garageClose();
             } else {
                 garageStop();
-                vTaskDelay(pdMS_TO_TICKS(500));
+                vTaskDelay(pdMS_TO_TICKS(REVERSE_PAUSE_MS));
                 garageOpen();
             }
             reportState();
@@ -322,7 +378,7 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
         case CmdId::REBOOT:
             garageStop();
             buzzer.beep();
-            vTaskDelay(pdMS_TO_TICKS(500));
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
             esp_restart();
             return AckStatus::OK;
 
@@ -330,7 +386,7 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
             garageStop();
             buzzer.error();
             ConfigStore::instance().eraseAll();
-            vTaskDelay(pdMS_TO_TICKS(500));
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
             esp_restart();
             return AckStatus::OK;
 
@@ -339,6 +395,9 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
     }
 }
 
+/**
+ * @brief Answer a state query from another device.
+ */
 static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
     if (query == CmdId::GET_STATE) {
         uint8_t s = (uint8_t)garage_state;
@@ -346,6 +405,9 @@ static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
     }
 }
 
+/**
+ * @brief Log device join/leave events from the registry.
+ */
 static void onRegistryEvent(const RegistryEventInfo* info) {
     if (!info || !info->device) return;
     if (info->event == RegistryEvent::DEVICE_JOINED)
@@ -378,10 +440,10 @@ extern "C" void app_main(void) {
         cfg.setString(ConfigKeys::DEVICE_NAME, "Garage Door");
         cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::GARAGE);
         cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::FW_MAJOR, 2);
-        cfg.setU8(ConfigKeys::FW_MINOR, 0);
+        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
         cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, 5000);
+        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
         cfg.setBool(ConfigKeys::CONFIGURED, true);
     }
 
@@ -432,15 +494,15 @@ extern "C" void app_main(void) {
     DeviceIdentity me;
     me.role = DeviceRole::GARAGE;
     me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, 2);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, 0);
+    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
     me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
     me.setName(name);
 
     reg.setSelf(me);
     reg.setEventCallback(onRegistryEvent);
     reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, 5000), 30000);
+    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
 
     MessageProtocol& msg = MessageProtocol::instance();
     msg.begin();
@@ -466,6 +528,6 @@ extern "C" void app_main(void) {
         /* Safety: timeout + limit switches */
         checkSafety();
 
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
     }
 }

@@ -1,0 +1,104 @@
+# Smartyy Home CI — lint, tests, firmware compile check.
+#
+# This file only runs if/when the repo is pushed to GitHub. Nothing here
+# deploys or flashes anything; it's build + test only.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  # ── Fast syntax / undefined-name gates ─────────────────────────────
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ruff (errors only — syntax + undefined names)
+        run: |
+          pip install ruff
+          ruff check --select E9,F63,F7,F82 cloud-backend/app cloud-backend/tests
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Node syntax check
+        run: |
+          for f in admin-panel/src/*.js admin-panel/tools/*.js admin-panel/tests/*.js; do
+            node --check "$f"
+          done
+
+  # ── cloud-backend (FastAPI) ────────────────────────────────────────
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        working-directory: cloud-backend
+        run: pip install -r requirements.txt pytest httpx
+      - name: Pytest
+        working-directory: cloud-backend
+        run: pytest -q
+
+  # ── admin-panel (Express) — heartbeat tested via mock sender ──────
+  admin-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install deps
+        working-directory: admin-panel
+        run: npm install --no-audit --no-fund
+      - name: node:test
+        working-directory: admin-panel
+        run: npm test
+
+  # ── Firmware host-side unit tests (Unity, no toolchain) ───────────
+  firmware-host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build + run Unity suites
+        working-directory: tests/host
+        run: make
+
+  # ── Firmware compile check — real idf.py build per device ─────────
+  # devices/intercom is excluded: the folder exists but has no source yet.
+  firmware-build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: controller
+            target: esp32s3
+          - device: room-controller
+            target: esp32s3
+          - device: smart-light
+            target: esp32c6
+          - device: garage-door
+            target: esp32
+          - device: sensor-node
+            target: esp32
+          - device: smart-socket
+            target: esp32
+    steps:
+      - uses: actions/checkout@v4
+      - name: idf.py build (${{ matrix.device }} → ${{ matrix.target }})
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.3.2
+          target: ${{ matrix.target }}
+          path: devices/${{ matrix.device }}

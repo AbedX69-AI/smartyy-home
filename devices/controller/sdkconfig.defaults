@@ -1,0 +1,10 @@
+# Controller (ESP32-S3) build defaults
+CONFIG_IDF_TARGET="esp32s3"
+
+# LVGL fonts used by main.cpp / setup_wizard (only montserrat_14 is on by default)
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+
+# Larger app partition headroom for LVGL + MQTT + HTTP server
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

@@ -19,6 +19,7 @@
  */
 
 #include "esp_now_manager.h"
+#include "esp_rom_sys.h"   /* esp_rom_printf (ISR-safe logging) */
 
 /* ─── Logging Tag ────────────────────────────────────────────────────────── */
 static const char* TAG = "EspNowManager";
@@ -498,19 +499,29 @@ void EspNowManager::macToStr(const uint8_t* mac, char* buf) {
  * so we can call the user callback directly, but we still keep it brief.
  * ========================================================================== */
 
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
+/* IDF ≥5.4: send callback receives esp_now_send_info_t. */
 void EspNowManager::onSendStatic(const esp_now_send_info_t* tx_info,
                                   esp_now_send_status_t status) {
     EspNowManager& mgr = instance();
 
     if (mgr._send_cb) {
-        /* tx_info->dest_mac contains the destination. In ESP-IDF v5.x, 
-         * tx_info is a struct with dest_mac, tx_status, and tx_rate fields.
-         * We extract the success/fail from the legacy status parameter for 
-         * backward compatibility, though tx_info->tx_status also works. */
         bool success = (status == ESP_NOW_SEND_SUCCESS);
         mgr._send_cb(tx_info->dest_mac, success);
     }
 }
+#else
+/* IDF ≤5.3: send callback receives the destination MAC directly. */
+void EspNowManager::onSendStatic(const uint8_t* mac_addr,
+                                  esp_now_send_status_t status) {
+    EspNowManager& mgr = instance();
+
+    if (mgr._send_cb) {
+        bool success = (status == ESP_NOW_SEND_SUCCESS);
+        mgr._send_cb(mac_addr, success);
+    }
+}
+#endif
 
 void EspNowManager::onRecvStatic(const esp_now_recv_info_t* recv_info,
                                   const uint8_t* data, int data_len) {
@@ -536,7 +547,7 @@ void EspNowManager::onRecvStatic(const esp_now_recv_info_t* recv_info,
         /* Can't use ESP_LOGW here safely in all contexts.
          * In practice this runs in a task context (not true ISR) so 
          * a brief log is usually okay, but we keep it minimal. */
-        ets_printf("ESP-NOW: RX queue full, message dropped!\n");
+        esp_rom_printf("ESP-NOW: RX queue full, message dropped!\n");
     }
 }
 

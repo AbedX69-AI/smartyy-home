@@ -1,0 +1,21 @@
+{
+  "expo": {
+    "name": "Smartyy Home",
+    "slug": "smartyy-home",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#070a12",
+    "splash": {
+      "backgroundColor": "#070a12"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.smartyy.home"
+    },
+    "android": {
+      "package": "com.smartyy.home"
+    },
+    "plugins": ["expo-notifications"]
+  }
+}

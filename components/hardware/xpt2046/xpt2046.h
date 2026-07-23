@@ -182,7 +182,7 @@ public:
      *
      * @return true if touched (IRQ pin low).
      */
-    bool isTouched();
+    bool isTouched() const;
 
 
     /**
@@ -192,7 +192,7 @@ public:
      * @param y Pointer to store raw Y value.
      * @return true if valid reading, false if not touched.
      */
-    bool getRawPosition(int16_t* x, int16_t* y);
+    bool getRawPosition(int16_t* x, int16_t* y) const;
 
 
     /**
@@ -202,7 +202,7 @@ public:
      * @param y Pointer to store Y pixel position.
      * @return true if valid reading, false if not touched.
      */
-    bool getPosition(int16_t* x, int16_t* y);
+    bool getPosition(int16_t* x, int16_t* y) const;
 
 
     /**
@@ -210,7 +210,7 @@ public:
      *
      * @return Pressure value (higher = harder press), 0 if not touched.
      */
-    uint16_t getPressure();
+    uint16_t getPressure() const;
 
 
     /**
@@ -267,11 +267,11 @@ private:
      * @param command Command byte (channel select).
      * @return 12-bit ADC value.
      */
-    uint16_t readChannel(uint8_t command);
+    uint16_t readChannel(uint8_t command) const;
 
 
     /**
      * @brief Map raw value to screen coordinate.
      */
-    int16_t mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin, int16_t outMax);
+    int16_t mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin, int16_t outMax) const;
 };

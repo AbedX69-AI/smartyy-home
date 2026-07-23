@@ -157,6 +157,7 @@
 
 #include <esp_err.h>
 #include <esp_log.h>
+#include <esp_attr.h>   /* IRAM_ATTR for the ISR handler */
 
 /*
  * -----------------------------------------------------------------------------
@@ -468,7 +469,7 @@ bool RotaryEncoder::init() {
      */
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "Failed to install ISR service: %s", esp_err_to_name(err));
-        return;  // Can't continue without ISR service
+        return false;  // Can't continue without ISR service
     }
 
 

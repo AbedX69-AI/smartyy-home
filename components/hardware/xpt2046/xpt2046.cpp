@@ -49,6 +49,13 @@ static const char* TAG = "XPT2046";
 #define CMD_READ_Z1     (XPT2046_START | XPT2046_Z1_POS | XPT2046_PD_NONE)
 #define CMD_READ_Z2     (XPT2046_START | XPT2046_Z2_POS | XPT2046_PD_NONE)
 
+// Sampling / filtering
+static constexpr int      TOUCH_SAMPLES      = 4;    // Readings averaged per position
+static constexpr uint16_t RAW_OUTLIER_MIN    = 100;  // Reject raw reads below this
+static constexpr uint16_t RAW_OUTLIER_MAX    = 4000; // Reject raw reads above this
+static constexpr int      MIN_VALID_SAMPLES  = 2;    // Need at least this many good reads
+static constexpr uint16_t ADC_MAX            = 4095; // 12-bit ADC full scale
+
 
 /*
  * =============================================================================
@@ -133,7 +140,7 @@ bool XPT2046::init() {
  * TOUCH DETECTION
  * =============================================================================
  */
-bool XPT2046::isTouched() {
+bool XPT2046::isTouched() const {
     // IRQ pin is active LOW when touched
     return gpio_get_level(irqPin) == 0;
 }
@@ -144,7 +151,7 @@ bool XPT2046::isTouched() {
  * READ CHANNEL
  * =============================================================================
  */
-uint16_t XPT2046::readChannel(uint8_t command) {
+uint16_t XPT2046::readChannel(uint8_t command) const {
     uint8_t txData[3] = {command, 0x00, 0x00};
     uint8_t rxData[3] = {0};
     
@@ -168,31 +175,31 @@ uint16_t XPT2046::readChannel(uint8_t command) {
  * RAW POSITION
  * =============================================================================
  */
-bool XPT2046::getRawPosition(int16_t* x, int16_t* y) {
+bool XPT2046::getRawPosition(int16_t* x, int16_t* y) const {
     if (!isTouched()) {
         return false;
     }
     
     // Take multiple readings and average (reduces noise)
-    const int samples = 4;
     int32_t sumX = 0, sumY = 0;
     int validSamples = 0;
-    
-    for (int i = 0; i < samples; i++) {
+
+    for (int i = 0; i < TOUCH_SAMPLES; i++) {
         if (!isTouched()) break;
-        
+
         uint16_t rawX = readChannel(CMD_READ_X);
         uint16_t rawY = readChannel(CMD_READ_Y);
-        
+
         // Ignore outliers (common with resistive touch)
-        if (rawX > 100 && rawX < 4000 && rawY > 100 && rawY < 4000) {
+        if (rawX > RAW_OUTLIER_MIN && rawX < RAW_OUTLIER_MAX &&
+            rawY > RAW_OUTLIER_MIN && rawY < RAW_OUTLIER_MAX) {
             sumX += rawX;
             sumY += rawY;
             validSamples++;
         }
     }
-    
-    if (validSamples < 2) {
+
+    if (validSamples < MIN_VALID_SAMPLES) {
         return false;
     }
     
@@ -208,7 +215,7 @@ bool XPT2046::getRawPosition(int16_t* x, int16_t* y) {
  * CALIBRATED POSITION
  * =============================================================================
  */
-bool XPT2046::getPosition(int16_t* x, int16_t* y) {
+bool XPT2046::getPosition(int16_t* x, int16_t* y) const {
     int16_t rawX, rawY;
     
     if (!getRawPosition(&rawX, &rawY)) {
@@ -254,7 +261,7 @@ bool XPT2046::getPosition(int16_t* x, int16_t* y) {
  * PRESSURE
  * =============================================================================
  */
-uint16_t XPT2046::getPressure() {
+uint16_t XPT2046::getPressure() const {
     if (!isTouched()) {
         return 0;
     }
@@ -267,7 +274,7 @@ uint16_t XPT2046::getPressure() {
     
     // Pressure calculation (simplified)
     // Higher Z1, lower Z2 = harder press
-    uint16_t pressure = z1 - z2 + 4095;
+    uint16_t pressure = z1 - z2 + ADC_MAX;
     
     return pressure;
 }
@@ -304,7 +311,7 @@ void XPT2046::setRotation(uint8_t r) {
  * HELPER: MAP VALUE
  * =============================================================================
  */
-int16_t XPT2046::mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin, int16_t outMax) {
+int16_t XPT2046::mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin, int16_t outMax) const {
     // Handle inverted ranges
     if (inMin > inMax) {
         int16_t temp = inMin;

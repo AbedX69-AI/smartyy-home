@@ -148,6 +148,7 @@ enum class DeviceRole : uint8_t {
     CAMERA      = 0x07,     ///< Video / intercom
     AUDIO       = 0x08,     ///< Speaker / microphone
     GARAGE      = 0x09,     ///< Garage door controller
+    SUB_CONTROLLER = 0x0A,  ///< Room-level control panel (room-controller)
     CUSTOM      = 0xFF
 };
 
@@ -281,6 +282,15 @@ public:
                     uint32_t offline_ms = DEFAULT_OFFLINE_MS);
 
     void stop();
+
+    /**
+     * @brief Periodic tick — call from the main loop.
+     *
+     * @details Re-checks heartbeat ages and marks silent devices offline.
+     * (Heartbeat *sending* runs on its own timer; this only handles the
+     * stale-detection side.)
+     */
+    void update() { markStaleDevices(); }
 
     /* ─── Incoming Data ────────────────────────────────────────────────── */
 

@@ -51,7 +51,7 @@ LoRaSX1262::~LoRaSX1262() {
  *   - NSS must be toggled per transaction
  * ========================================================================== */
 
-void LoRaSX1262::waitBusy() {
+void LoRaSX1262::waitBusy() const {
     uint32_t start = xTaskGetTickCount();
     while (gpio_get_level((gpio_num_t)_pins.busy)) {
         if ((xTaskGetTickCount() - start) > pdMS_TO_TICKS(1000)) {
@@ -80,7 +80,7 @@ void LoRaSX1262::spiWrite(uint8_t cmd, const uint8_t* data, uint16_t len) {
     xSemaphoreGive(_spi_mutex);
 }
 
-void LoRaSX1262::spiRead(uint8_t cmd, uint8_t* data, uint16_t len) {
+void LoRaSX1262::spiRead(uint8_t cmd, uint8_t* data, uint16_t len) const {
     waitBusy();
     xSemaphoreTake(_spi_mutex, portMAX_DELAY);
 
@@ -271,7 +271,7 @@ void LoRaSX1262::setDioIrqParams(uint16_t irq_mask, uint16_t dio1_mask,
     spiWrite(SX1262_CMD_SET_DIO_IRQ_PARAMS, params, 8);
 }
 
-uint16_t LoRaSX1262::getIrqStatus() {
+uint16_t LoRaSX1262::getIrqStatus() const {
     uint8_t data[2] = {};
     spiRead(SX1262_CMD_GET_IRQ_STATUS, data, 2);
     return ((uint16_t)data[0] << 8) | data[1];
@@ -724,7 +724,7 @@ esp_err_t LoRaSX1262::reconfigure(const LoRaConfig& config) {
     return ESP_OK;
 }
 
-int16_t LoRaSX1262::getRSSI() {
+int16_t LoRaSX1262::getRSSI() const {
     uint8_t data[1] = {};
     spiRead(SX1262_CMD_GET_RSSI_INST, data, 1);
     return -(int16_t)(data[0] / 2);

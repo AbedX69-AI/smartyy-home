@@ -9,6 +9,8 @@
 
 #include "sleep_manager.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"  /* vTaskDelay / pdMS_TO_TICKS */
+#include "freertos/task.h"
 
 static const char* TAG = "SleepMgr";
 

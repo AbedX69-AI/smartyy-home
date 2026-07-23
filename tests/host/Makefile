@@ -1,0 +1,64 @@
+# Host-side firmware unit tests (Unity) — no ESP toolchain needed.
+#
+#   make          build + run all suites
+#   make build    build only
+#   make clean
+#
+# Replaces the flash-and-look manual harnesses in examples/ for the pure-logic
+# ecosystem components (message_protocol, device_registry, scene_engine).
+
+CXX      ?= g++
+CC       ?= gcc
+BUILD    := build
+COMP     := ../../components/system
+
+CPPFLAGS := -I stubs -I vendor/unity \
+            -I $(COMP)/message_protocol -I $(COMP)/device_registry -I $(COMP)/scene_engine \
+            -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET
+CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
+CFLAGS   := -std=gnu11  -g -O0 -Wall
+
+COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o \
+               $(BUILD)/message_protocol.o $(BUILD)/device_registry.o $(BUILD)/scene_engine.o
+
+SUITES := test_message_protocol test_device_registry test_scene_engine
+BINS   := $(SUITES:%=$(BUILD)/%)
+
+all: run
+
+build: $(BINS)
+
+run: $(BINS)
+	@rc=0; for b in $(BINS); do \
+	    echo "── $$b ─────────────────────────────"; \
+	    $$b || rc=1; \
+	done; exit $$rc
+
+$(BUILD)/unity.o: vendor/unity/unity.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/esp_stubs.o: stubs/esp_stubs.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/message_protocol.o: $(COMP)/message_protocol/message_protocol.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/device_registry.o: $(COMP)/device_registry/device_registry.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/scene_engine.o: $(COMP)/scene_engine/scene_engine.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/test_%: test_%.cpp $(COMMON_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(COMMON_OBJS) -o $@
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all build run clean

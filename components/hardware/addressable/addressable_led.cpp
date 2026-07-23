@@ -78,6 +78,9 @@
 
 #include "addressable_led.h"
 #include <esp_log.h>
+#include <esp_attr.h> // IRAM_ATTR for RMT encoder callbacks
+#include <freertos/FreeRTOS.h>  // pdMS_TO_TICKS
+#include <freertos/task.h>
 #include <cstring>    // For memset, memcpy
 #include <cmath>      // For pow (gamma calculation)
 

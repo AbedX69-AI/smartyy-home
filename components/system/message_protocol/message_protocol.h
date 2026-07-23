@@ -152,11 +152,14 @@ enum class CmdId : uint8_t {
     GET_BATTERY     = 0x43,
 
     /* ── State Reports ──── */
-    REPORT_TEMP     = 0x50,     ///< Payload: [int16_t temp_x100]
-    REPORT_HUMIDITY = 0x51,     ///< Payload: [uint16_t hum_x100]
-    REPORT_ON_OFF   = 0x52,     ///< Payload: [uint8_t 0=off 1=on]
-    REPORT_LEVEL    = 0x53,     ///< Payload: [uint8_t level]
-    REPORT_BATTERY  = 0x54,     ///< Payload: [uint8_t percent]
+    REPORT_TEMP        = 0x50,  ///< Payload: [int16_t temp_x100]
+    REPORT_HUMIDITY    = 0x51,  ///< Payload: [uint16_t hum_x100]
+    REPORT_ON_OFF      = 0x52,  ///< Payload: [uint8_t 0=off 1=on]
+    REPORT_LEVEL       = 0x53,  ///< Payload: [uint8_t level]
+    REPORT_BATTERY     = 0x54,  ///< Payload: [uint8_t percent]
+    REPORT_TEMPERATURE = 0x55,  ///< Payload: [float celsius] (raw 4-byte LE float)
+    REPORT_LIGHT_STATE = 0x56,  ///< Payload: [uint8_t on, uint8_t level]
+    REPORT_DOOR_STATE  = 0x57,  ///< Payload: [uint8_t GarageState]
 
     /* ── Garage ─────────── */
     GARAGE_OPEN     = 0x60,
@@ -264,6 +267,12 @@ public:
     /** Send a state report (broadcast) */
     esp_err_t sendState(CmdId state_id,
                          const uint8_t* payload = nullptr, uint8_t len = 0);
+
+    /** Broadcast a state report (alias of sendState — kept for device code). */
+    esp_err_t broadcastState(CmdId state_id,
+                              const uint8_t* payload = nullptr, uint8_t len = 0) {
+        return sendState(state_id, payload, len);
+    }
 
     /** Send a state report to a specific device (reply to query) */
     esp_err_t sendStateTo(const uint8_t dst_mac[6], CmdId state_id,

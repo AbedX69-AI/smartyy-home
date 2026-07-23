@@ -55,6 +55,23 @@
 static const char* TAG = "SmartSocket";
 
 /* ═══════════════════════════════════════════════════════════════════════
+ * CONSTANTS
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+static constexpr uint32_t HEARTBEAT_PERIOD_MS = 5000;  /**< Registry heartbeat interval. */
+static constexpr uint32_t OFFLINE_TIMEOUT_MS  = 30000; /**< Peer considered offline after this. */
+static constexpr uint32_t LONG_PRESS_MS       = 3000;  /**< Button hold time → pairing mode. */
+static constexpr uint32_t RESTART_DELAY_MS    = 500;   /**< Grace delay before esp_restart(). */
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS = 50;    /**< Main loop poll interval. */
+static constexpr int      IDENTIFY_BLINKS     = 5;     /**< LED blink count for IDENTIFY. */
+static constexpr uint32_t IDENTIFY_BLINK_MS   = 150;   /**< On/off time per IDENTIFY blink. */
+static constexpr int      PAIRING_BLINKS      = 3;     /**< LED blink count entering pairing. */
+static constexpr uint32_t PAIRING_BLINK_MS    = 100;   /**< On/off time per pairing blink. */
+static constexpr uint8_t  ESPNOW_CHANNEL      = 1;     /**< Wi-Fi channel used for ESP-NOW. */
+static constexpr uint8_t  FW_VERSION_MAJOR    = 2;     /**< Firmware major version. */
+static constexpr uint8_t  FW_VERSION_MINOR    = 0;     /**< Firmware minor version. */
+
+/* ═══════════════════════════════════════════════════════════════════════
  * PINS
  * ═══════════════════════════════════════════════════════════════════════ */
 
@@ -90,6 +107,11 @@ static Buzzer buzzer(PIN_BZR);
 
 static bool socket_on = false;
 
+/**
+ * @brief Switch the relay + status LED and persist the new state.
+ *
+ * @param on True to energize the relay.
+ */
 static void setSocket(bool on) {
     socket_on = on;
 
@@ -102,6 +124,9 @@ static void setSocket(bool on) {
     ESP_LOGI(TAG, "Socket %s", on ? "ON" : "OFF");
 }
 
+/**
+ * @brief Broadcast the current socket state to the ecosystem.
+ */
 static void reportState() {
     uint8_t val = socket_on ? 1 : 0;
     MessageProtocol::instance().broadcastState(CmdId::REPORT_ON_OFF, &val, 1);
@@ -111,27 +136,39 @@ static void reportState() {
  * ESP-NOW TRANSPORT
  * ═══════════════════════════════════════════════════════════════════════ */
 
-static uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
 
+/**
+ * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
+ */
 static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
     DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
     MessageProtocol::instance().processMessage(data, (uint8_t)len);
 }
 
+/**
+ * @brief Broadcast transport shim for registry/protocol.
+ */
 static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
     return esp_now_send(bcast, data, len);
 }
 
+/**
+ * @brief Unicast transport shim — lazily registers the peer first.
+ */
 static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
     if (!esp_now_is_peer_exist(dst)) {
         esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, 6);
-        p.channel = 1; p.encrypt = false;
+        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
+        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
         esp_now_add_peer(&p);
     }
     return esp_now_send(dst, data, len);
 }
 
+/**
+ * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
+ */
 static void initESPNOW() {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -143,8 +180,8 @@ static void initESPNOW() {
     ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
 
     esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, 6);
-    p.channel = 1; p.encrypt = false;
+    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
+    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
     ESP_ERROR_CHECK(esp_now_add_peer(&p));
 }
 
@@ -152,6 +189,15 @@ static void initESPNOW() {
  * COMMAND HANDLER
  * ═══════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Handle an incoming ecosystem command.
+ *
+ * @param cmd     Command ID.
+ * @param payload Command payload bytes (may be null when len == 0).
+ * @param len     Payload length.
+ * @param src     Sender MAC address.
+ * @return Ack status reported back to the sender.
+ */
 static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
                              uint8_t len, const uint8_t src[6]) {
     switch (cmd) {
@@ -175,17 +221,17 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
 
         case CmdId::IDENTIFY:
             buzzer.chirp();
-            /* Blink LED 5x (don't disturb relay) */
-            for (int i = 0; i < 5; i++) {
-                gpio_set_level(PIN_LED, 1); vTaskDelay(pdMS_TO_TICKS(150));
-                gpio_set_level(PIN_LED, 0); vTaskDelay(pdMS_TO_TICKS(150));
+            /* Blink LED (don't disturb relay) */
+            for (int i = 0; i < IDENTIFY_BLINKS; i++) {
+                gpio_set_level(PIN_LED, 1); vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
+                gpio_set_level(PIN_LED, 0); vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
             }
             gpio_set_level(PIN_LED, socket_on ? 1 : 0);
             return AckStatus::OK;
 
         case CmdId::REBOOT:
             buzzer.beep();
-            vTaskDelay(pdMS_TO_TICKS(500));
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
             esp_restart();
             return AckStatus::OK;
 
@@ -193,7 +239,7 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
             setSocket(false);
             buzzer.error();
             ConfigStore::instance().eraseAll();
-            vTaskDelay(pdMS_TO_TICKS(500));
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
             esp_restart();
             return AckStatus::OK;
 
@@ -202,6 +248,9 @@ static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
     }
 }
 
+/**
+ * @brief Answer a state query from another device.
+ */
 static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
     if (query == CmdId::GET_STATE) {
         uint8_t val = socket_on ? 1 : 0;
@@ -209,6 +258,9 @@ static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
     }
 }
 
+/**
+ * @brief Log device join/leave events from the registry.
+ */
 static void onRegistryEvent(const RegistryEventInfo* info) {
     if (!info || !info->device) return;
     if (info->event == RegistryEvent::DEVICE_JOINED)
@@ -241,10 +293,10 @@ extern "C" void app_main(void) {
         cfg.setString(ConfigKeys::DEVICE_NAME, "Smart Socket");
         cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::SOCKET);
         cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::FW_MAJOR, 2);
-        cfg.setU8(ConfigKeys::FW_MINOR, 0);
+        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
         cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, 5000);
+        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
         cfg.setBool("restore_state", true);
         cfg.setBool(ConfigKeys::CONFIGURED, true);
     }
@@ -289,15 +341,15 @@ extern "C" void app_main(void) {
     DeviceIdentity me;
     me.role = DeviceRole::SOCKET;
     me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, 2);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, 0);
+    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
+    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
     me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
     me.setName(name);
 
     reg.setSelf(me);
     reg.setEventCallback(onRegistryEvent);
     reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, 5000), 30000);
+    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
 
     MessageProtocol& msg = MessageProtocol::instance();
     msg.begin();
@@ -321,16 +373,16 @@ extern "C" void app_main(void) {
         }
 
         /* Long press (>3s): pairing mode */
-        if (btn.isPressed() && btn.getPressedDuration() > 3000) {
+        if (btn.isPressed() && btn.getPressedDuration() > LONG_PRESS_MS) {
             buzzer.chirp();
             /* Blink LED to indicate pairing */
-            for (int i = 0; i < 3; i++) {
-                gpio_set_level(PIN_LED, 1); vTaskDelay(pdMS_TO_TICKS(100));
-                gpio_set_level(PIN_LED, 0); vTaskDelay(pdMS_TO_TICKS(100));
+            for (int i = 0; i < PAIRING_BLINKS; i++) {
+                gpio_set_level(PIN_LED, 1); vTaskDelay(pdMS_TO_TICKS(PAIRING_BLINK_MS));
+                gpio_set_level(PIN_LED, 0); vTaskDelay(pdMS_TO_TICKS(PAIRING_BLINK_MS));
             }
             gpio_set_level(PIN_LED, socket_on ? 1 : 0);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
     }
 }

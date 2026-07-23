@@ -10,6 +10,7 @@
 #include "ota_manager.h"
 #include "esp_http_client.h"
 #include "esp_system.h"
+#include "esp_timer.h"   /* esp_timer_get_time() */
 
 static const char* TAG = "OTAManager";
 

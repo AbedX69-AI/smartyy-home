@@ -18,10 +18,22 @@
 static const char* TAG = "WebAPI";
 static httpd_handle_t server = nullptr;
 
+/* ── Constants ────────────────────────────────────────────────────────── */
+
+static constexpr uint8_t  LEVEL_MAX          = 255; /**< Max light brightness. */
+static constexpr uint8_t  AP_CHANNEL         = 1;   /**< AP channel (must match ESP-NOW). */
+static constexpr uint8_t  AP_MAX_CONNECTIONS = 4;   /**< Max simultaneous AP clients. */
+static constexpr uint16_t WEB_MAX_URI_HANDLERS = 10;  /**< URI handler slots. */
+static constexpr size_t   WEB_HTTPD_STACK_SIZE   = 8192; /**< HTTP server task stack. */
+static constexpr size_t   WPA2_MIN_PASS_LEN  = 8;   /**< Minimum WPA2 password length. */
+
 /* ═══════════════════════════════════════════════════════════════════════════
  * HELPER: Simple JSON builder (no external dependency)
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Send a JSON string response with CORS header.
+ */
 static esp_err_t send_json(httpd_req_t* req, const char* json) {
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
@@ -32,6 +44,9 @@ static esp_err_t send_json(httpd_req_t* req, const char* json) {
  * GET / → Dashboard HTML
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief GET / — serve the embedded dashboard HTML.
+ */
 static esp_err_t handle_root(httpd_req_t* req) {
     httpd_resp_set_type(req, "text/html");
     return httpd_resp_sendstr(req, DASHBOARD_HTML);
@@ -41,6 +56,9 @@ static esp_err_t handle_root(httpd_req_t* req) {
  * GET /api/devices → JSON device list
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief Map a DeviceRole to a human-readable string.
+ */
 static const char* roleStr(DeviceRole r) {
     switch (r) {
         case DeviceRole::CONTROLLER: return "Controller";
@@ -56,6 +74,9 @@ static const char* roleStr(DeviceRole r) {
     }
 }
 
+/**
+ * @brief GET /api/devices — JSON list of registered devices.
+ */
 static esp_err_t handle_devices(httpd_req_t* req) {
     DeviceRegistry& reg = DeviceRegistry::instance();
     const DeviceEntry* devs[MAX_DEVICES];
@@ -90,6 +111,9 @@ static esp_err_t handle_devices(httpd_req_t* req) {
  * POST /api/light → send command
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief GET /api/light — cached light state.
+ */
 static esp_err_t handle_light_get(httpd_req_t* req) {
     const DeviceEntry* light = DeviceRegistry::instance().findByRole(DeviceRole::LIGHT);
     char buf[128];
@@ -102,6 +126,9 @@ static esp_err_t handle_light_get(httpd_req_t* req) {
     return send_json(req, buf);
 }
 
+/**
+ * @brief POST /api/light — forward on/off/toggle/level command to the light.
+ */
 static esp_err_t handle_light_post(httpd_req_t* req) {
     char body[128] = {};
     int received = httpd_req_recv(req, body, sizeof(body) - 1);
@@ -127,7 +154,7 @@ static esp_err_t handle_light_post(httpd_req_t* req) {
         if (vp) {
             int val = 0;
             sscanf(vp, "\"value\":%d", &val);
-            uint8_t level = (uint8_t)(val > 255 ? 255 : (val < 0 ? 0 : val));
+            uint8_t level = (uint8_t)(val > LEVEL_MAX ? LEVEL_MAX : (val < 0 ? 0 : val));
             msg.sendCommand(light->mac, CmdId::SET_LEVEL, &level, 1);
         }
     }
@@ -139,6 +166,9 @@ static esp_err_t handle_light_post(httpd_req_t* req) {
  * GET /api/sensor → latest readings
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief GET /api/sensor — cached temperature/humidity readings.
+ */
 static esp_err_t handle_sensor(httpd_req_t* req) {
     const DeviceEntry* sensor = DeviceRegistry::instance().findByRole(DeviceRole::SENSOR);
     char buf[128];
@@ -154,6 +184,9 @@ static esp_err_t handle_sensor(httpd_req_t* req) {
  * POST /api/garage → send garage command
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+/**
+ * @brief POST /api/garage — forward open/close/stop command to the garage.
+ */
 static esp_err_t handle_garage_post(httpd_req_t* req) {
     char body[64] = {};
     httpd_req_recv(req, body, sizeof(body) - 1);
@@ -192,14 +225,14 @@ esp_err_t web_api_start(const char* ssid, const char* password) {
     wifi_config_t ap_cfg = {};
     strncpy((char*)ap_cfg.ap.ssid, ssid, sizeof(ap_cfg.ap.ssid));
     ap_cfg.ap.ssid_len = strlen(ssid);
-    if (password && strlen(password) >= 8) {
+    if (password && strlen(password) >= WPA2_MIN_PASS_LEN) {
         strncpy((char*)ap_cfg.ap.password, password, sizeof(ap_cfg.ap.password));
         ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
     } else {
         ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
     }
-    ap_cfg.ap.channel = 1;
-    ap_cfg.ap.max_connection = 4;
+    ap_cfg.ap.channel = AP_CHANNEL;
+    ap_cfg.ap.max_connection = AP_MAX_CONNECTIONS;
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
 
@@ -210,8 +243,8 @@ esp_err_t web_api_start(const char* ssid, const char* password) {
 
     /* ── HTTP Server ───────────────────────────────────────────────── */
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-    config.max_uri_handlers = 10;
-    config.stack_size = 8192;
+    config.max_uri_handlers = WEB_MAX_URI_HANDLERS;
+    config.stack_size = WEB_HTTPD_STACK_SIZE;
 
     ESP_ERROR_CHECK(httpd_start(&server, &config));
 

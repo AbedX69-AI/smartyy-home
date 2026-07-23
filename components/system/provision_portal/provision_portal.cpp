@@ -8,6 +8,7 @@
  */
 
 #include "provision_portal.h"
+#include "room_registry.h"   /* ROOM_NAME_LEN */
 #include "esp_log.h"
 #include "esp_wifi.h"
 #include "esp_event.h"
@@ -22,6 +23,9 @@ static const char* TAG = "Provision";
  * HTML PAGES
  * ========================================================================== */
 
+/**
+ * @brief Map a DeviceRole to a human-readable string for the portal page.
+ */
 static const char* roleStr(DeviceRole r) {
     switch (r) {
         case DeviceRole::LIGHT:   return "Light";
@@ -36,6 +40,12 @@ static const char* roleStr(DeviceRole r) {
 
 static char config_page[2048];
 
+/**
+ * @brief Render the provisioning HTML form into config_page.
+ *
+ * @param role Device role (used for page title/defaults).
+ * @param mac  Device MAC shown on the page.
+ */
 static void buildConfigPage(DeviceRole role, const uint8_t mac[6]) {
     snprintf(config_page, sizeof(config_page),
 R"html(<!DOCTYPE html>

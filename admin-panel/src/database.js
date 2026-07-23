@@ -2,7 +2,8 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 
-const DB_PATH = path.join(__dirname, '..', 'smarthome_admin.db');
+/* ADMIN_DB_PATH lets tests point at a throwaway DB (e.g. ':memory:'). */
+const DB_PATH = process.env.ADMIN_DB_PATH || path.join(__dirname, '..', 'smarthome_admin.db');
 let db;
 
 function getDb() {
@@ -149,7 +150,7 @@ function seedDemoData(db) {
         ['maria.g@gmail.com', 'Maria Garcia', '+34911234567', 'Spain', 'Madrid', 'starter'],
         ['david.chen@qq.com', 'David Chen', '+8613912345678', 'China', 'Shanghai', 'enterprise'],
     ];
-    const insertCust = db.prepare('INSERT INTO customers (email,name,phone,country,city,plan,last_seen,status) VALUES (?,?,?,?,?,?,datetime("now"),?)');
+    const insertCust = db.prepare("INSERT INTO customers (email,name,phone,country,city,plan,last_seen,status) VALUES (?,?,?,?,?,?,datetime('now'),?)");
     for (const c of custs) insertCust.run(...c, 'active');
 
     // Installations
@@ -161,7 +162,7 @@ function seedDemoData(db) {
         [4, 'Piso', 'Calle Mayor, Madrid', 'AA:BB:CC:DD:EE:05', '192.168.1.1', '2.0.0', 'MariaNet', null, 3, 1],
         [5, 'Smart Office', 'Pudong, Shanghai', 'AA:BB:CC:DD:EE:06', '172.16.0.10', '2.1.0', 'ChenCorp', 'mqtt.local', 8, 1],
     ];
-    const insertInst = db.prepare('INSERT INTO installations (customer_id,name,address,controller_mac,controller_ip,fw_version,wifi_ssid,mqtt_host,device_count,online,last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime("now",?))');
+    const insertInst = db.prepare("INSERT INTO installations (customer_id,name,address,controller_mac,controller_ip,fw_version,wifi_ssid,mqtt_host,device_count,online,last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now',?))");
     for (let i = 0; i < insts.length; i++) {
         insertInst.run(...insts[i], `-${i * 3} minutes`);
     }
@@ -169,7 +170,7 @@ function seedDemoData(db) {
     // Devices
     const roles = ['controller', 'light', 'garage', 'socket', 'sensor', 'room_ctrl'];
     const boards = ['ESP32-S3', 'ESP32-C6', 'ESP32-WROOM', 'ESP32-C6', 'ESP32-C6', 'ESP32-S3'];
-    const insertDev = db.prepare('INSERT INTO devices (installation_id,mac,name,role,fw_major,fw_minor,board_type,online,last_seen) VALUES (?,?,?,?,2,?,?,?,datetime("now",?))');
+    const insertDev = db.prepare("INSERT INTO devices (installation_id,mac,name,role,fw_major,fw_minor,board_type,online,last_seen) VALUES (?,?,?,?,2,?,?,?,datetime('now',?))");
     let devId = 0;
     for (let inst = 1; inst <= 6; inst++) {
         const count = insts[inst - 1][8];
@@ -192,7 +193,7 @@ function seedDemoData(db) {
         [5, 6, null, 'MQTT connection drops', 'MQTT bridge loses connection to broker every 30 minutes.', 'resolved', 'normal'],
         [3, 4, null, 'Display flickering on room controller', 'The GC9A01 display flickers when switching tabs.', 'open', 'normal'],
     ];
-    const insertTicket = db.prepare('INSERT INTO support_tickets (customer_id,installation_id,device_id,subject,description,status,priority,assigned_to,created_at) VALUES (?,?,?,?,?,?,?,1,datetime("now",?))');
+    const insertTicket = db.prepare("INSERT INTO support_tickets (customer_id,installation_id,device_id,subject,description,status,priority,assigned_to,created_at) VALUES (?,?,?,?,?,?,?,1,datetime('now',?))");
     for (let i = 0; i < tickets.length; i++) {
         insertTicket.run(...tickets[i], `-${i * 2} days`);
     }
@@ -205,7 +206,7 @@ function seedDemoData(db) {
         [1, 'ticket_assigned', 'ticket', 2, 'Assigned critical: Garage door'],
         [1, 'customer_added', 'customer', 4, 'Added Maria Garcia'],
     ];
-    const insertAct = db.prepare('INSERT INTO activity_log (admin_id,action,target_type,target_id,detail,created_at) VALUES (?,?,?,?,?,datetime("now",?))');
+    const insertAct = db.prepare("INSERT INTO activity_log (admin_id,action,target_type,target_id,detail,created_at) VALUES (?,?,?,?,?,datetime('now',?))");
     for (let i = 0; i < activities.length; i++) {
         insertAct.run(...activities[i], `-${i * 8} hours`);
     }

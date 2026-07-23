@@ -100,6 +100,10 @@ esp_err_t EspMeshManager::begin(const MeshConfig& config) {
         IP_EVENT, IP_EVENT_STA_GOT_IP,
         ipEventHandler, this, nullptr));
 
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(
+        IP_EVENT, IP_EVENT_STA_LOST_IP,
+        ipEventHandler, this, nullptr));
+
     /* Get our MAC (WiFi already started by WiFiManager) */
     esp_wifi_get_mac(WIFI_IF_STA, _self_mac);
 
@@ -323,14 +327,9 @@ void EspMeshManager::setSendCallback(MeshSendCb cb) { _send_cb = cb; }
 uint8_t EspMeshManager::getLayer() const { return _layer; }
 
 uint8_t EspMeshManager::getChildCount() const {
-    int count = 0;
-    esp_mesh_get_routing_table_size(&count);
-    /* Routing table includes us + all descendants */
-    /* Child count is harder to get directly; this is approximate */
-    mesh_addr_t children[MESH_AP_CONNECTIONS];
-    int child_count = 0;
-    esp_mesh_get_subnet_nodes_list(nullptr, children, MESH_AP_CONNECTIONS);
-    /* Actually, let's use the simpler approach */
+    /* Routing table includes us + all descendants.
+     * (IDF v5: esp_mesh_get_routing_table_size() takes no argument.) */
+    int count = esp_mesh_get_routing_table_size();
     return count > 0 ? count - 1 : 0;  /* Subtract ourselves */
 }
 
@@ -367,8 +366,8 @@ esp_err_t EspMeshManager::getParentMac(uint8_t mac[6]) const {
 }
 
 int EspMeshManager::getTotalNodes() const {
-    int size = 0;
-    esp_mesh_get_routing_table_size(&size);
+    /* IDF v5: esp_mesh_get_routing_table_size() takes no argument. */
+    int size = esp_mesh_get_routing_table_size();
     return size;
 }
 
@@ -394,6 +393,10 @@ void EspMeshManager::ipEventHandler(void* arg, esp_event_base_t event_base,
     if (event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t* event = (ip_event_got_ip_t*)event_data;
         ESP_LOGI(TAG, "Root got IP: " IPSTR, IP2STR(&event->ip_info.ip));
+        xEventGroupSetBits(self->_event_group, BIT_ROOT_GOT);
+    } else if (event_id == IP_EVENT_STA_LOST_IP) {
+        ESP_LOGW(TAG, "Root lost IP");
+        xEventGroupClearBits(self->_event_group, BIT_ROOT_GOT);
     }
 }
 
@@ -492,22 +495,9 @@ void EspMeshManager::handleMeshEvent(int32_t event_id, void* event_data) {
             break;
         }
 
-        case MESH_EVENT_ROOT_GOT_IP: {
-            mesh_event_root_got_ip_t* got_ip = 
-                (mesh_event_root_got_ip_t*)event_data;
-            
-            ESP_LOGI(TAG, "Root got IP: " IPSTR, 
-                     IP2STR(&got_ip->ip_info.ip));
-            
-            xEventGroupSetBits(_event_group, BIT_ROOT_GOT);
-            break;
-        }
-
-        case MESH_EVENT_ROOT_LOST_IP: {
-            ESP_LOGW(TAG, "Root lost IP");
-            xEventGroupClearBits(_event_group, BIT_ROOT_GOT);
-            break;
-        }
+        /* NOTE: MESH_EVENT_ROOT_GOT_IP / MESH_EVENT_ROOT_LOST_IP were removed
+         * in ESP-IDF v5.0 — root IP acquisition/loss now arrives as
+         * IP_EVENT_STA_GOT_IP / IP_EVENT_STA_LOST_IP (see ipEventHandler). */
 
         case MESH_EVENT_LAYER_CHANGE: {
             mesh_event_layer_change_t* layer_change = 

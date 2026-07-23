@@ -355,7 +355,7 @@ public:
     /* ─── Status ───────────────────────────────────────────────────────── */
 
     /** @brief Get current RSSI (while receiving) */
-    int16_t getRSSI();
+    int16_t getRSSI() const;
 
     /** @brief Get the config currently in use */
     const LoRaConfig& getConfig() const;
@@ -371,14 +371,14 @@ private:
 
     /* ─── SPI Communication ────────────────────────────────────────────── */
     void spiWrite(uint8_t cmd, const uint8_t* data, uint16_t len);
-    void spiRead(uint8_t cmd, uint8_t* data, uint16_t len);
+    void spiRead(uint8_t cmd, uint8_t* data, uint16_t len) const;
     void writeBuffer(uint8_t offset, const uint8_t* data, uint8_t len);
     void readBuffer(uint8_t offset, uint8_t* data, uint8_t len);
     void writeRegister(uint16_t addr, const uint8_t* data, uint8_t len);
     void readRegister(uint16_t addr, uint8_t* data, uint8_t len);
 
     /* ─── SX1262 Commands ──────────────────────────────────────────────── */
-    void waitBusy();
+    void waitBusy() const;
     void reset();
     void setStandby(uint8_t mode = 0x00);  // 0=STDBY_RC, 1=STDBY_XOSC
     void setSleep(uint8_t config = 0x00);
@@ -392,7 +392,7 @@ private:
     void setBufferBaseAddress(uint8_t tx_base, uint8_t rx_base);
     void setDioIrqParams(uint16_t irq_mask, uint16_t dio1_mask,
                           uint16_t dio2_mask, uint16_t dio3_mask);
-    uint16_t getIrqStatus();
+    uint16_t getIrqStatus() const;
     void clearIrqStatus(uint16_t mask);
     void setRegulatorMode(uint8_t mode);    // 0=LDO, 1=DC-DC
     void setDio2AsRfSwitch(bool enable);

@@ -311,16 +311,16 @@ bool PCA9548A::disableAll() {
 }
 
 
-uint8_t PCA9548A::getEnabledChannels() {
+uint8_t PCA9548A::getEnabledChannels() const {
     if (!initialized) {
-        ESP_LOGW(TAG, "Not initialized");
+        ESP_LOGE(TAG, "Not initialized");
         return 0xFF;
     }
     return readRegister();
 }
 
 
-bool PCA9548A::isChannelEnabled(uint8_t channel) {
+bool PCA9548A::isChannelEnabled(uint8_t channel) const {
     if (channel >= PCA9548A_NUM_CHANNELS) {
         return false;
     }
@@ -374,7 +374,7 @@ void PCA9548A::reset() {
 
 uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAddresses) {
     if (!initialized) {
-        ESP_LOGW(TAG, "Not initialized");
+        ESP_LOGE(TAG, "Not initialized");
         return 0;
     }
     
@@ -465,7 +465,7 @@ bool PCA9548A::writeRegister(uint8_t value) {
 }
 
 
-uint8_t PCA9548A::readRegister() {
+uint8_t PCA9548A::readRegister() const {
     if (!devHandle) {
         ESP_LOGE(TAG, "No device handle");
         return 0xFF;

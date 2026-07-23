@@ -1,0 +1,98 @@
+/* Implementations for the host-test stubs. */
+#include <string.h>
+#include "esp_err.h"
+#include "esp_mac.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/timers.h"
+
+/* ── esp_err ─────────────────────────────────────────────────────────── */
+const char* esp_err_to_name(esp_err_t code) {
+    switch (code) {
+        case ESP_OK:                return "ESP_OK";
+        case ESP_FAIL:              return "ESP_FAIL";
+        case ESP_ERR_NO_MEM:        return "ESP_ERR_NO_MEM";
+        case ESP_ERR_INVALID_ARG:   return "ESP_ERR_INVALID_ARG";
+        case ESP_ERR_INVALID_STATE: return "ESP_ERR_INVALID_STATE";
+        case ESP_ERR_INVALID_SIZE:  return "ESP_ERR_INVALID_SIZE";
+        case ESP_ERR_NOT_FOUND:     return "ESP_ERR_NOT_FOUND";
+        default:                    return "ESP_ERR_UNKNOWN";
+    }
+}
+
+/* ── esp_mac ─────────────────────────────────────────────────────────── */
+static const uint8_t TEST_SELF_MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x00, 0xAA};
+
+esp_err_t esp_read_mac(uint8_t* mac, esp_mac_type_t type) {
+    (void)type;
+    memcpy(mac, TEST_SELF_MAC, 6);
+    return ESP_OK;
+}
+
+/* ── esp_timer (fake clock) ──────────────────────────────────────────── */
+static int64_t fake_time_us = 1000000;   /* start at t=1s, not 0 */
+
+int64_t esp_timer_get_time(void) { return fake_time_us; }
+void test_time_set_us(int64_t us) { fake_time_us = us; }
+void test_time_advance_us(int64_t us) { fake_time_us += us; }
+
+/* ── freertos semaphores (no-op, single-threaded tests) ──────────────── */
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (SemaphoreHandle_t)1; }
+BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) { (void)s; (void)t; return pdTRUE; }
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { (void)s; return pdTRUE; }
+void vSemaphoreDelete(SemaphoreHandle_t s) { (void)s; }
+
+/* ── freertos timers (manual fire) ───────────────────────────────────── */
+#define MAX_TEST_TIMERS 8
+typedef struct {
+    TimerCallbackFunction_t cb;
+    void* id;
+    int started;
+    int used;
+} test_timer_t;
+
+static test_timer_t timers[MAX_TEST_TIMERS];
+
+TimerHandle_t xTimerCreate(const char* name, TickType_t period,
+                           BaseType_t auto_reload, void* id,
+                           TimerCallbackFunction_t cb) {
+    (void)name; (void)period; (void)auto_reload;
+    for (int i = 0; i < MAX_TEST_TIMERS; i++) {
+        if (!timers[i].used) {
+            timers[i] = (test_timer_t){ .cb = cb, .id = id, .started = 0, .used = 1 };
+            return (TimerHandle_t)&timers[i];
+        }
+    }
+    return 0;
+}
+
+BaseType_t xTimerStart(TimerHandle_t t, TickType_t ticks) {
+    (void)ticks;
+    if (t) ((test_timer_t*)t)->started = 1;
+    return pdPASS;
+}
+
+BaseType_t xTimerStop(TimerHandle_t t, TickType_t ticks) {
+    (void)ticks;
+    if (t) ((test_timer_t*)t)->started = 0;
+    return pdPASS;
+}
+
+BaseType_t xTimerDelete(TimerHandle_t t, TickType_t ticks) {
+    (void)ticks;
+    if (t) ((test_timer_t*)t)->used = 0;
+    return pdPASS;
+}
+
+void* pvTimerGetTimerID(TimerHandle_t t) {
+    return t ? ((test_timer_t*)t)->id : 0;
+}
+
+void test_timer_fire_all(void) {
+    for (int i = 0; i < MAX_TEST_TIMERS; i++) {
+        if (timers[i].used && timers[i].started && timers[i].cb) {
+            timers[i].cb((TimerHandle_t)&timers[i]);
+        }
+    }
+}

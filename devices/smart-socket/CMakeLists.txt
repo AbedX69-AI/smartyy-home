@@ -1,17 +1,17 @@
 cmake_minimum_required(VERSION 3.16)
 
+# Component search paths (repo layout: components/{hardware,system,wireless,shared})
 set(EXTRA_COMPONENT_DIRS
     ../../components/shared
-    ../../components/core
+    ../../components/hardware
+    ../../components/hardware/displays
+    ../../components/system
     ../../components/wireless
-    ../../components/input
-    ../../components/output
-    ../../components/display
-    ../../components/audio
-    ../../components/video
-    ../../components/camera
-    ../../components/intercom
 )
+
+# Only build main + its dependency closure (keeps zigbee/ble/lora etc. out
+# of devices that don't use them).
+set(COMPONENTS main)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(smart-socket)

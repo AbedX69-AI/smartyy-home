@@ -221,6 +221,21 @@ public:
     /** @brief Get rule by index */
     const SceneRule* getRule(int index) const;
 
+    /**
+     * @brief Manually fire the action of rule @p index (scene preset button).
+     *
+     * @note Logs a warning and does nothing if no rule exists at that index.
+     */
+    void triggerScene(uint8_t index);
+
+    /**
+     * @brief Periodic tick — call from the main loop.
+     *
+     * @note Currently a no-op placeholder; rule evaluation happens in
+     * evaluate() which needs current sensor state from the caller.
+     */
+    void update() {}
+
 private:
     SceneEngine();
     ~SceneEngine() = default;

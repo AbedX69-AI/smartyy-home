@@ -267,6 +267,7 @@
 #include "esp_wifi.h"
 #include "esp_now.h"
 #include "esp_mac.h"
+#include "esp_idf_version.h"
 #include "nvs_flash.h"
 #include "esp_netif.h"
 #include "esp_event.h"
@@ -541,8 +542,15 @@ private:
     ~EspNowManager();
 
     /* ─── Internal Callbacks (static, forwarded from ESP-IDF) ──────────── */
+    /* The send-callback signature changed in ESP-IDF v5.4:
+     * ≤5.3 passes the destination MAC, ≥5.4 passes esp_now_send_info_t. */
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
     static void onSendStatic(const esp_now_send_info_t* tx_info,
                              esp_now_send_status_t status);
+#else
+    static void onSendStatic(const uint8_t* mac_addr,
+                             esp_now_send_status_t status);
+#endif
     static void onRecvStatic(const esp_now_recv_info_t* recv_info,
                              const uint8_t* data, int data_len);
 

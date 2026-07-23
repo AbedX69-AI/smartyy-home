@@ -324,7 +324,7 @@ public:
      *
      * @return Bitmask of enabled channels, or 0xFF on error.
      */
-    uint8_t getEnabledChannels();
+    uint8_t getEnabledChannels() const;
 
 
     /**
@@ -333,7 +333,7 @@ public:
      * @param channel Channel number (0-7).
      * @return true if enabled, false otherwise.
      */
-    bool isChannelEnabled(uint8_t channel);
+    bool isChannelEnabled(uint8_t channel) const;
 
 
     /**
@@ -416,5 +416,5 @@ private:
      *
      * @return Current channel bitmask, or 0xFF on error.
      */
-    uint8_t readRegister();
+    uint8_t readRegister() const;
 };

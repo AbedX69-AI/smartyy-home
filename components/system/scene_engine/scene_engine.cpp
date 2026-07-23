@@ -78,6 +78,15 @@ const SceneRule* SceneEngine::getRule(int index) const {
     return nullptr;
 }
 
+void SceneEngine::triggerScene(uint8_t index) {
+    if (index < MAX_RULES && _rules[index].active) {
+        ESP_LOGI(TAG, "▶ Scene %d (\"%s\") triggered manually", index, _rules[index].name);
+        executeAction(_rules[index].action);
+    } else {
+        ESP_LOGW(TAG, "Scene %d not configured — nothing to trigger", index);
+    }
+}
+
 /* =============================================================================
  * CONDITION EVALUATION
  * ========================================================================== */
