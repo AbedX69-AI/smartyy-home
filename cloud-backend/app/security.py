@@ -54,6 +54,19 @@ def get_current_user(token: str = Depends(oauth2),
     return user
 
 
+def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    """Require the authenticated user to be an admin (e.g. for firmware uploads)."""
+    if not getattr(user, "is_admin", False):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin privileges required")
+    return user
+
+
+def require_provision_key(x_provision_key: str = Header(default="")) -> None:
+    """Gate manufacturing-only endpoints behind a shared provisioning secret."""
+    if not x_provision_key or not secrets.compare_digest(x_provision_key, settings.PROVISION_KEY):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid provisioning key")
+
+
 def get_current_device(x_device_key: str = Header(default=""),
                        x_device_uid: str = Header(default=""),
                        session: Session = Depends(get_session)) -> Device:

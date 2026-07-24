@@ -1,5 +1,6 @@
 const Database = require('better-sqlite3');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
 /* ADMIN_DB_PATH lets tests point at a throwaway DB (e.g. ':memory:'). */
@@ -127,12 +128,27 @@ function initDb() {
         CREATE INDEX IF NOT EXISTS idx_inst_mac ON installations(controller_mac);
     `);
 
-    // Seed admin
+    // Seed admin — credentials come from env. If no password is provided, a
+    // strong random one is generated and printed ONCE (never a hardcoded default).
     const count = db.prepare('SELECT COUNT(*) as c FROM admin_users').get();
     if (count.c === 0) {
-        const hash = bcrypt.hashSync('admin123', 10);
+        const adminUser = process.env.ADMIN_USERNAME || 'admin';
+        let adminPass = process.env.ADMIN_PASSWORD;
+        let generated = false;
+        if (!adminPass) {
+            adminPass = crypto.randomBytes(12).toString('base64url');
+            generated = true;
+        }
+        const hash = bcrypt.hashSync(adminPass, 10);
         db.prepare('INSERT INTO admin_users (username,password,role,name,avatar_color) VALUES (?,?,?,?,?)')
-          .run('admin', hash, 'owner', 'AbedX69', '#4f8cff');
+          .run(adminUser, hash, 'owner', adminUser, '#4f8cff');
+
+        if (generated) {
+            console.log(`\n  ⚠ Generated admin login — SAVE THIS NOW (shown once):`);
+            console.log(`     username: ${adminUser}`);
+            console.log(`     password: ${adminPass}`);
+            console.log(`     (set ADMIN_PASSWORD in the environment to choose your own)\n`);
+        }
 
         // Seed demo data so dashboard isn't empty
         seedDemoData(db);

@@ -6,7 +6,7 @@ Uses the shared fixtures from conftest.py (isolated in-memory DB per test).
 FW = b"\x00\x01\x02demo"
 
 
-def test_full_flow(client):
+def test_full_flow(client, engine):
     # health
     assert client.get("/health").json()["status"] == "ok"
 
@@ -18,7 +18,8 @@ def test_full_flow(client):
     assert client.get("/auth/me", headers=auth).json()["email"] == "a@b.com"
 
     # provision a device (manufacturing), then claim it (user)
-    prov = client.post("/devices/provision", json={"device_type": "sensor_node"}).json()
+    prov = client.post("/devices/provision", json={"device_type": "sensor_node"},
+                       headers={"X-Provision-Key": "test-provision-key"}).json()
     uid, key, code = prov["uid"], prov["device_key"], prov["claim_code"]
 
     claimed = client.post("/devices/claim",
@@ -51,7 +52,14 @@ def test_full_flow(client):
                       headers={"X-Device-Uid": uid, "X-Device-Key": "wrong"})
     assert bad.status_code == 401
 
-    # OTA: upload firmware, then fetch manifest like the device would
+    # OTA: only admins may publish firmware — promote this user, then upload
+    from app.models import User
+    from sqlmodel import Session, select
+    with Session(engine) as s:
+        u = s.exec(select(User).where(User.email == "a@b.com")).first()
+        u.is_admin = True
+        s.add(u)
+        s.commit()
     up = client.post("/ota/sensor_node",
                      data={"version": "1.2.0", "min_compatible": "1.0.0"},
                      files={"file": ("fw.bin", FW, "application/octet-stream")},

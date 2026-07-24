@@ -1,13 +1,25 @@
 """Device routes: provision, claim, list, get, patch, command queue, pending."""
 
 
-def test_provision_mints_identity(client):
-    r = client.post("/devices/provision", json={"device_type": "smart_light", "hw_revision": "B"})
+def test_provision_mints_identity(client, prov_hdr):
+    r = client.post("/devices/provision", json={"device_type": "smart_light", "hw_revision": "B"},
+                    headers=prov_hdr)
     assert r.status_code == 201
     body = r.json()
     assert body["uid"].startswith("smartyy-")
     assert len(body["claim_code"]) == 8
     assert body["device_key"]
+
+
+def test_provision_without_key_401(client):
+    r = client.post("/devices/provision", json={"device_type": "smart_light"})
+    assert r.status_code == 401
+
+
+def test_provision_wrong_key_401(client):
+    r = client.post("/devices/provision", json={"device_type": "smart_light"},
+                    headers={"X-Provision-Key": "wrong"})
+    assert r.status_code == 401
 
 
 def test_claim_unknown_code_404(client, auth):
@@ -98,7 +110,8 @@ def test_pending_requires_device_auth(client, claimed_device):
 
 def test_pending_uid_mismatch_403(client, auth, claimed_device, dev_hdr):
     """Device A's key must not pull device B's queue."""
-    other = client.post("/devices/provision", json={"device_type": "smart_light"}).json()
+    other = client.post("/devices/provision", json={"device_type": "smart_light"},
+                        headers={"X-Provision-Key": "test-provision-key"}).json()
     r = client.get(f"/devices/{other['uid']}/pending", headers=dev_hdr)
     assert r.status_code == 403
 

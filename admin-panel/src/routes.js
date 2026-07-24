@@ -1,10 +1,28 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 const { getDb } = require('./database');
 
 const router = express.Router();
-const JWT_SECRET = process.env.JWT_SECRET || 'smarthome-admin-secret-change-me';
+
+/* JWT secret must be provided via env in production. In dev we fall back to a
+ * clearly-insecure value; in production a missing secret is a hard error so we
+ * never sign tokens with a known/guessable key. */
+const JWT_SECRET = process.env.JWT_SECRET
+    || (process.env.NODE_ENV === 'production' ? null : 'dev-only-insecure-secret');
+if (!JWT_SECRET) {
+    throw new Error('JWT_SECRET must be set in production (refusing to start with a default secret).');
+}
+
+/* Throttle login attempts to blunt brute-force/credential-stuffing. */
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many login attempts. Try again later.' },
+});
 
 function auth(req, res, next) {
     const t = req.headers.authorization?.replace('Bearer ', '');
@@ -20,7 +38,7 @@ function logActivity(adminId, action, targetType, targetId, detail) {
 
 /* ── Auth ──────────────────────────────────────────────────────────── */
 
-router.post('/login', (req, res) => {
+router.post('/login', loginLimiter, (req, res) => {
     const { username, password } = req.body;
     const user = getDb().prepare('SELECT * FROM admin_users WHERE username=?').get(username);
     if (!user || !bcrypt.compareSync(password, user.password))

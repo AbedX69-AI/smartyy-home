@@ -15,6 +15,9 @@ const fs = require('node:fs');
 /* Isolated throwaway DB — must be set before the app is required. */
 const dbPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'admin-test-')), 'test.db');
 process.env.ADMIN_DB_PATH = dbPath;
+process.env.ADMIN_USERNAME = 'admin';
+process.env.ADMIN_PASSWORD = 'admin123';     // explicit for tests; prod generates/uses env
+process.env.JWT_SECRET = 'test-secret';
 
 const { app } = require('../src/server');
 const { getDb, runMaintenance } = require('../src/database');

@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from ..config import settings
 from ..database import get_session
 from ..models import User, Firmware, ManifestOut
-from ..security import get_current_user
+from ..security import get_current_admin
 
 router = APIRouter(prefix="/ota", tags=["ota"])
 
@@ -31,10 +31,9 @@ def _latest(device_type: str, session: Session) -> Firmware | None:
 async def upload_firmware(device_type: str, version: str = Form(...),
                           min_compatible: str = Form("0.0.0"), notes: str = Form(""),
                           file: UploadFile = File(...),
-                          user: User = Depends(get_current_user),
+                          user: User = Depends(get_current_admin),
                           session: Session = Depends(get_session)):
-    """Admin uploads a signed firmware binary + metadata. (Add an admin/role
-    check before production; any authenticated user can upload in this scaffold.)"""
+    """Admin uploads a signed firmware binary + metadata. Requires an admin account."""
     safe = f"{device_type}-{version}.bin".replace("/", "_")
     path = os.path.join(settings.FIRMWARE_DIR, safe)
     with open(path, "wb") as fh:

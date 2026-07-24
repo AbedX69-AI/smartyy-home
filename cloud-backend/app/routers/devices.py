@@ -7,7 +7,8 @@ from sqlmodel import Session, select
 from ..database import get_session
 from ..models import (User, Device, ProvisionIn, ProvisionOut, ClaimIn,
                       DeviceOut, DevicePatch, CommandIn)
-from ..security import get_current_user, get_current_device, new_secret, new_claim_code
+from ..security import (get_current_user, get_current_device, new_secret,
+                        new_claim_code, require_provision_key)
 from ..state import pending_commands, ws_manager
 
 router = APIRouter(prefix="/devices", tags=["devices"])
@@ -17,9 +18,11 @@ def _uid() -> str:
     return "smartyy-" + secrets.token_hex(5)
 
 
-@router.post("/provision", response_model=ProvisionOut, status_code=201)
+@router.post("/provision", response_model=ProvisionOut, status_code=201,
+             dependencies=[Depends(require_provision_key)])
 def provision(body: ProvisionIn, session: Session = Depends(get_session)):
-    """Manufacturing step: mint a device identity + secret. The device_key is
+    """Manufacturing step: mint a device identity + secret. Requires the
+    X-Provision-Key header (shared manufacturing secret). The device_key is
     returned ONCE here and flashed into the unit (never stored in plaintext app-side)."""
     dev = Device(uid=_uid(), device_type=body.device_type, hw_revision=body.hw_revision,
                  claim_code=new_claim_code(), device_key=new_secret())

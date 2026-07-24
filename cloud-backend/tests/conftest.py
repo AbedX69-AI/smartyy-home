@@ -5,6 +5,10 @@ import tempfile
 # Must be set BEFORE importing app modules (config reads env at import time).
 os.environ["SMARTYY_DB_URL"] = "sqlite://"          # in-memory
 os.environ["SMARTYY_FIRMWARE_DIR"] = tempfile.mkdtemp(prefix="smartyy_fw_")
+os.environ["SMARTYY_PROVISION_KEY"] = "test-provision-key"   # known key for provision tests
+os.environ["SMARTYY_RATE_LIMIT"] = "0"              # disable rate limiting under test
+
+PROVISION_HDR = {"X-Provision-Key": "test-provision-key"}
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,9 +65,30 @@ def other_auth(client):
 
 
 @pytest.fixture()
+def prov_hdr():
+    """Header carrying the manufacturing provisioning key."""
+    return dict(PROVISION_HDR)
+
+
+@pytest.fixture()
+def admin_auth(client, engine):
+    """A registered user promoted to admin (for OTA upload tests)."""
+    from app.models import User
+    from sqlmodel import Session, select
+    r = client.post("/auth/register", json={"email": "admin@test.com", "password": "pw123456"})
+    assert r.status_code == 201, r.text
+    with Session(engine) as s:
+        u = s.exec(select(User).where(User.email == "admin@test.com")).first()
+        u.is_admin = True
+        s.add(u)
+        s.commit()
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture()
 def device(client):
     """Provisioned (unclaimed) device: returns dict with uid/claim_code/device_key."""
-    r = client.post("/devices/provision", json={"device_type": "sensor_node"})
+    r = client.post("/devices/provision", json={"device_type": "sensor_node"}, headers=PROVISION_HDR)
     assert r.status_code == 201, r.text
     return r.json()
 

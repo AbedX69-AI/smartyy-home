@@ -3,15 +3,28 @@
  * route in cloud-backend/app/routers/.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 
 export const DEFAULT_API = 'http://localhost:8000';
+
+const TOKEN_KEY = 'smartyy_token';
 
 let baseUrl = DEFAULT_API;
 let token = null;
 
 export async function loadConfig() {
   baseUrl = (await AsyncStorage.getItem('smartyy_api')) || DEFAULT_API;
-  token = await AsyncStorage.getItem('smartyy_token');
+  // Auth token lives in the OS keychain/keystore (encrypted), never AsyncStorage.
+  token = await SecureStore.getItemAsync(TOKEN_KEY);
+  // One-time migration: move any legacy plaintext token out of AsyncStorage.
+  if (!token) {
+    const legacy = await AsyncStorage.getItem(TOKEN_KEY);
+    if (legacy) {
+      token = legacy;
+      await SecureStore.setItemAsync(TOKEN_KEY, legacy);
+      await AsyncStorage.removeItem(TOKEN_KEY);
+    }
+  }
   return { baseUrl, token };
 }
 
@@ -25,8 +38,8 @@ export async function setBaseUrl(url) {
 
 export async function setToken(t) {
   token = t;
-  if (t) await AsyncStorage.setItem('smartyy_token', t);
-  else await AsyncStorage.removeItem('smartyy_token');
+  if (t) await SecureStore.setItemAsync(TOKEN_KEY, t);
+  else await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
 
 async function request(method, path, body, form = false) {
@@ -76,6 +89,10 @@ export const telemetry = (uid, metric, limit = 50) =>
 /* ── ota (routers/ota.py) ───────────────────────────────────────────── */
 export const otaManifest = (deviceType) =>
   request('GET', `/ota/${deviceType}/manifest.json`);
+
+/* ── push (routers/push.py) ─────────────────────────────────────────── */
+export const registerPushToken = (expo_token, platform) =>
+  request('POST', '/push/register', { expo_token, platform });
 
 export function healthCheck() {
   return fetch(baseUrl + '/health').then(r => r.json());

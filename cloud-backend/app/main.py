@@ -10,10 +10,13 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi.errors import RateLimitExceeded
+from slowapi import _rate_limit_exceeded_handler
 
 from .config import settings
 from .database import init_db
-from .routers import auth, devices, telemetry, ota, ws
+from .ratelimit import limiter
+from .routers import auth, devices, telemetry, ota, ws, push
 
 log = logging.getLogger("smartyy")
 
@@ -28,6 +31,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Smartyy Home Cloud API", version="0.1.0", lifespan=lifespan)
 
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -41,6 +47,7 @@ app.include_router(devices.router)
 app.include_router(telemetry.router)
 app.include_router(ota.router)
 app.include_router(ws.router)
+app.include_router(push.router)
 
 
 @app.get("/health", tags=["meta"])

@@ -1,17 +1,19 @@
 """User accounts: register, login (JWT), me."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
 
 from ..database import get_session
 from ..models import User, RegisterIn, TokenOut
+from ..ratelimit import limiter
 from ..security import hash_password, verify_password, make_token, get_current_user
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.post("/register", response_model=TokenOut, status_code=201)
-def register(body: RegisterIn, session: Session = Depends(get_session)):
+@limiter.limit("10/hour")
+def register(request: Request, body: RegisterIn, session: Session = Depends(get_session)):
     exists = session.exec(select(User).where(User.email == body.email)).first()
     if exists:
         raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
@@ -23,7 +25,9 @@ def register(body: RegisterIn, session: Session = Depends(get_session)):
 
 
 @router.post("/login", response_model=TokenOut)
-def login(form: OAuth2PasswordRequestForm = Depends(), session: Session = Depends(get_session)):
+@limiter.limit("10/minute")
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends(),
+          session: Session = Depends(get_session)):
     # OAuth2 form uses "username" — we treat it as email.
     user = session.exec(select(User).where(User.email == form.username)).first()
     if not user or not verify_password(form.password, user.hashed_password):

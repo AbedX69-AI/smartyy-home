@@ -5,14 +5,31 @@ import os
 class Settings:
     SECRET_KEY: str = os.environ.get("SMARTYY_SECRET_KEY", "dev-only-change-me")
     DB_URL: str = os.environ.get("SMARTYY_DB_URL", "sqlite:///./smartyy.db")
-    ACCESS_TOKEN_MINUTES: int = int(os.environ.get("SMARTYY_ACCESS_TOKEN_MINUTES", "43200"))
+    # Token lifetime: default 12h. Set via env for longer-lived sessions.
+    ACCESS_TOKEN_MINUTES: int = int(os.environ.get("SMARTYY_ACCESS_TOKEN_MINUTES", "720"))
     FIRMWARE_DIR: str = os.environ.get("SMARTYY_FIRMWARE_DIR", "./firmware_store")
-    CORS_ORIGINS: list = os.environ.get("SMARTYY_CORS_ORIGINS", "*").split(",")
+    # CORS: comma-separated allowlist. Defaults to localhost dev origins only —
+    # NOT "*", so a misconfigured prod deploy fails closed instead of open.
+    CORS_ORIGINS: list = [
+        o.strip() for o in os.environ.get(
+            "SMARTYY_CORS_ORIGINS",
+            "http://localhost:8081,http://localhost:19006,http://localhost:3000",
+        ).split(",") if o.strip()
+    ]
+    # Shared secret required to mint device identities (/devices/provision).
+    # Manufacturing/provisioning tooling sends this; end users never see it.
+    PROVISION_KEY: str = os.environ.get("SMARTYY_PROVISION_KEY", "dev-provision-key-change-me")
+    # Rate limiting on auth endpoints. Disable (set "0") only for tests.
+    RATE_LIMIT_ENABLED: bool = os.environ.get("SMARTYY_RATE_LIMIT", "1") != "0"
     ALGORITHM: str = "HS256"
 
     @property
     def is_dev_secret(self) -> bool:
         return self.SECRET_KEY == "dev-only-change-me"
+
+    @property
+    def is_dev_provision_key(self) -> bool:
+        return self.PROVISION_KEY == "dev-provision-key-change-me"
 
 
 settings = Settings()

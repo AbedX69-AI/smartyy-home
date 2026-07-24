@@ -8,6 +8,7 @@
  */
 
 #include "message_protocol.h"
+#include "secure_channel.h"
 
 static const char* TAG = "MsgProto";
 
@@ -96,11 +97,30 @@ void MessageProtocol::buildHeader(MessagePacket& pkt, MsgType type, CmdId cmd,
  * Unicast: tries unicast function first, falls back to broadcast.
  * ========================================================================== */
 
+/* Serialize a packet to the on-wire buffer, encrypting it if a network key is
+ * provisioned (SecureChannel enabled). Returns the number of bytes to send, or
+ * 0 on encryption failure (caller should abort the send). */
+static uint8_t serializeForWire(const MessagePacket& pkt, uint8_t* wire) {
+    SecureChannel& sc = SecureChannel::instance();
+    if (sc.enabled()) {
+        size_t out_len = 0;
+        if (sc.encrypt((const uint8_t*)&pkt, sizeof(pkt), wire, &out_len) != ESP_OK)
+            return 0;
+        return (uint8_t)out_len;
+    }
+    memcpy(wire, &pkt, sizeof(pkt));
+    return (uint8_t)sizeof(pkt);
+}
+
 esp_err_t MessageProtocol::sendPacket(const MessagePacket& pkt) {
+    uint8_t wire[SecureChannel::MAX_FRAME];
+    uint8_t wire_len = serializeForWire(pkt, wire);
+    if (wire_len == 0) return ESP_FAIL;
+
     esp_err_t last_err = ESP_ERR_NOT_FOUND;
     for (auto& t : _transports) {
         if (t.active && t.broadcast) {
-            esp_err_t ret = t.broadcast((const uint8_t*)&pkt, sizeof(pkt));
+            esp_err_t ret = t.broadcast(wire, wire_len);
             if (ret == ESP_OK) last_err = ESP_OK;
         }
     }
@@ -114,10 +134,14 @@ esp_err_t MessageProtocol::sendPacketTo(const uint8_t dst_mac[6],
         return sendPacket(pkt);
     }
 
+    uint8_t wire[SecureChannel::MAX_FRAME];
+    uint8_t wire_len = serializeForWire(pkt, wire);
+    if (wire_len == 0) return ESP_FAIL;
+
     /* Try unicast first */
     for (auto& t : _transports) {
         if (t.active && t.unicast) {
-            esp_err_t ret = t.unicast(dst_mac, (const uint8_t*)&pkt, sizeof(pkt));
+            esp_err_t ret = t.unicast(dst_mac, wire, wire_len);
             if (ret == ESP_OK) return ESP_OK;
         }
     }
@@ -229,7 +253,23 @@ esp_err_t MessageProtocol::reportLevel(uint8_t level) {
  * ========================================================================== */
 
 esp_err_t MessageProtocol::processMessage(const uint8_t* data, uint8_t len) {
-    if (!data || len < sizeof(MessagePacket)) return ESP_ERR_INVALID_SIZE;
+    if (!data) return ESP_ERR_INVALID_SIZE;
+
+    /* If encryption is active, authenticate + decrypt first. Frames that fail
+     * the GCM tag or replay check (including any plaintext ones) are dropped —
+     * fail-secure. */
+    MessagePacket decrypted;
+    SecureChannel& sc = SecureChannel::instance();
+    if (sc.enabled()) {
+        size_t plain_len = 0;
+        esp_err_t derr = sc.decrypt(data, len, (uint8_t*)&decrypted, &plain_len);
+        if (derr != ESP_OK || plain_len != sizeof(MessagePacket))
+            return ESP_ERR_INVALID_MAC;
+        data = (const uint8_t*)&decrypted;
+        len = sizeof(MessagePacket);
+    }
+
+    if (len < sizeof(MessagePacket)) return ESP_ERR_INVALID_SIZE;
 
     const MessagePacket* pkt = (const MessagePacket*)data;
 

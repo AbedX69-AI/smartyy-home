@@ -10,6 +10,7 @@ class User(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     email: str = Field(index=True, unique=True)
     hashed_password: str
+    is_admin: bool = False
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -26,6 +27,14 @@ class Device(SQLModel, table=True):
     hw_revision: str = "A"
     online: bool = False
     last_seen: Optional[datetime] = None
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class PushToken(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    expo_token: str = Field(index=True, unique=True)
+    platform: str = ""                                 # "ios" | "android"
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
@@ -56,6 +65,11 @@ class RegisterIn(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class PushRegisterIn(BaseModel):
+    expo_token: str
+    platform: str = ""
 
 
 class ProvisionIn(BaseModel):

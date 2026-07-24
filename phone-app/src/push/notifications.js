@@ -21,7 +21,9 @@
  * uses them to alert on device-offline / door-at-night style events it
  * observes over the websocket while foregrounded.
  */
+import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
+import { getToken, registerPushToken } from '../api/client';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -40,10 +42,18 @@ export async function registerForPush() {
     // credentials exist. Until then this may throw on some platforms —
     // that's the stub boundary.
     const token = (await Notifications.getExpoPushTokenAsync()).data;
-    console.log('[push] Expo push token (TODO: POST to cloud-backend):', token);
+    // Register the token server-side so the backend can push to this device.
+    // Only attempt when signed in (endpoint requires auth).
+    if (getToken()) {
+      try {
+        await registerPushToken(token, Platform.OS);
+      } catch (e) {
+        console.log('[push] token register failed (will retry next launch):', e.message);
+      }
+    }
     return token;
   } catch (e) {
-    console.log('[push] stubbed — no FCM/APNs credentials yet:', e.message);
+    console.log('[push] unavailable (needs EAS projectId + FCM/APNs creds):', e.message);
     return null;
   }
 }
