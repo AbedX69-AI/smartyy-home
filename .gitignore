@@ -1,32 +1,86 @@
+# =============================================================================
+# Smartyy Home — repository ignore rules
+# Grouped by toolchain. Source stays in git; build output, secrets and large
+# binaries stay out.
+# =============================================================================
+
+# --- OS / editor cruft ------------------------------------------------------
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# --- ESP-IDF / PlatformIO build output --------------------------------------
+**/build/
 .pio/
-.vscode/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+!sdkconfig.defaults
+!sdkconfig.*.defaults
 *.bin
 *.elf
 *.hex
-node_modules/
+*.map
+compile_commands.json
+
+# --- Host test build --------------------------------------------------------
+tests/host/build/
+tests/host/vendor/
+
+# --- Python -----------------------------------------------------------------
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
-*.db
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# --- Node / React Native ----------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.expo/
+.expo-shared/
+coverage/
+
+# --- Secrets and local data -------------------------------------------------
+# Never commit real credentials. Commit .env.example instead.
 .env
-.DS_Store
-Thumbs.db
-youtube-recordings/
+.env.*
+!.env.example
+*.pem
+*.key
+google-services.json
+GoogleService-Info.plist
+*.db
+*.sqlite
+*.sqlite3
 
-# ESP-IDF build output
-**/build/
-sdkconfig
-sdkconfig.old
-managed_components/
-dependencies.lock
+# --- Firmware artefacts served by the backend -------------------------------
+cloud-backend/firmware_store/*
+!cloud-backend/firmware_store/.gitkeep
 
-# Staging/merge inputs and archives - not project source
-updated stuff/
+# --- Archives and media -----------------------------------------------------
+# Source belongs in git; zips and raw footage belong in cloud storage.
 *.zip
-
-# Media - keep in cloud storage, not git
+*.tar
+*.tar.gz
+*.7z
 *.mp4
 *.mov
 phone-footage/
 screen-recordings/
 edited-videos/
+youtube-recordings/
