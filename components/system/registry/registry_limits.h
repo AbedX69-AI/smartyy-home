@@ -17,17 +17,29 @@
  * RAM BUDGET (main controller, ESP32 with 520 KB SRAM)
  * =============================================================================
  *
- *     Device directory   256 x 52 B  = 13.3 KB
- *     Room directory      64 x 42 B  =  2.7 KB
- *     Room membership     64 x 64 B  =  4.1 KB
- *     Mode overrides     512 x 20 B  = 10.2 KB
- *     Heartbeat trackers 256 x 12 B  =  3.1 KB
- *                                     --------
- *                                      33.4 KB
+ * Measured with sizeof(), not estimated — see tests/host, which prints these
+ * if you build /tmp/ram.cpp against the headers.
  *
- * Room *modes* are deliberately absent: 64 rooms x 16 modes x ~290 B is
- * ~300 KB, far too much to hold resident. They live in NVS and are loaded
- * one at a time when applied — see room_modes.h.
+ *     Device directory   256 x 72 B  = 18.0 KB
+ *     Room directory      64 x 42 B  =  2.6 KB
+ *     Mode overrides     512 x 17 B  =  8.5 KB
+ *     Mode state cache   256 x 19 B  =  4.8 KB
+ *     One resident mode        390 B =  0.4 KB
+ *                                     --------
+ *                                      34.3 KB  of 520 KB SRAM
+ *
+ * Room membership costs nothing: a device records its room and a room holds
+ * no list, so "the devices in room X" is a query rather than a second table.
+ * See ADR 0005.
+ *
+ * The whole set of room *modes* is deliberately absent: 64 rooms x 16 modes x
+ * ~390 B is ~400 KB, far more than the part has. They live in NVS and exactly
+ * one is loaded at a time when applied — see room_modes.h.
+ *
+ * ModeOverride and CachedState use uint32 millisecond timestamps rather than
+ * the int64 microseconds used elsewhere. At 512 and 256 resident entries, the
+ * wider type plus its alignment padding would cost ~11 KB to store values
+ * only ever used for display and staleness checks.
  *
  * A room controller uses the smaller ROOM_* limits below, since it only ever
  * tracks the devices in its own room.
