@@ -6,9 +6,11 @@ import tempfile
 os.environ["SMARTYY_DB_URL"] = "sqlite://"          # in-memory
 os.environ["SMARTYY_FIRMWARE_DIR"] = tempfile.mkdtemp(prefix="smartyy_fw_")
 os.environ["SMARTYY_PROVISION_KEY"] = "test-provision-key"   # known key for provision tests
+os.environ["SMARTYY_FLEET_KEY"] = "test-fleet-key"           # known key for ops/fleet tests
 os.environ["SMARTYY_RATE_LIMIT"] = "0"              # disable rate limiting under test
 
 PROVISION_HDR = {"X-Provision-Key": "test-provision-key"}
+FLEET_HDR = {"X-Fleet-Key": "test-fleet-key"}
 
 import pytest
 from fastapi.testclient import TestClient
@@ -62,6 +64,12 @@ def auth(user_token):
 def other_auth(client):
     r = client.post("/auth/register", json={"email": "other@test.com", "password": "pw123456"})
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+@pytest.fixture()
+def fleet_hdr():
+    """Header carrying the internal service key for /fleet reads."""
+    return dict(FLEET_HDR)
 
 
 @pytest.fixture()

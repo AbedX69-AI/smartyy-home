@@ -34,6 +34,7 @@ npm test           # 17 tests via node:test (no extra deps)
 ```
 
 The ESP32 heartbeat endpoint is exercised through the mock controller in
-`admin-panel/tools/mock-heartbeat.js` (also runnable standalone against a dev
-server: `node tools/mock-heartbeat.js --url http://localhost:3000 --mac AA:BB:CC:DD:EE:01`).
+`admin-panel/tools/mock-cloud.js`, which serves the cloud backend's `/fleet`
+endpoint so the panel's mirror can be tested without the real service (also
+runnable standalone: `node tools/mock-cloud.js --port 8000 --devices 12`).
 Tests use a throwaway DB via the `ADMIN_DB_PATH` env var.

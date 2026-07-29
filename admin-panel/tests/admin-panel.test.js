@@ -1,8 +1,10 @@
 /**
  * Admin panel API tests — node:test, zero extra dependencies.
  *
- * The ESP32 heartbeat endpoint is exercised through the mock heartbeat
- * sender (tools/mock-heartbeat.js) — no real hardware needed.
+ * Device state arrives by mirroring the cloud backend's /fleet endpoint, so
+ * the fleet-sync tests drive a mock cloud (tools/mock-cloud.js) rather than
+ * mock hardware. This panel is not a device API — see
+ * docs/architecture/BACKEND-BOUNDARY.md.
  *
  * Run:  npm test        (from admin-panel/)
  */
@@ -21,7 +23,8 @@ process.env.JWT_SECRET = 'test-secret';
 
 const { app } = require('../src/server');
 const { getDb, runMaintenance } = require('../src/database');
-const { makeHeartbeat, makeDevice, sendHeartbeat } = require('../tools/mock-heartbeat');
+const { startMockCloud, makeDevice: makeCloudDevice } = require('../tools/mock-cloud');
+const { syncOnce } = require('../src/fleet-sync');
 
 let server, base, token;
 
@@ -113,97 +116,121 @@ test('customer search filter works', async () => {
     assert.ok(r.body.some(c => c.name === 'Findable Fred'));
 });
 
-/* ── Heartbeat (mock ESP32 → admin panel) ──────────────────────────── */
+/* ── Fleet sync (cloud backend → admin panel mirror) ───────────────────
+ *
+ * The panel used to receive device state directly via POST /heartbeat. It now
+ * mirrors it from the cloud backend's read-only /fleet endpoint, so these
+ * tests drive a mock cloud rather than a mock ESP32.
+ * ─────────────────────────────────────────────────────────────────────── */
 
-test('heartbeat: unknown controller MAC → 404', async () => {
-    const { status } = await sendHeartbeat(base, makeHeartbeat({ controller_mac: 'FF:FF:FF:00:00:00' }));
-    assert.equal(status, 404);
-});
-
-test('heartbeat: missing controller_mac → 400', async () => {
-    const { status } = await sendHeartbeat(base, { ip: '1.2.3.4' });
-    assert.equal(status, 400);
-});
-
-test('heartbeat: full flow — registers devices, marks online, upserts', async () => {
-    // register a customer + installation the controller belongs to
-    const cust = await api('POST', '/api/customers', { email: 'hb@example.com', name: 'HB Owner' });
-    const inst = await api('POST', '/api/installations',
-        { customer_id: cust.body.id, name: 'HB Home', controller_mac: 'CA:FE:00:00:00:01' });
-    assert.equal(inst.status, 200);
-
-    // mock controller phones home with 3 devices
-    const hb = makeHeartbeat({
-        controller_mac: 'CA:FE:00:00:00:01',
-        ip: '10.1.2.3',
-        fw_version: '2.1.0',
-        deviceCount: 3,
+test('fleet sync: mirrors devices into the local table', async () => {
+    const cloud = await startMockCloud({
+        devices: [
+            makeCloudDevice(0, { uid: 'smartyy-aaa1', name: 'Hall Light', device_type: 'smart_light' }),
+            makeCloudDevice(1, { uid: 'smartyy-aaa2', name: 'Porch Sensor', device_type: 'sensor_node' }),
+        ],
     });
-    const first = await sendHeartbeat(base, hb);
-    assert.equal(first.status, 200);
-    assert.equal(first.body.ok, true);
 
-    // installation is online with correct metadata
-    const instAfter = await api('GET', `/api/installations/${inst.body.id}`);
-    assert.equal(instAfter.body.online, 1);
-    assert.equal(instAfter.body.controller_ip, '10.1.2.3');
-    assert.equal(instAfter.body.fw_version, '2.1.0');
-    assert.equal(instAfter.body.device_count, 3);
-    assert.equal(instAfter.body.devices.length, 3);
-    assert.ok(instAfter.body.devices.every(d => d.online === 1));
+    const result = await syncOnce({ baseUrl: cloud.url, fleetKey: 'dev-fleet-key-change-me' });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.inserted, 2);
 
-    // second heartbeat with a renamed device → upsert, not duplicate
-    hb.devices[0].name = 'Renamed Light';
-    await sendHeartbeat(base, hb);
-    const after2 = await api('GET', `/api/installations/${inst.body.id}`);
-    assert.equal(after2.body.devices.length, 3);
-    assert.ok(after2.body.devices.some(d => d.name === 'Renamed Light'));
+    const listed = await api('GET', '/api/devices?search=smartyy-aaa1');
+    assert.equal(listed.body.length, 1);
+    assert.equal(listed.body[0].name, 'Hall Light');
+    assert.equal(listed.body[0].online, 1);
+    // Unattached to any installation, and still visible - the LEFT JOIN case.
+    assert.equal(listed.body[0].installation_id, null);
+
+    await cloud.close();
 });
 
-test('heartbeat: rising error_count auto-creates a high-priority ticket', async () => {
-    const cust = await api('POST', '/api/customers', { email: 'err@example.com', name: 'Err Owner' });
-    const inst = await api('POST', '/api/installations',
-        { customer_id: cust.body.id, name: 'Err Home', controller_mac: 'CA:FE:00:00:00:02' });
+test('fleet sync: second pass updates rather than duplicating', async () => {
+    const cloud = await startMockCloud({
+        devices: [makeCloudDevice(0, { uid: 'smartyy-bbb1', name: 'Old Name' })],
+    });
+    const cfg = { baseUrl: cloud.url, fleetKey: 'dev-fleet-key-change-me' };
 
-    const dev = makeDevice(0, { mac: 'ER:RO:RD:EV:00:01', name: 'Flaky Sensor', role: 'sensor' });
+    await syncOnce(cfg);
+    cloud.setDevices([makeCloudDevice(0, { uid: 'smartyy-bbb1', name: 'New Name' })]);
+    const second = await syncOnce(cfg);
 
-    // first heartbeat: no errors
-    await sendHeartbeat(base, makeHeartbeat({ controller_mac: 'CA:FE:00:00:00:02', devices: [dev] }));
-    // second heartbeat: errors appeared
-    dev.error_count = 5;
-    await sendHeartbeat(base, makeHeartbeat({ controller_mac: 'CA:FE:00:00:00:02', devices: [dev] }));
+    assert.equal(second.inserted, 0);
+    assert.equal(second.updated, 1);
+
+    const listed = await api('GET', '/api/devices?search=smartyy-bbb1');
+    assert.equal(listed.body.length, 1, 'uid must be unique, not duplicated');
+    assert.equal(listed.body[0].name, 'New Name');
+
+    await cloud.close();
+});
+
+test('fleet sync: going offline opens one ticket, not one per poll', async () => {
+    const cloud = await startMockCloud({
+        devices: [makeCloudDevice(0, { uid: 'smartyy-ccc1', name: 'Flaky Sensor', online: true })],
+    });
+    const cfg = { baseUrl: cloud.url, fleetKey: 'dev-fleet-key-change-me' };
+
+    await syncOnce(cfg);   // seen online
+
+    cloud.setDevices([makeCloudDevice(0, { uid: 'smartyy-ccc1', name: 'Flaky Sensor', online: false })]);
+    const drop = await syncOnce(cfg);
+    assert.equal(drop.tickets, 1, 'the online->offline transition should raise a ticket');
 
     const tickets = await api('GET', '/api/tickets?search=Flaky');
-    assert.ok(tickets.body.length >= 1, 'expected an auto-created ticket');
-    const t = tickets.body[0];
-    assert.equal(t.priority, 'high');
-    assert.match(t.subject, /Auto:/);
+    assert.ok(tickets.body.length >= 1);
+    assert.equal(tickets.body[0].priority, 'high');
+    assert.match(tickets.body[0].subject, /Auto:/);
 
-    // third heartbeat with same errors → no duplicate ticket while one is open
-    await sendHeartbeat(base, makeHeartbeat({ controller_mac: 'CA:FE:00:00:00:02', devices: [dev] }));
-    const again = await api('GET', '/api/tickets?search=Flaky');
-    assert.equal(again.body.length, tickets.body.length);
+    // Still offline on the next poll: no second ticket while one is open.
+    const again = await syncOnce(cfg);
+    assert.equal(again.tickets, 0);
+    const after = await api('GET', '/api/tickets?search=Flaky');
+    assert.equal(after.body.length, tickets.body.length);
+
+    await cloud.close();
+});
+
+test('fleet sync: a wrong key fails without throwing', async () => {
+    const cloud = await startMockCloud({ devices: [], fleetKey: 'the-real-key' });
+    const result = await syncOnce({ baseUrl: cloud.url, fleetKey: 'wrong-key' });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /401/);
+    await cloud.close();
+});
+
+test('fleet sync: an unreachable cloud backend does not take the panel down', async () => {
+    // Nothing listening on this port.
+    const result = await syncOnce({ baseUrl: 'http://127.0.0.1:1', fleetKey: 'k' });
+    assert.equal(result.ok, false);
+    assert.ok(result.error, 'expected an error message, not a throw');
+
+    // The panel is still serving.
+    const health = await api('GET', '/api/dashboard');
+    assert.equal(health.status, 200);
+});
+
+test('devices endpoint no longer accepts heartbeats', async () => {
+    // The route is gone; the SPA catch-all must not resurrect it as a 200.
+    const r = await api('POST', '/api/heartbeat', { controller_mac: 'CA:FE:00:00:00:01' });
+    assert.notEqual(r.status, 200);
 });
 
 /* ── Maintenance (offline detection) ───────────────────────────────── */
 
-test('runMaintenance marks stale installations/devices offline', async () => {
+test('runMaintenance marks stale installations offline', async () => {
     const cust = await api('POST', '/api/customers', { email: 'stale@example.com', name: 'Stale' });
     const inst = await api('POST', '/api/installations',
         { customer_id: cust.body.id, controller_mac: 'CA:FE:00:00:00:03' });
-    await sendHeartbeat(base, makeHeartbeat({ controller_mac: 'CA:FE:00:00:00:03', deviceCount: 1 }));
 
-    // backdate the heartbeat past the 10-minute threshold, then run maintenance
+    // Backdate past the 10-minute threshold, then run maintenance.
     const db = getDb();
-    db.prepare("UPDATE installations SET last_heartbeat=datetime('now','-11 minutes') WHERE id=?")
-      .run(inst.body.id);
-    db.prepare("UPDATE devices SET last_seen=datetime('now','-11 minutes') WHERE installation_id=?")
+    db.prepare("UPDATE installations SET last_heartbeat=datetime('now','-11 minutes'), online=1 WHERE id=?")
       .run(inst.body.id);
     runMaintenance();
 
     const after = await api('GET', `/api/installations/${inst.body.id}`);
     assert.equal(after.body.online, 0);
-    assert.ok(after.body.devices.every(d => d.online === 0));
 });
 
 /* ── Tickets ───────────────────────────────────────────────────────── */

@@ -16,7 +16,7 @@ from slowapi import _rate_limit_exceeded_handler
 from .config import settings
 from .database import init_db
 from .ratelimit import limiter
-from .routers import auth, devices, telemetry, ota, ws, push, guests
+from .routers import auth, devices, telemetry, ota, ws, push, guests, fleet
 
 log = logging.getLogger("smartyy")
 
@@ -26,6 +26,10 @@ async def lifespan(app: FastAPI):
     init_db()
     if settings.is_dev_secret:
         log.warning("Using the DEV secret key. Set SMARTYY_SECRET_KEY in production!")
+    if settings.is_dev_provision_key:
+        log.warning("Using the DEV provisioning key. Set SMARTYY_PROVISION_KEY in production!")
+    if settings.is_dev_fleet_key:
+        log.warning("Using the DEV fleet key. Set SMARTYY_FLEET_KEY in production!")
     yield
 
 
@@ -49,6 +53,7 @@ app.include_router(ota.router)
 app.include_router(ws.router)
 app.include_router(push.router)
 app.include_router(guests.router)
+app.include_router(fleet.router)
 
 
 @app.get("/health", tags=["meta"])

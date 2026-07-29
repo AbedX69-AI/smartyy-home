@@ -19,6 +19,11 @@ class Settings:
     # Shared secret required to mint device identities (/devices/provision).
     # Manufacturing/provisioning tooling sends this; end users never see it.
     PROVISION_KEY: str = os.environ.get("SMARTYY_PROVISION_KEY", "dev-provision-key-change-me")
+    # Shared secret for internal service-to-service reads (/fleet).
+    # Used by the admin panel to mirror device state for support staff.
+    # Distinct from PROVISION_KEY so leaking the read-only ops key cannot be
+    # escalated into minting device identities.
+    FLEET_KEY: str = os.environ.get("SMARTYY_FLEET_KEY", "dev-fleet-key-change-me")
     # Rate limiting on auth endpoints. Disable (set "0") only for tests.
     RATE_LIMIT_ENABLED: bool = os.environ.get("SMARTYY_RATE_LIMIT", "1") != "0"
     ALGORITHM: str = "HS256"
@@ -30,6 +35,10 @@ class Settings:
     @property
     def is_dev_provision_key(self) -> bool:
         return self.PROVISION_KEY == "dev-provision-key-change-me"
+
+    @property
+    def is_dev_fleet_key(self) -> bool:
+        return self.FLEET_KEY == "dev-fleet-key-change-me"
 
 
 settings = Settings()

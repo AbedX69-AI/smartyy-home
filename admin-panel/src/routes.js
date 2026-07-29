@@ -69,7 +69,7 @@ router.get('/dashboard', auth, (req, res) => {
         // Recent activity
         activity:       db.prepare("SELECT a.*, u.name as admin_name FROM activity_log a LEFT JOIN admin_users u ON u.id=a.admin_id ORDER BY a.created_at DESC LIMIT 15").all(),
         // Urgent tickets
-        urgent_tickets: db.prepare(`SELECT t.*, c.name as cname, c.email as cemail FROM support_tickets t JOIN customers c ON c.id=t.customer_id WHERE t.status IN ('open','in_progress') ORDER BY CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at DESC LIMIT 8`).all(),
+        urgent_tickets: db.prepare(`SELECT t.*, c.name as cname, c.email as cemail FROM support_tickets t LEFT JOIN customers c ON c.id=t.customer_id WHERE t.status IN ('open','in_progress') ORDER BY CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.created_at DESC LIMIT 8`).all(),
         // Offline installations (needs attention)
         offline_insts:  db.prepare("SELECT i.*, c.name as cname FROM installations i JOIN customers c ON c.id=i.customer_id WHERE i.online=0 AND i.last_heartbeat IS NOT NULL ORDER BY i.last_heartbeat DESC LIMIT 5").all(),
     };
@@ -174,13 +174,17 @@ router.put('/installations/:id', auth, (req, res) => {
 
 router.get('/devices', auth, (req, res) => {
     const { role, online, installation_id, search } = req.query;
-    let q = `SELECT d.*, i.name as iname, c.name as cname FROM devices d JOIN installations i ON i.id=d.installation_id JOIN customers c ON c.id=i.customer_id`;
+    /* LEFT JOIN: a device exists in the fleet before anyone links it to an
+     * installation, and support must still be able to find it by uid. An
+     * INNER JOIN would silently hide exactly the devices most likely to be
+     * the subject of a support call. */
+    let q = `SELECT d.*, i.name as iname, c.name as cname FROM devices d LEFT JOIN installations i ON i.id=d.installation_id LEFT JOIN customers c ON c.id=i.customer_id`;
     const w = []; const p = [];
     if (role) { w.push('d.role=?'); p.push(role); }
     if (online === '1') w.push('d.online=1');
     if (online === '0') w.push('d.online=0');
     if (installation_id) { w.push('d.installation_id=?'); p.push(installation_id); }
-    if (search) { w.push('(d.name LIKE ? OR d.mac LIKE ?)'); p.push(`%${search}%`,`%${search}%`); }
+    if (search) { w.push('(d.name LIKE ? OR d.uid LIKE ? OR d.mac LIKE ?)'); p.push(`%${search}%`,`%${search}%`,`%${search}%`); }
     if (w.length) q += ' WHERE ' + w.join(' AND ');
     q += ' ORDER BY d.last_seen DESC';
     res.json(getDb().prepare(q).all(...p));
@@ -188,7 +192,7 @@ router.get('/devices', auth, (req, res) => {
 
 router.get('/devices/:id', auth, (req, res) => {
     const db = getDb();
-    const d = db.prepare('SELECT d.*, i.name as iname, i.controller_ip, c.name as cname FROM devices d JOIN installations i ON i.id=d.installation_id JOIN customers c ON c.id=i.customer_id WHERE d.id=?').get(req.params.id);
+    const d = db.prepare('SELECT d.*, i.name as iname, i.controller_ip, c.name as cname FROM devices d LEFT JOIN installations i ON i.id=d.installation_id LEFT JOIN customers c ON c.id=i.customer_id WHERE d.id=?').get(req.params.id);
     if (!d) return res.status(404).json({ error: 'Not found' });
     d.logs = db.prepare('SELECT * FROM device_logs WHERE device_id=? ORDER BY created_at DESC LIMIT 50').all(d.id);
     res.json(d);
@@ -198,12 +202,19 @@ router.get('/devices/:id', auth, (req, res) => {
 
 router.get('/tickets', auth, (req, res) => {
     const { status, priority, search } = req.query;
+    /* LEFT JOIN on customers: auto-raised tickets for a device that is not yet
+     * linked to an installation have no customer, and an INNER JOIN would hide
+     * them from the queue entirely - silently dropping exactly the alerts the
+     * panel raised itself. */
     let q = `SELECT t.*, c.name as cname, c.email as cemail, a.name as assigned_name, i.name as iname
-             FROM support_tickets t JOIN customers c ON c.id=t.customer_id LEFT JOIN admin_users a ON a.id=t.assigned_to LEFT JOIN installations i ON i.id=t.installation_id`;
+             FROM support_tickets t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN admin_users a ON a.id=t.assigned_to LEFT JOIN installations i ON i.id=t.installation_id`;
     const w = []; const p = [];
     if (status && status !== 'all') { w.push('t.status=?'); p.push(status); }
     if (priority && priority !== 'all') { w.push('t.priority=?'); p.push(priority); }
-    if (search) { w.push('(t.subject LIKE ? OR c.name LIKE ?)'); p.push(`%${search}%`,`%${search}%`); }
+    // COALESCE so a ticket with no customer (auto-raised for an unattached
+    // device) still matches on its subject instead of being filtered out by
+    // the NULL comparison.
+    if (search) { w.push("(t.subject LIKE ? OR COALESCE(c.name, '') LIKE ?)"); p.push(`%${search}%`,`%${search}%`); }
     if (w.length) q += ' WHERE ' + w.join(' AND ');
     q += ' ORDER BY CASE t.priority WHEN \'critical\' THEN 0 WHEN \'high\' THEN 1 WHEN \'normal\' THEN 2 ELSE 3 END, t.created_at DESC';
     res.json(getDb().prepare(q).all(...p));
@@ -211,7 +222,7 @@ router.get('/tickets', auth, (req, res) => {
 
 router.get('/tickets/:id', auth, (req, res) => {
     const db = getDb();
-    const t = db.prepare('SELECT t.*, c.name as cname, c.email as cemail, a.name as assigned_name FROM support_tickets t JOIN customers c ON c.id=t.customer_id LEFT JOIN admin_users a ON a.id=t.assigned_to WHERE t.id=?').get(req.params.id);
+    const t = db.prepare('SELECT t.*, c.name as cname, c.email as cemail, a.name as assigned_name FROM support_tickets t LEFT JOIN customers c ON c.id=t.customer_id LEFT JOIN admin_users a ON a.id=t.assigned_to WHERE t.id=?').get(req.params.id);
     if (!t) return res.status(404).json({ error: 'Not found' });
     t.messages = db.prepare('SELECT * FROM ticket_messages WHERE ticket_id=? ORDER BY created_at').all(t.id);
     if (t.installation_id) t.installation = db.prepare('SELECT * FROM installations WHERE id=?').get(t.installation_id);
@@ -265,49 +276,17 @@ router.get('/search', auth, (req, res) => {
     });
 });
 
-/* ── Heartbeat (ESP32 phones home) ─────────────────────────────────── */
-
-router.post('/heartbeat', (req, res) => {
-    const { controller_mac, ip, fw_version, wifi_ssid, devices } = req.body;
-    if (!controller_mac) return res.status(400).json({ error: 'controller_mac required' });
-    const db = getDb();
-    const now = new Date().toISOString();
-    const inst = db.prepare('SELECT id FROM installations WHERE controller_mac=?').get(controller_mac);
-    if (!inst) return res.status(404).json({ error: 'Unknown controller — register it first' });
-
-    db.prepare('UPDATE installations SET controller_ip=?,fw_version=COALESCE(?,fw_version),wifi_ssid=COALESCE(?,wifi_ssid),online=1,last_heartbeat=?,device_count=? WHERE id=?')
-      .run(ip, fw_version, wifi_ssid, now, devices?.length || 0, inst.id);
-
-    // Update customer last_seen
-    db.prepare("UPDATE customers SET last_seen=? WHERE id=(SELECT customer_id FROM installations WHERE id=?)").run(now, inst.id);
-
-    if (devices && Array.isArray(devices)) {
-        const upsert = db.prepare(`INSERT INTO devices (installation_id,mac,name,role,fw_major,fw_minor,board_type,online,last_seen)
-            VALUES (?,?,?,?,?,?,?,1,?) ON CONFLICT(installation_id,mac) DO UPDATE SET name=excluded.name,role=excluded.role,fw_major=excluded.fw_major,fw_minor=excluded.fw_minor,board_type=excluded.board_type,online=1,last_seen=excluded.last_seen`);
-        const tx = db.transaction(() => {
-            for (const d of devices) upsert.run(inst.id, d.mac, d.name, d.role, d.fw_major||0, d.fw_minor||0, d.board_type||'', now);
-        });
-        tx();
-
-        // Auto-create ticket for devices with errors
-        for (const d of devices) {
-            if (d.error_count && d.error_count > 0) {
-                const dev = db.prepare('SELECT id, error_count FROM devices WHERE installation_id=? AND mac=?').get(inst.id, d.mac);
-                if (dev && d.error_count > dev.error_count) {
-                    db.prepare('UPDATE devices SET error_count=? WHERE id=?').run(d.error_count, dev.id);
-                    // Auto-ticket if new errors
-                    const existing = db.prepare("SELECT id FROM support_tickets WHERE device_id=? AND status IN ('open','in_progress')").get(dev.id);
-                    if (!existing) {
-                        db.prepare('INSERT INTO support_tickets (customer_id,installation_id,device_id,subject,description,priority) VALUES ((SELECT customer_id FROM installations WHERE id=?),?,?,?,?,?)')
-                          .run(inst.id, inst.id, dev.id, `Auto: ${d.name} reporting errors`, `Device ${d.mac} has ${d.error_count} errors. Auto-generated ticket.`, 'high');
-                    }
-                }
-            }
-        }
-    }
-
-    res.json({ ok: true });
-});
+/* ── Device state is mirrored, not received ────────────────────────────
+ *
+ * There was a `POST /heartbeat` here that ESP32 controllers posted to
+ * directly. It made this panel a second device API with its own device table,
+ * fed independently of the cloud backend, and the two could disagree about
+ * whether a device was online or even existed.
+ *
+ * Devices now talk only to the cloud backend. src/fleet-sync.js polls its
+ * read-only /fleet endpoint and folds the result into the local mirror.
+ * See docs/architecture/BACKEND-BOUNDARY.md.
+ * ─────────────────────────────────────────────────────────────────────── */
 
 /* ── Lookups ──────────────────────────────────────────────────────── */
 

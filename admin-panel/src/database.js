@@ -61,27 +61,31 @@ function initDb() {
             notes TEXT
         );
 
+        /* Mirror of cloud-backend device state - see src/fleet-sync.js.
+         * Keyed on the cloud uid, which is the system-wide device identity.
+         * installation_id is nullable: a device exists in the fleet before
+         * anyone links it to a customer site, and support still needs to
+         * find it by uid in the meantime. */
         CREATE TABLE IF NOT EXISTS devices (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            installation_id INTEGER NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
-            mac TEXT NOT NULL,
+            uid TEXT NOT NULL UNIQUE,
+            installation_id INTEGER REFERENCES installations(id) ON DELETE SET NULL,
+            mac TEXT,
             name TEXT,
             role TEXT NOT NULL,
-            fw_major INTEGER DEFAULT 0,
-            fw_minor INTEGER DEFAULT 0,
+            fw_version TEXT DEFAULT '0.0.0',
             board_type TEXT,
             online INTEGER DEFAULT 0,
             last_seen TEXT,
             error_count INTEGER DEFAULT 0,
             uptime_hours REAL DEFAULT 0,
             notes TEXT,
-            created_at TEXT DEFAULT (datetime('now')),
-            UNIQUE(installation_id, mac)
+            created_at TEXT DEFAULT (datetime('now'))
         );
 
         CREATE TABLE IF NOT EXISTS support_tickets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+            customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE,
             installation_id INTEGER REFERENCES installations(id),
             device_id INTEGER REFERENCES devices(id),
             subject TEXT NOT NULL,
@@ -121,6 +125,7 @@ function initDb() {
         );
 
         CREATE INDEX IF NOT EXISTS idx_devices_inst ON devices(installation_id);
+        CREATE INDEX IF NOT EXISTS idx_devices_uid ON devices(uid);
         CREATE INDEX IF NOT EXISTS idx_tickets_cust ON support_tickets(customer_id);
         CREATE INDEX IF NOT EXISTS idx_tickets_status ON support_tickets(status);
         CREATE INDEX IF NOT EXISTS idx_logs_device ON device_logs(device_id);
@@ -186,7 +191,7 @@ function seedDemoData(db) {
     // Devices
     const roles = ['controller', 'light', 'garage', 'socket', 'sensor', 'room_ctrl'];
     const boards = ['ESP32-S3', 'ESP32-C6', 'ESP32-WROOM', 'ESP32-C6', 'ESP32-C6', 'ESP32-S3'];
-    const insertDev = db.prepare("INSERT INTO devices (installation_id,mac,name,role,fw_major,fw_minor,board_type,online,last_seen) VALUES (?,?,?,?,2,?,?,?,datetime('now',?))");
+    const insertDev = db.prepare("INSERT INTO devices (uid,installation_id,mac,name,role,fw_version,board_type,online,last_seen) VALUES (?,?,?,?,?,?,?,?,datetime('now',?))");
     let devId = 0;
     for (let inst = 1; inst <= 6; inst++) {
         const count = insts[inst - 1][8];
@@ -196,7 +201,11 @@ function seedDemoData(db) {
             const mac = `DE:VI:CE:${inst.toString().padStart(2,'0')}:${d.toString().padStart(2,'0')}:FF`;
             const name = role.charAt(0).toUpperCase() + role.slice(1).replace('_', ' ');
             const online = Math.random() > 0.2 ? 1 : 0;
-            insertDev.run(inst, mac, name, role, d % 2, board, online, `-${Math.floor(Math.random() * 60)} minutes`);
+            // uid mirrors the cloud backend's format so demo rows look like
+            // synced ones rather than a second, differently-shaped identity.
+            const uid = `smartyy-demo${inst.toString().padStart(2, '0')}${d.toString().padStart(2, '0')}`;
+            insertDev.run(uid, inst, mac, name, role, `2.${d % 2}.0`, board, online,
+                          `-${Math.floor(Math.random() * 60)} minutes`);
             devId++;
         }
     }
@@ -231,10 +240,17 @@ function seedDemoData(db) {
 }
 
 // Auto-maintenance: mark installations offline if no heartbeat in 10 min
+/**
+ * Periodic housekeeping.
+ *
+ * Only installations are aged out here. Device liveness is owned by the cloud
+ * backend and mirrored by fleet-sync; expiring it locally as well would mean
+ * two clocks disagreeing, and the panel would show a device offline seconds
+ * before the sync said otherwise.
+ */
 function runMaintenance() {
     const db = getDb();
     db.prepare("UPDATE installations SET online=0 WHERE last_heartbeat < datetime('now', '-10 minutes') AND online=1").run();
-    db.prepare("UPDATE devices SET online=0 WHERE last_seen < datetime('now', '-10 minutes') AND online=1").run();
 }
 
 module.exports = { getDb, initDb, runMaintenance };

@@ -86,8 +86,6 @@ async def cloud_device(base):
 
 
 # ── admin-panel user loops ───────────────────────────────────────────
-SEEDED_MACS = [f"AA:BB:CC:DD:EE:{i:02d}" for i in range(1, 7)]
-ROLES = ["controller", "light", "garage", "socket", "sensor", "room_ctrl"]
 
 
 async def admin_user(base):
@@ -106,18 +104,26 @@ async def admin_user(base):
             await asyncio.sleep(random.uniform(0.05, 0.3))
 
 
-async def admin_controller(base):
+async def admin_devices(base):
+    """Browse the mirrored device views.
+
+    The old profile in this slot posted controller heartbeats to
+    /api/heartbeat. That endpoint is gone - devices talk to the cloud backend
+    now, and this panel mirrors state from it (see
+    docs/architecture/BACKEND-BOUNDARY.md). The load that matters here is
+    therefore staff reading device pages, not hardware writing to them.
+    """
     await asyncio.sleep(random.uniform(0, 5))  # STAGGER
     async with httpx.AsyncClient(base_url=base, timeout=10) as c:
-        mac = random.choice(SEEDED_MACS)
-        devices = [{"mac": f"DE:AD:BE:EF:{i:02d}:01", "name": f"d{i}",
-                    "role": ROLES[i % len(ROLES)], "fw_major": 2, "fw_minor": 0,
-                    "board_type": "ESP32-C6", "error_count": 0} for i in range(4)]
+        r = await timed(c, "login", "POST", "/api/login",
+                        json={"username": "admin", "password": "admin123"})
+        if not r or r.status_code != 200:
+            return
+        auth = {"Authorization": f"Bearer {r.json()['token']}"}
         while not STOP:
-            await timed(c, "heartbeat", "POST", "/api/heartbeat",
-                        json={"controller_mac": mac, "ip": "10.0.0.9",
-                              "fw_version": "2.1.0", "wifi_ssid": "LoadNet",
-                              "devices": devices})
+            await timed(c, "devices", "GET", "/api/devices", headers=auth)
+            await timed(c, "devices_online", "GET", "/api/devices?online=1", headers=auth)
+            await timed(c, "installations", "GET", "/api/installations", headers=auth)
             await asyncio.sleep(random.uniform(0.2, 0.8))
 
 
@@ -134,7 +140,7 @@ async def main():
         tasks = [cloud_app_user(args.base) if i % 3 == 0 else cloud_device(args.base)
                  for i in range(args.users)]
     else:
-        tasks = [admin_user(args.base) if i % 3 == 0 else admin_controller(args.base)
+        tasks = [admin_user(args.base) if i % 3 == 0 else admin_devices(args.base)
                  for i in range(args.users)]
 
     t0 = time.time()

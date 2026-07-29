@@ -67,6 +67,18 @@ def require_provision_key(x_provision_key: str = Header(default="")) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid provisioning key")
 
 
+def require_fleet_key(x_fleet_key: str = Header(default="")) -> None:
+    """Gate internal service-to-service reads behind a shared ops secret.
+
+    Used by the admin panel, which mirrors device state so support staff can
+    see hardware health alongside customer and ticket records. Read-only by
+    design: the admin panel is an observer of device state, never a writer,
+    so a leaked fleet key cannot be used to change anything.
+    """
+    if not x_fleet_key or not secrets.compare_digest(x_fleet_key, settings.FLEET_KEY):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid fleet key")
+
+
 def get_current_device(x_device_key: str = Header(default=""),
                        x_device_uid: str = Header(default=""),
                        session: Session = Depends(get_session)) -> Device:
