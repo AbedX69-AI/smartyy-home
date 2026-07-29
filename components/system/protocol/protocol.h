@@ -304,6 +304,15 @@ public:
     esp_err_t sendAnnouncement();
 
     /**
+     * @brief Broadcast a caller-built AnnouncementPacket.
+     *
+     * sendAnnouncement() fills the packet from DeviceIdentity, which has no
+     * knowledge of the pairing nonce. The pairing agent owns that nonce, so it
+     * builds its own frame and sends it through here.
+     */
+    esp_err_t sendAnnouncementFrame(const AnnouncementPacket& pkt);
+
+    /**
      * @brief Send a HeartbeatPacket.
      *
      * @param dst_uid  Usually the room or main controller. UID_BROADCAST

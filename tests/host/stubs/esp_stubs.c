@@ -139,3 +139,16 @@ void test_timer_fire_all(void) {
         }
     }
 }
+
+/* ── esp_random (deterministic PRNG for repeatable tests) ────────────── */
+/* xorshift32: the tests only need distinct, non-zero values, not entropy. */
+static uint32_t rng_state = 0x12345678u;
+
+uint32_t esp_random(void) {
+    rng_state ^= rng_state << 13;
+    rng_state ^= rng_state >> 17;
+    rng_state ^= rng_state << 5;
+    return rng_state;
+}
+
+void test_random_seed(uint32_t seed) { rng_state = seed ? seed : 1u; }

@@ -495,11 +495,17 @@ esp_err_t Protocol::sendAnnouncement() {
                            me.isPaired() ? STATE_ONLINE : STATE_PAIRING,
                            /*capabilities=*/0, me.roomUid());
 
-    const esp_err_t rc =
-        emitBroadcast(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+    const esp_err_t rc = sendAnnouncementFrame(pkt);
     ESP_LOGD(TAG, "announced uid=0x%04X type=%s", me.uid(),
              deviceTypeName(me.type()));
     return rc;
+}
+
+esp_err_t Protocol::sendAnnouncementFrame(const AnnouncementPacket& pkt) {
+    if (!_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return emitBroadcast(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
 }
 
 esp_err_t Protocol::sendHeartbeat(uint16_t dst_uid, uint8_t status_flags,

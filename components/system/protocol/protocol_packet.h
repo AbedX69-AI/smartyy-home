@@ -194,7 +194,20 @@ struct __attribute__((packed)) AnnouncementPacket {
     uint8_t  capabilities;                  ///< Per-type feature bits
     uint8_t  max_param_len;                 ///< Largest param_len it accepts
     uint16_t room_uid;                      ///< UID_NONE if unassigned
-    uint8_t  reserved[8];
+
+    /**
+     * Random per-boot value identifying *this* device during pairing.
+     *
+     * PAIR_DEVICE has to be broadcast — an unpaired device has no UID to
+     * unicast to, and not every transport exposes a link address to reply to.
+     * Without a discriminator, two unpaired lights in range would both accept
+     * the same UID and the network would have a duplicate from day one.
+     *
+     * The controller echoes this nonce back in the PAIR_DEVICE parameters,
+     * and a device ignores any pairing command whose nonce is not its own.
+     */
+    uint32_t pair_nonce;
+    uint8_t  reserved[4];
 };
 static_assert(sizeof(AnnouncementPacket) == 24,
               "AnnouncementPacket must be 24 bytes");
@@ -406,7 +419,8 @@ static inline void protoBuildAnnouncement(AnnouncementPacket& pkt,
                                           uint8_t supported_transports,
                                           uint16_t fw_version, uint8_t hw_revision,
                                           uint8_t state_flags, uint8_t capabilities,
-                                          uint16_t room_uid) {
+                                          uint16_t room_uid,
+                                          uint32_t pair_nonce = 0) {
     std::memset(&pkt, 0, sizeof(pkt));
     protoWritePreamble(reinterpret_cast<uint8_t*>(&pkt), PacketType::ANNOUNCE);
     pkt.uid                  = uid;
@@ -418,6 +432,7 @@ static inline void protoBuildAnnouncement(AnnouncementPacket& pkt,
     pkt.capabilities         = capabilities;
     pkt.max_param_len        = PROTO_PARAM_MAX;
     pkt.room_uid             = room_uid;
+    pkt.pair_nonce           = pair_nonce;
 }
 
 #endif /* PROTOCOL_PACKET_H */
