@@ -71,8 +71,7 @@ esp_err_t Protocol::begin() {
     resetStats();
 
     ESP_LOGI(TAG, "protocol v%u up (frame max %u B, ack timeout %u ms)",
-             static_cast<unsigned>(PROTO_VERSION),
-             static_cast<unsigned>(PROTO_FRAME_MAX),
+             static_cast<unsigned>(PROTO_VERSION), static_cast<unsigned>(PROTO_FRAME_MAX),
              static_cast<unsigned>(_ack_timeout_ms));
     return ESP_OK;
 }
@@ -93,18 +92,17 @@ void Protocol::end() {
     }
 }
 
-void Protocol::registerTransport(Transport t,
-                                 TransportBroadcastFn broadcast_fn,
+void Protocol::registerTransport(Transport t, TransportBroadcastFn broadcast_fn,
                                  TransportUnicastFn unicast_fn) {
     if (t >= Transport::COUNT || !broadcast_fn) {
         ESP_LOGE(TAG, "registerTransport: bad arguments");
         return;
     }
     TransportSlot& slot = _transports[static_cast<size_t>(t)];
-    slot.broadcast  = std::move(broadcast_fn);
-    slot.unicast    = std::move(unicast_fn);
-    slot.registered = true;
-    slot.available  = true;
+    slot.broadcast      = std::move(broadcast_fn);
+    slot.unicast        = std::move(unicast_fn);
+    slot.registered     = true;
+    slot.available      = true;
     ESP_LOGI(TAG, "transport %s registered%s", transportName(t),
              slot.unicast ? " (unicast capable)" : " (broadcast only)");
 }
@@ -116,8 +114,7 @@ void Protocol::setTransportAvailable(Transport t, bool available) {
     TransportSlot& slot = _transports[static_cast<size_t>(t)];
     if (slot.registered && slot.available != available) {
         slot.available = available;
-        ESP_LOGI(TAG, "transport %s is now %s", transportName(t),
-                 available ? "up" : "down");
+        ESP_LOGI(TAG, "transport %s is now %s", transportName(t), available ? "up" : "down");
     }
 }
 
@@ -129,15 +126,36 @@ bool Protocol::transportReady(Transport t) const {
     return slot.registered && slot.available;
 }
 
-void Protocol::setPeerLookup(PeerLookupFn fn)          { _peer_lookup    = std::move(fn); }
-void Protocol::setCommandHandler(CommandHandlerFn fn)  { _on_command     = std::move(fn); }
-void Protocol::setStateHandler(StateHandlerFn fn)      { _on_state       = std::move(fn); }
-void Protocol::setAnnounceHandler(AnnounceHandlerFn fn) { _on_announce   = std::move(fn); }
-void Protocol::setHeartbeatHandler(HeartbeatHandlerFn fn) { _on_heartbeat = std::move(fn); }
-void Protocol::setDeviceListHandler(DeviceListHandlerFn fn) { _on_device_list = std::move(fn); }
-void Protocol::setAckHandler(AckHandlerFn fn)          { _on_ack         = std::move(fn); }
-void Protocol::setPeerSeenCallback(PeerSeenFn fn)      { _on_peer_seen   = std::move(fn); }
-void Protocol::setForeignMessageHandler(ForeignMessageFn fn) { _on_foreign = std::move(fn); }
+void Protocol::setPeerLookup(PeerLookupFn fn) {
+    _peer_lookup = std::move(fn);
+}
+void Protocol::setCommandHandler(CommandHandlerFn fn) {
+    _on_command = std::move(fn);
+}
+void Protocol::setStateHandler(StateHandlerFn fn) {
+    _on_state = std::move(fn);
+}
+void Protocol::setAnnounceHandler(AnnounceHandlerFn fn) {
+    _on_announce = std::move(fn);
+}
+void Protocol::setHeartbeatHandler(HeartbeatHandlerFn fn) {
+    _on_heartbeat = std::move(fn);
+}
+void Protocol::setDeviceListHandler(DeviceListHandlerFn fn) {
+    _on_device_list = std::move(fn);
+}
+void Protocol::setAckHandler(AckHandlerFn fn) {
+    _on_ack = std::move(fn);
+}
+void Protocol::setPeerSeenCallback(PeerSeenFn fn) {
+    _on_peer_seen = std::move(fn);
+}
+void Protocol::setForeignMessageHandler(ForeignMessageFn fn) {
+    _on_foreign = std::move(fn);
+}
+void Protocol::setForeignAckHandler(ForeignAckFn fn) {
+    _on_foreign_ack = std::move(fn);
+}
 
 void Protocol::setAckTimeout(uint32_t ms) {
     if (ms >= 100 && ms <= 30000) {
@@ -167,8 +185,7 @@ uint8_t Protocol::nextSeq() {
  * that as "supports nothing" would make it permanently unreachable, so an
  * empty mask is read as "unknown — try anything that is up".
  */
-static bool transportViable(const Protocol& proto, Transport t,
-                            const PeerRoute& route) {
+static bool transportViable(const Protocol& proto, Transport t, const PeerRoute& route) {
     if (!proto.transportReady(t)) {
         return false;
     }
@@ -220,8 +237,7 @@ static size_t sealForWire(const uint8_t* pkt, size_t len, uint8_t* wire) {
     return out_len;
 }
 
-esp_err_t Protocol::emit(Transport t, const PeerRoute& route,
-                         const uint8_t* data, size_t len) {
+esp_err_t Protocol::emit(Transport t, const PeerRoute& route, const uint8_t* data, size_t len) {
     TransportSlot& slot = _transports[static_cast<size_t>(t)];
 
     uint8_t wire[SecureChannel::MAX_FRAME];
@@ -260,9 +276,8 @@ esp_err_t Protocol::emitBroadcast(const uint8_t* data, size_t len) {
     return any ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t Protocol::attempt(Transport t, const PeerRoute& route,
-                            const uint8_t* frame, size_t len, uint8_t seq,
-                            AckStatus* out_status) {
+esp_err_t Protocol::attempt(Transport t, const PeerRoute& route, const uint8_t* frame, size_t len,
+                            uint8_t seq, AckStatus* out_status) {
     /* Arm the ACK matcher before transmitting, or a fast peer could reply
      * before we are listening for it. */
     portENTER_CRITICAL(&s_pending_lock);
@@ -281,23 +296,22 @@ esp_err_t Protocol::attempt(Transport t, const PeerRoute& route,
         portENTER_CRITICAL(&s_pending_lock);
         _pending_active = false;
         portEXIT_CRITICAL(&s_pending_lock);
-        ESP_LOGD(TAG, "%s tx to 0x%04X failed: %s", transportName(t),
-                 route.uid, esp_err_to_name(tx));
-        return ESP_ERR_TIMEOUT;  /* Treated as "this transport did not work". */
+        ESP_LOGD(TAG, "%s tx to 0x%04X failed: %s", transportName(t), route.uid,
+                 esp_err_to_name(tx));
+        return ESP_ERR_TIMEOUT; /* Treated as "this transport did not work". */
     }
 
-    const bool acked =
-        xSemaphoreTake(_ack_signal, pdMS_TO_TICKS(_ack_timeout_ms)) == pdTRUE;
+    const bool acked = xSemaphoreTake(_ack_signal, pdMS_TO_TICKS(_ack_timeout_ms)) == pdTRUE;
 
     portENTER_CRITICAL(&s_pending_lock);
-    _pending_active     = false;
+    _pending_active      = false;
     const uint8_t status = _pending_status;
     portEXIT_CRITICAL(&s_pending_lock);
 
     if (!acked) {
         _stats.ack_timeout++;
-        ESP_LOGD(TAG, "%s to 0x%04X seq %u: no ack in %u ms", transportName(t),
-                 route.uid, seq, static_cast<unsigned>(_ack_timeout_ms));
+        ESP_LOGD(TAG, "%s to 0x%04X seq %u: no ack in %u ms", transportName(t), route.uid, seq,
+                 static_cast<unsigned>(_ack_timeout_ms));
         return ESP_ERR_TIMEOUT;
     }
 
@@ -317,16 +331,14 @@ esp_err_t Protocol::attempt(Transport t, const PeerRoute& route,
      * the same rejection five times.
      */
     _stats.ack_fail++;
-    ESP_LOGW(TAG, "0x%04X rejected seq %u: %s", route.uid, seq,
-             ackStatusName(st));
+    ESP_LOGW(TAG, "0x%04X rejected seq %u: %s", route.uid, seq, ackStatusName(st));
     return ESP_FAIL;
 }
 
 /* ─── Send ───────────────────────────────────────────────────────────────── */
 
 esp_err_t Protocol::send(uint16_t dst_uid, DeviceType type, uint8_t function_code,
-                         const uint8_t* params, uint8_t len,
-                         AckStatus* out_status) {
+                         const uint8_t* params, uint8_t len, AckStatus* out_status) {
     if (!_ready) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -353,8 +365,8 @@ esp_err_t Protocol::send(uint16_t dst_uid, DeviceType type, uint8_t function_cod
 
     const uint8_t seq = nextSeq();
     MessagePacket pkt;
-    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), dst_uid,
-                           type, function_code, seq, params, len)) {
+    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), dst_uid, type, function_code, seq,
+                           params, len)) {
         xSemaphoreGive(_send_mutex);
         return ESP_ERR_INVALID_ARG;
     }
@@ -362,9 +374,9 @@ esp_err_t Protocol::send(uint16_t dst_uid, DeviceType type, uint8_t function_cod
 
     _stats.tx_messages++;
 
-    esp_err_t rc       = ESP_ERR_TIMEOUT;
-    uint8_t   attempts = 0;
-    bool      tried[static_cast<size_t>(Transport::COUNT)] = {false};
+    esp_err_t rc                                      = ESP_ERR_TIMEOUT;
+    uint8_t attempts                                  = 0;
+    bool tried[static_cast<size_t>(Transport::COUNT)] = {false};
 
     /* 1. The transport that worked last time. */
     const Transport preferred = route.default_transport;
@@ -377,8 +389,7 @@ esp_err_t Protocol::send(uint16_t dst_uid, DeviceType type, uint8_t function_cod
     /* 2. Everything else, in Transport order, until something answers. */
     if (rc == ESP_ERR_TIMEOUT) {
         for (uint8_t i = 0;
-             i < static_cast<uint8_t>(Transport::COUNT) && attempts < PROTO_MAX_ATTEMPTS;
-             i++) {
+             i < static_cast<uint8_t>(Transport::COUNT) && attempts < PROTO_MAX_ATTEMPTS; i++) {
             const Transport t = static_cast<Transport>(i);
             if (tried[i] || !transportViable(*this, t, route)) {
                 continue;
@@ -407,19 +418,20 @@ esp_err_t Protocol::send(uint16_t dst_uid, DeviceType type, uint8_t function_cod
     }
 
     if (rc == ESP_ERR_TIMEOUT && attempts == 0) {
-        ESP_LOGW(TAG, "0x%04X unreachable: no viable transport "
-                      "(peer mask 0x%02X)", dst_uid, route.supported_transports);
+        ESP_LOGW(TAG,
+                 "0x%04X unreachable: no viable transport "
+                 "(peer mask 0x%02X)",
+                 dst_uid, route.supported_transports);
     } else if (rc == ESP_ERR_TIMEOUT) {
-        ESP_LOGW(TAG, "0x%04X unreachable after %u transport attempts",
-                 dst_uid, static_cast<unsigned>(attempts));
+        ESP_LOGW(TAG, "0x%04X unreachable after %u transport attempts", dst_uid,
+                 static_cast<unsigned>(attempts));
     }
 
     xSemaphoreGive(_send_mutex);
     return rc;
 }
 
-esp_err_t Protocol::sendNoAck(uint16_t dst_uid, DeviceType type,
-                              uint8_t function_code,
+esp_err_t Protocol::sendNoAck(uint16_t dst_uid, DeviceType type, uint8_t function_code,
                               const uint8_t* params, uint8_t len) {
     if (!_ready || len > PROTO_PARAM_MAX) {
         return ESP_ERR_INVALID_ARG;
@@ -430,13 +442,13 @@ esp_err_t Protocol::sendNoAck(uint16_t dst_uid, DeviceType type,
         route.uid = dst_uid;
     } else {
         /* Unknown peer: fall back to a broadcast on whatever is up. */
-        route = PeerRoute{};
+        route     = PeerRoute{};
         route.uid = dst_uid;
     }
 
     MessagePacket pkt;
-    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), dst_uid,
-                           type, function_code, nextSeq(), params, len)) {
+    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), dst_uid, type, function_code,
+                           nextSeq(), params, len)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -457,28 +469,26 @@ esp_err_t Protocol::sendNoAck(uint16_t dst_uid, DeviceType type,
     return ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t Protocol::broadcast(DeviceType type, uint8_t function_code,
-                              const uint8_t* params, uint8_t len) {
+esp_err_t Protocol::broadcast(DeviceType type, uint8_t function_code, const uint8_t* params,
+                              uint8_t len) {
     if (!_ready || len > PROTO_PARAM_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
 
     MessagePacket pkt;
-    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), UID_BROADCAST,
-                           type, function_code, nextSeq(), params, len)) {
+    if (!protoBuildMessage(pkt, DeviceIdentity::instance().uid(), UID_BROADCAST, type,
+                           function_code, nextSeq(), params, len)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    const esp_err_t rc =
-        emitBroadcast(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+    const esp_err_t rc = emitBroadcast(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
     if (rc == ESP_OK) {
         _stats.tx_broadcasts++;
     }
     return rc;
 }
 
-esp_err_t Protocol::sendStateResponse(uint16_t dst_uid, const uint8_t* state,
-                                      uint8_t len) {
+esp_err_t Protocol::sendStateResponse(uint16_t dst_uid, const uint8_t* state, uint8_t len) {
     return sendNoAck(dst_uid, DeviceIdentity::instance().type(),
                      static_cast<uint8_t>(FnCommon::STATE_RESPONSE), state, len);
 }
@@ -490,15 +500,33 @@ esp_err_t Protocol::sendAnnouncement() {
 
     DeviceIdentity& me = DeviceIdentity::instance();
     AnnouncementPacket pkt;
-    protoBuildAnnouncement(pkt, me.uid(), me.type(), me.supportedTransports(),
-                           me.fwVersion(), me.hwRevision(),
-                           me.isPaired() ? STATE_ONLINE : STATE_PAIRING,
+    protoBuildAnnouncement(pkt, me.uid(), me.type(), me.supportedTransports(), me.fwVersion(),
+                           me.hwRevision(), me.isPaired() ? STATE_ONLINE : STATE_PAIRING,
                            /*capabilities=*/0, me.roomUid());
 
     const esp_err_t rc = sendAnnouncementFrame(pkt);
-    ESP_LOGD(TAG, "announced uid=0x%04X type=%s", me.uid(),
-             deviceTypeName(me.type()));
+    ESP_LOGD(TAG, "announced uid=0x%04X type=%s", me.uid(), deviceTypeName(me.type()));
     return rc;
+}
+
+esp_err_t Protocol::sendAckFrame(const AckPacket& pkt, uint16_t route_to) {
+    if (!_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    const uint8_t* frame = reinterpret_cast<const uint8_t*>(&pkt);
+
+    PeerRoute route;
+    if (uidIsAssignable(route_to) && _peer_lookup && _peer_lookup(route_to, route)) {
+        route.uid = route_to;
+        if (transportViable(*this, route.default_transport, route)) {
+            return emit(route.default_transport, route, frame, sizeof(pkt));
+        }
+    }
+    /* Unknown route: broadcast rather than drop. The recipient filters on
+     * dst_uid anyway, and a relayed ACK that never arrives costs the sender a
+     * full fallback chain. */
+    return emitBroadcast(frame, sizeof(pkt));
 }
 
 esp_err_t Protocol::sendAnnouncementFrame(const AnnouncementPacket& pkt) {
@@ -508,16 +536,16 @@ esp_err_t Protocol::sendAnnouncementFrame(const AnnouncementPacket& pkt) {
     return emitBroadcast(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
 }
 
-esp_err_t Protocol::sendHeartbeat(uint16_t dst_uid, uint8_t status_flags,
-                                  const uint8_t* status, uint8_t len) {
+esp_err_t Protocol::sendHeartbeat(uint16_t dst_uid, uint8_t status_flags, const uint8_t* status,
+                                  uint8_t len) {
     if (!_ready || len > PROTO_PARAM_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
 
     DeviceIdentity& me = DeviceIdentity::instance();
     HeartbeatPacket pkt;
-    if (!protoBuildHeartbeat(pkt, me.uid(), dst_uid, me.type(), status_flags,
-                             nextSeq(), status, len)) {
+    if (!protoBuildHeartbeat(pkt, me.uid(), dst_uid, me.type(), status_flags, nextSeq(), status,
+                             len)) {
         return ESP_ERR_INVALID_ARG;
     }
     const uint8_t* frame = reinterpret_cast<const uint8_t*>(&pkt);
@@ -530,7 +558,7 @@ esp_err_t Protocol::sendHeartbeat(uint16_t dst_uid, uint8_t status_flags,
     if (_peer_lookup && _peer_lookup(dst_uid, route)) {
         route.uid = dst_uid;
     } else {
-        route = PeerRoute{};
+        route     = PeerRoute{};
         route.uid = dst_uid;
     }
 
@@ -549,9 +577,8 @@ esp_err_t Protocol::sendHeartbeat(uint16_t dst_uid, uint8_t status_flags,
     return ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t Protocol::sendDeviceList(uint16_t dst_uid, const DeviceListEntry* entries,
-                                   uint8_t count, uint8_t total,
-                                   uint8_t frag_index) {
+esp_err_t Protocol::sendDeviceList(uint16_t dst_uid, const DeviceListEntry* entries, uint8_t count,
+                                   uint8_t total, uint8_t frag_index) {
     if (!_ready || entries == nullptr || count > DEVICE_LIST_ENTRIES_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -565,8 +592,8 @@ esp_err_t Protocol::sendDeviceList(uint16_t dst_uid, const DeviceListEntry* entr
     pkt.frag_index  = frag_index;
     std::memcpy(pkt.entries, entries, sizeof(DeviceListEntry) * count);
 
-    const uint8_t* frame    = reinterpret_cast<const uint8_t*>(&pkt);
-    const size_t   wire_len = deviceListWireSize(count);
+    const uint8_t* frame  = reinterpret_cast<const uint8_t*>(&pkt);
+    const size_t wire_len = deviceListWireSize(count);
 
     PeerRoute route;
     if (dst_uid != UID_BROADCAST && _peer_lookup && _peer_lookup(dst_uid, route)) {
@@ -595,15 +622,13 @@ esp_err_t Protocol::ingest(const uint8_t* data, size_t len, Transport via,
     SecureChannel& sc = SecureChannel::instance();
     if (sc.enabled()) {
         size_t plain_len = 0;
-        if (sc.decrypt(data, len, plain, &plain_len) == ESP_OK &&
-            plain_len <= PROTO_FRAME_MAX) {
+        if (sc.decrypt(data, len, plain, &plain_len) == ESP_OK && plain_len <= PROTO_FRAME_MAX) {
             data = plain;
             len  = plain_len;
         } else {
             PacketType bootstrap;
-            const bool is_plain_announce =
-                protoInspect(data, len, &bootstrap) == ProtoParse::OK &&
-                bootstrap == PacketType::ANNOUNCE;
+            const bool is_plain_announce = protoInspect(data, len, &bootstrap) == ProtoParse::OK &&
+                                           bootstrap == PacketType::ANNOUNCE;
             if (!is_plain_announce) {
                 _stats.rx_dropped++;
                 ESP_LOGD(TAG, "dropped unauthenticated %u B frame from %s",
@@ -618,8 +643,8 @@ esp_err_t Protocol::ingest(const uint8_t* data, size_t len, Transport via,
     const ProtoParse parse = protoInspect(data, len, &type);
     if (parse != ProtoParse::OK) {
         _stats.rx_dropped++;
-        ESP_LOGD(TAG, "dropped %u B from %s: %s", static_cast<unsigned>(len),
-                 transportName(via), protoParseName(parse));
+        ESP_LOGD(TAG, "dropped %u B from %s: %s", static_cast<unsigned>(len), transportName(via),
+                 protoParseName(parse));
         return ESP_ERR_INVALID_CRC;
     }
 
@@ -651,6 +676,11 @@ esp_err_t Protocol::ingest(const uint8_t* data, size_t len, Transport via,
             AckPacket pkt;
             std::memcpy(&pkt, data, sizeof(pkt));
             if (pkt.dst_uid != self && pkt.dst_uid != UID_BROADCAST) {
+                /* Not ours. A room controller that forwarded the original
+                 * command needs this to reach the sender it was relayed for. */
+                if (_on_foreign_ack && _on_foreign_ack(pkt, via, link_addr)) {
+                    return ESP_OK;
+                }
                 _stats.rx_dropped++;
                 return ESP_ERR_NOT_FOUND;
             }
@@ -706,23 +736,21 @@ esp_err_t Protocol::ingest(const uint8_t* data, size_t len, Transport via,
     return ESP_ERR_INVALID_CRC;
 }
 
-void Protocol::handleMessage(const MessagePacket& pkt, Transport via,
-                             const uint8_t* link_addr) {
+void Protocol::handleMessage(const MessagePacket& pkt, Transport via, const uint8_t* link_addr) {
     const DeviceType target_type = static_cast<DeviceType>(pkt.device_type);
 
     /* State reports carry data and are never ACKed. */
     if (fnIsStateReport(target_type, pkt.function_code)) {
         if (_on_state) {
-            _on_state(pkt.src_uid, target_type, pkt.function_code,
-                      pkt.params, pkt.param_len);
+            _on_state(pkt.src_uid, target_type, pkt.function_code, pkt.params, pkt.param_len);
         }
         return;
     }
 
     AckStatus status = AckStatus::NOT_SUPPORTED;
     if (_on_command) {
-        status = _on_command(pkt.src_uid, target_type, pkt.function_code,
-                             pkt.params, pkt.param_len);
+        status =
+                _on_command(pkt.src_uid, target_type, pkt.function_code, pkt.params, pkt.param_len);
     }
 
     /*
@@ -761,8 +789,8 @@ void Protocol::handleAck(const AckPacket& pkt) {
     }
 }
 
-void Protocol::replyAck(uint16_t dst_uid, uint8_t seq_id, AckStatus status,
-                        Transport via, const uint8_t* link_addr) {
+void Protocol::replyAck(uint16_t dst_uid, uint8_t seq_id, AckStatus status, Transport via,
+                        const uint8_t* link_addr) {
     AckPacket ack;
     protoBuildAck(ack, DeviceIdentity::instance().uid(), dst_uid, seq_id, status);
 
@@ -801,25 +829,22 @@ void Protocol::logFrame(const char* prefix, const uint8_t* data, size_t len) {
             MessagePacket p;
             std::memcpy(&p, data, sizeof(p));
             const DeviceType dt = static_cast<DeviceType>(p.device_type);
-            ESP_LOGD(TAG, "%s MSG 0x%04X->0x%04X %s.%s seq=%u len=%u",
-                     prefix, p.src_uid, p.dst_uid, deviceTypeName(dt),
-                     functionName(dt, p.function_code), p.seq_id, p.param_len);
+            ESP_LOGD(TAG, "%s MSG 0x%04X->0x%04X %s.%s seq=%u len=%u", prefix, p.src_uid, p.dst_uid,
+                     deviceTypeName(dt), functionName(dt, p.function_code), p.seq_id, p.param_len);
             break;
         }
         case PacketType::ACK: {
             AckPacket p;
             std::memcpy(&p, data, sizeof(p));
-            ESP_LOGD(TAG, "%s ACK 0x%04X->0x%04X seq=%u %s", prefix,
-                     p.src_uid, p.dst_uid, p.seq_id,
+            ESP_LOGD(TAG, "%s ACK 0x%04X->0x%04X seq=%u %s", prefix, p.src_uid, p.dst_uid, p.seq_id,
                      ackStatusName(static_cast<AckStatus>(p.status)));
             break;
         }
         case PacketType::ANNOUNCE: {
             AnnouncementPacket p;
             std::memcpy(&p, data, sizeof(p));
-            ESP_LOGD(TAG, "%s ANNOUNCE uid=0x%04X %s transports=0x%02X fw=%u.%u",
-                     prefix, p.uid, deviceTypeName(static_cast<DeviceType>(p.device_type)),
-                     p.supported_transports,
+            ESP_LOGD(TAG, "%s ANNOUNCE uid=0x%04X %s transports=0x%02X fw=%u.%u", prefix, p.uid,
+                     deviceTypeName(static_cast<DeviceType>(p.device_type)), p.supported_transports,
                      static_cast<unsigned>(p.fw_version >> 8),
                      static_cast<unsigned>(p.fw_version & 0xFF));
             break;
@@ -827,16 +852,16 @@ void Protocol::logFrame(const char* prefix, const uint8_t* data, size_t len) {
         case PacketType::HEARTBEAT: {
             HeartbeatPacket p;
             std::memcpy(&p, data, sizeof(p));
-            ESP_LOGD(TAG, "%s BEAT 0x%04X->0x%04X flags=0x%02X len=%u", prefix,
-                     p.src_uid, p.dst_uid, p.status_flags, p.status_len);
+            ESP_LOGD(TAG, "%s BEAT 0x%04X->0x%04X flags=0x%02X len=%u", prefix, p.src_uid,
+                     p.dst_uid, p.status_flags, p.status_len);
             break;
         }
         case PacketType::DEVICE_LIST: {
             DeviceListPacket p;
             std::memset(&p, 0, sizeof(p));
             std::memcpy(&p, data, deviceListWireSize(data[6]));
-            ESP_LOGD(TAG, "%s DEVLIST from 0x%04X %u/%u frag=%u", prefix,
-                     p.src_uid, p.entry_count, p.total_count, p.frag_index);
+            ESP_LOGD(TAG, "%s DEVLIST from 0x%04X %u/%u frag=%u", prefix, p.src_uid, p.entry_count,
+                     p.total_count, p.frag_index);
             break;
         }
     }

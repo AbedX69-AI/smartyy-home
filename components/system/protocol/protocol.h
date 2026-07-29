@@ -95,13 +95,13 @@
 /* ─── Tunables ───────────────────────────────────────────────────────────── */
 
 /** Per-transport ACK wait. Overridable at runtime via setAckTimeout(). */
-#define PROTO_ACK_TIMEOUT_MS        3000
+#define PROTO_ACK_TIMEOUT_MS 3000
 
 /** Hard cap on transports tried for one message, per the v2 design. */
-#define PROTO_MAX_ATTEMPTS          5
+#define PROTO_MAX_ATTEMPTS 5
 
 /** Link-layer address width (MAC-48). */
-#define PROTO_LINK_ADDR_LEN         6
+#define PROTO_LINK_ADDR_LEN 6
 
 /* ─── Routing ────────────────────────────────────────────────────────────── */
 
@@ -111,17 +111,17 @@
  * Filled in by the caller's PeerLookupFn, normally from the device registry.
  */
 struct PeerRoute {
-    uint16_t  uid                  = UID_BROADCAST;
-    uint8_t   supported_transports = 0;             ///< TRANSPORT_MASK_* bits
-    Transport default_transport    = Transport::ESPNOW;
+    uint16_t uid                 = UID_BROADCAST;
+    uint8_t supported_transports = 0;  ///< TRANSPORT_MASK_* bits
+    Transport default_transport  = Transport::ESPNOW;
 
     /**
      * Link-layer address for transports that unicast by MAC (ESP-NOW, BLE,
      * WiFi). UIDs are ours; radios still need a hardware address, which the
      * registry learns from the link address on the first frame a peer sends.
      */
-    uint8_t   link_addr[PROTO_LINK_ADDR_LEN] = {0};
-    bool      link_addr_valid                = false;
+    uint8_t link_addr[PROTO_LINK_ADDR_LEN] = {0};
+    bool link_addr_valid                   = false;
 };
 
 /** Resolve a UID to a route. Return false if the UID is unknown. */
@@ -134,7 +134,7 @@ using TransportBroadcastFn = std::function<esp_err_t(const uint8_t* data, size_t
 
 /** Send @p data to one peer. @p link_addr may be nullptr if unknown. */
 using TransportUnicastFn =
-    std::function<esp_err_t(const uint8_t* link_addr, const uint8_t* data, size_t len)>;
+        std::function<esp_err_t(const uint8_t* link_addr, const uint8_t* data, size_t len)>;
 
 /* ─── Application hooks ──────────────────────────────────────────────────── */
 
@@ -145,27 +145,23 @@ using TransportUnicastFn =
  * once the action has actually been applied — the sender treats an OK as
  * "done", not "received".
  */
-using CommandHandlerFn = std::function<AckStatus(
-    uint16_t src_uid, DeviceType type, uint8_t function_code,
-    const uint8_t* params, uint8_t len)>;
+using CommandHandlerFn =
+        std::function<AckStatus(uint16_t src_uid, DeviceType type, uint8_t function_code,
+                                const uint8_t* params, uint8_t len)>;
 
 /** A state report arrived (solicited or not). */
-using StateHandlerFn = std::function<void(
-    uint16_t src_uid, DeviceType type, uint8_t function_code,
-    const uint8_t* params, uint8_t len)>;
+using StateHandlerFn = std::function<void(uint16_t src_uid, DeviceType type, uint8_t function_code,
+                                          const uint8_t* params, uint8_t len)>;
 
 /** An unpaired (or rebooting) device announced itself. */
-using AnnounceHandlerFn = std::function<void(const AnnouncementPacket& pkt,
-                                             Transport via,
-                                             const uint8_t* link_addr)>;
+using AnnounceHandlerFn =
+        std::function<void(const AnnouncementPacket& pkt, Transport via, const uint8_t* link_addr)>;
 
 /** A heartbeat arrived. */
-using HeartbeatHandlerFn = std::function<void(const HeartbeatPacket& pkt,
-                                              Transport via)>;
+using HeartbeatHandlerFn = std::function<void(const HeartbeatPacket& pkt, Transport via)>;
 
 /** A room controller pushed its device inventory. */
-using DeviceListHandlerFn = std::function<void(const DeviceListPacket& pkt,
-                                               Transport via)>;
+using DeviceListHandlerFn = std::function<void(const DeviceListPacket& pkt, Transport via)>;
 
 /**
  * @brief A valid message addressed to a *different* device arrived.
@@ -175,13 +171,25 @@ using DeviceListHandlerFn = std::function<void(const DeviceListPacket& pkt,
  * it on to a local device — and suppresses the "not for us" drop. Returning
  * false lets it be dropped as normal. Leave unset on leaf devices.
  */
-using ForeignMessageFn = std::function<bool(const MessagePacket& pkt,
-                                            Transport via,
-                                            const uint8_t* link_addr)>;
+using ForeignMessageFn =
+        std::function<bool(const MessagePacket& pkt, Transport via, const uint8_t* link_addr)>;
+
+/**
+ * @brief A valid ACK addressed to a *different* device arrived.
+ *
+ * The other half of relaying. When a room controller forwards a command to one
+ * of its devices, the device ACKs the original sender — whose UID is still in
+ * the frame — not the relay. If the main controller could hear that ACK
+ * directly it would not have needed the relay in the first place, so the room
+ * controller has to catch it and pass it on.
+ *
+ * Return true to claim the frame. Leave unset on leaf devices.
+ */
+using ForeignAckFn =
+        std::function<bool(const AckPacket& pkt, Transport via, const uint8_t* link_addr)>;
 
 /** An ACK arrived for something we sent. Fires *after* send() unblocks. */
-using AckHandlerFn = std::function<void(uint16_t src_uid, uint8_t seq_id,
-                                        AckStatus status)>;
+using AckHandlerFn = std::function<void(uint16_t src_uid, uint8_t seq_id, AckStatus status)>;
 
 /**
  * @brief A peer was heard from on @p via at @p link_addr.
@@ -189,8 +197,7 @@ using AckHandlerFn = std::function<void(uint16_t src_uid, uint8_t seq_id,
  * The registry uses this to learn and refresh uid -> MAC bindings without the
  * protocol having to know what a registry is.
  */
-using PeerSeenFn = std::function<void(uint16_t uid, Transport via,
-                                      const uint8_t* link_addr)>;
+using PeerSeenFn = std::function<void(uint16_t uid, Transport via, const uint8_t* link_addr)>;
 
 /* ─── Protocol ───────────────────────────────────────────────────────────── */
 
@@ -222,8 +229,7 @@ public:
      *                      fallback when a peer's link address is unknown.
      * @param unicast_fn    Optional. Preferred when the link address is known.
      */
-    void registerTransport(Transport t,
-                           TransportBroadcastFn broadcast_fn,
+    void registerTransport(Transport t, TransportBroadcastFn broadcast_fn,
                            TransportUnicastFn unicast_fn = nullptr);
 
     /**
@@ -289,8 +295,8 @@ public:
      *
      * @return ESP_OK if at least one transport accepted the frame.
      */
-    esp_err_t broadcast(DeviceType type, uint8_t function_code,
-                        const uint8_t* params = nullptr, uint8_t len = 0);
+    esp_err_t broadcast(DeviceType type, uint8_t function_code, const uint8_t* params = nullptr,
+                        uint8_t len = 0);
 
     /**
      * @brief Reply to a QUERY_STATE with FnCommon::STATE_RESPONSE.
@@ -318,12 +324,25 @@ public:
      * @param dst_uid  Usually the room or main controller. UID_BROADCAST
      *                 broadcasts, which is what an unpaired device does.
      */
-    esp_err_t sendHeartbeat(uint16_t dst_uid, uint8_t status_flags,
-                            const uint8_t* status, uint8_t len);
+    esp_err_t sendHeartbeat(uint16_t dst_uid, uint8_t status_flags, const uint8_t* status,
+                            uint8_t len);
 
     /** @brief Send a fragment of a room controller's device inventory. */
-    esp_err_t sendDeviceList(uint16_t dst_uid, const DeviceListEntry* entries,
-                             uint8_t count, uint8_t total, uint8_t frag_index);
+    esp_err_t sendDeviceList(uint16_t dst_uid, const DeviceListEntry* entries, uint8_t count,
+                             uint8_t total, uint8_t frag_index);
+
+    /**
+     * @brief Transmit a caller-built ACK verbatim.
+     *
+     * For relaying. A room controller passing a device's reply back to the
+     * main controller must preserve the device's src_uid: the main matches
+     * ACKs on the peer it addressed, so rewriting the source would leave every
+     * relayed command unmatched and timing out.
+     *
+     * @param pkt      Fully-formed ACK. Sent unchanged.
+     * @param route_to UID used only to pick a transport and link address.
+     */
+    esp_err_t sendAckFrame(const AckPacket& pkt, uint16_t route_to);
 
     /* ─── Receive ──────────────────────────────────────────────────────── */
 
@@ -358,6 +377,9 @@ public:
     /** @brief Claim messages addressed to other devices. Room controllers only. */
     void setForeignMessageHandler(ForeignMessageFn fn);
 
+    /** @brief Claim ACKs addressed to other devices. Room controllers only. */
+    void setForeignAckHandler(ForeignAckFn fn);
+
     /* ─── Diagnostics ──────────────────────────────────────────────────── */
 
     /** Counters since begin(). Cheap to read; useful on a debug dashboard. */
@@ -384,50 +406,48 @@ private:
     /** One registered transport. */
     struct TransportSlot {
         TransportBroadcastFn broadcast;
-        TransportUnicastFn   unicast;
-        bool                 registered = false;
-        bool                 available  = false;
+        TransportUnicastFn unicast;
+        bool registered = false;
+        bool available  = false;
     };
 
     /* Internals */
-    uint8_t   nextSeq();
-    esp_err_t emit(Transport t, const PeerRoute& route,
-                   const uint8_t* data, size_t len);
+    uint8_t nextSeq();
+    esp_err_t emit(Transport t, const PeerRoute& route, const uint8_t* data, size_t len);
     esp_err_t emitBroadcast(const uint8_t* data, size_t len);
-    esp_err_t attempt(Transport t, const PeerRoute& route,
-                      const uint8_t* frame, size_t len, uint8_t seq,
-                      AckStatus* out_status);
-    void      handleMessage(const MessagePacket& pkt, Transport via,
-                            const uint8_t* link_addr);
-    void      handleAck(const AckPacket& pkt);
-    void      replyAck(uint16_t dst_uid, uint8_t seq_id, AckStatus status,
-                       Transport via, const uint8_t* link_addr);
+    esp_err_t attempt(Transport t, const PeerRoute& route, const uint8_t* frame, size_t len,
+                      uint8_t seq, AckStatus* out_status);
+    void handleMessage(const MessagePacket& pkt, Transport via, const uint8_t* link_addr);
+    void handleAck(const AckPacket& pkt);
+    void replyAck(uint16_t dst_uid, uint8_t seq_id, AckStatus status, Transport via,
+                  const uint8_t* link_addr);
 
     TransportSlot _transports[static_cast<size_t>(Transport::COUNT)];
 
-    PeerLookupFn        _peer_lookup;
-    CommandHandlerFn    _on_command;
-    StateHandlerFn      _on_state;
-    AnnounceHandlerFn   _on_announce;
-    HeartbeatHandlerFn  _on_heartbeat;
+    PeerLookupFn _peer_lookup;
+    CommandHandlerFn _on_command;
+    StateHandlerFn _on_state;
+    AnnounceHandlerFn _on_announce;
+    HeartbeatHandlerFn _on_heartbeat;
     DeviceListHandlerFn _on_device_list;
-    AckHandlerFn        _on_ack;
-    PeerSeenFn          _on_peer_seen;
-    ForeignMessageFn    _on_foreign;
+    AckHandlerFn _on_ack;
+    PeerSeenFn _on_peer_seen;
+    ForeignMessageFn _on_foreign;
+    ForeignAckFn _on_foreign_ack;
 
     /* Exactly one unicast may be outstanding; _send_mutex enforces that. */
     SemaphoreHandle_t _send_mutex = nullptr;
     SemaphoreHandle_t _ack_signal = nullptr;
 
-    volatile uint8_t  _pending_seq    = 0;
-    volatile uint16_t _pending_uid    = UID_BROADCAST;
-    volatile bool     _pending_active = false;
-    volatile uint8_t  _pending_status = 0;
+    volatile uint8_t _pending_seq    = 0;
+    volatile uint16_t _pending_uid   = UID_BROADCAST;
+    volatile bool _pending_active    = false;
+    volatile uint8_t _pending_status = 0;
 
-    uint8_t  _seq_counter    = 0;
+    uint8_t _seq_counter     = 0;
     uint32_t _ack_timeout_ms = PROTO_ACK_TIMEOUT_MS;
-    bool     _ready          = false;
-    Stats    _stats;
+    bool _ready              = false;
+    Stats _stats;
 };
 
 #endif /* PROTOCOL_H */

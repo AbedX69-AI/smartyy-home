@@ -14,7 +14,7 @@ COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
             -I $(COMP)/message_protocol -I $(COMP)/device_registry -I $(COMP)/scene_engine \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -23,10 +23,11 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
                $(BUILD)/message_protocol.o $(BUILD)/device_registry.o $(BUILD)/scene_engine.o \
                $(BUILD)/protocol.o $(BUILD)/protocol_types.o $(BUILD)/device_identity.o \
                $(BUILD)/device_directory.o $(BUILD)/room_directory.o \
-               $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o
+               $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o \
+               $(BUILD)/room_controller.o
 
 SUITES := test_message_protocol test_device_registry test_scene_engine \
-          test_protocol_v2 test_registry test_pairing test_heartbeat test_modes test_encoder_velocity
+          test_protocol_v2 test_registry test_pairing test_heartbeat test_modes test_encoder_velocity test_room_controller
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -77,6 +78,10 @@ $(BUILD)/device_directory.o: $(COMP)/registry/device_directory.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/room_directory.o: $(COMP)/registry/room_directory.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/room_controller.o: $(COMP)/room_controller/room_controller.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
