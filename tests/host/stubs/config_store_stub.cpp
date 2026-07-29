@@ -12,12 +12,18 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
 std::map<std::string, std::string>& store() {
     static std::map<std::string, std::string> s;
     return s;
+}
+
+std::map<std::string, std::vector<uint8_t>>& blobs() {
+    static std::map<std::string, std::vector<uint8_t>> b;
+    return b;
 }
 
 bool& openFlag() {
@@ -49,6 +55,7 @@ void putUL(const char* key, unsigned long v) {
 
 void test_config_reset() {
     store().clear();
+    blobs().clear();
     openFlag() = false;
 }
 
@@ -68,11 +75,14 @@ bool ConfigStore::isOpen() const { return openFlag(); }
 esp_err_t ConfigStore::commit() { return ESP_OK; }
 
 esp_err_t ConfigStore::eraseKey(const char* key) {
-    return store().erase(key) > 0 ? ESP_OK : ESP_ERR_NOT_FOUND;
+    const bool a = store().erase(key) > 0;
+    const bool b = blobs().erase(key) > 0;
+    return (a || b) ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t ConfigStore::eraseAll() {
     store().clear();
+    blobs().clear();
     return ESP_OK;
 }
 
@@ -143,6 +153,31 @@ esp_err_t ConfigStore::setU32(const char* key, uint32_t value) {
 
 uint32_t ConfigStore::getU32(const char* key, uint32_t default_val) {
     return static_cast<uint32_t>(getUL(key, default_val));
+}
+
+esp_err_t ConfigStore::setBlob(const char* key, const void* data, size_t len) {
+    if (key == nullptr || (data == nullptr && len > 0)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    blobs()[key].assign(static_cast<const uint8_t*>(data),
+                        static_cast<const uint8_t*>(data) + len);
+    return ESP_OK;
+}
+
+esp_err_t ConfigStore::getBlob(const char* key, void* out, size_t* len) {
+    if (key == nullptr || out == nullptr || len == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto it = blobs().find(key);
+    if (it == blobs().end()) {
+        *len = 0;
+        return ESP_ERR_NOT_FOUND;
+    }
+    /* Mirrors NVS: copies at most *len bytes and reports how many landed. */
+    const size_t n = (it->second.size() < *len) ? it->second.size() : *len;
+    std::memcpy(out, it->second.data(), n);
+    *len = n;
+    return ESP_OK;
 }
 
 esp_err_t ConfigStore::setBool(const char* key, bool value) {

@@ -1,0 +1,109 @@
+/*
+ * =============================================================================
+ * FILE:        registry_limits.h
+ * PROJECT:     Smartyy Home
+ * VERSION:     2.0.0
+ * LICENSE:     MIT
+ * =============================================================================
+ *
+ * Protocol v2 — capacity limits, and the RAM they cost.
+ *
+ * Kept in one header so the trade-off is visible in one place. v1's limits
+ * (16 devices, 8 rooms, 4 devices per room) were a consequence of MAC-based
+ * addressing making every table entry expensive; a 2-byte UID makes them
+ * cheap enough to raise properly.
+ *
+ * =============================================================================
+ * RAM BUDGET (main controller, ESP32 with 520 KB SRAM)
+ * =============================================================================
+ *
+ *     Device directory   256 x 52 B  = 13.3 KB
+ *     Room directory      64 x 42 B  =  2.7 KB
+ *     Room membership     64 x 64 B  =  4.1 KB
+ *     Mode overrides     512 x 20 B  = 10.2 KB
+ *     Heartbeat trackers 256 x 12 B  =  3.1 KB
+ *                                     --------
+ *                                      33.4 KB
+ *
+ * Room *modes* are deliberately absent: 64 rooms x 16 modes x ~290 B is
+ * ~300 KB, far too much to hold resident. They live in NVS and are loaded
+ * one at a time when applied — see room_modes.h.
+ *
+ * A room controller uses the smaller ROOM_* limits below, since it only ever
+ * tracks the devices in its own room.
+ *
+ * =============================================================================
+ */
+
+#ifndef REGISTRY_LIMITS_H
+#define REGISTRY_LIMITS_H
+
+/* ─── Main controller ────────────────────────────────────────────────────── */
+
+/** Devices in the whole home. 2-byte UIDs allow 65k; RAM is the real cap. */
+#define MAX_DEVICES                 256
+
+/** Rooms in the home. */
+#define MAX_ROOMS                   64
+
+/** Devices assignable to a single room. */
+#define MAX_DEVICES_PER_ROOM        32
+
+/** Named modes per room (3 built-ins + user-defined). */
+#define MAX_MODES_PER_ROOM          16
+
+/** Live user overrides tracked across all rooms, for mode snap-back. */
+#define MAX_DEVICE_OVERRIDES        512
+
+/** Scene rules. */
+#define MAX_RULES                   128
+
+/** Scheduled tasks. */
+#define MAX_TASKS                   64
+
+/** Devices held in the pairing queue awaiting user confirmation. */
+#define MAX_PAIRING_CANDIDATES      16
+
+/* ─── Room controller ────────────────────────────────────────────────────── */
+
+/** Devices a single room controller manages directly. */
+#define MAX_LOCAL_DEVICES           64
+
+/** Scene rules on a room controller (its own devices only). */
+#define MAX_LOCAL_RULES             32
+
+/** Scheduled tasks on a room controller. */
+#define MAX_LOCAL_TASKS             32
+
+/* ─── Naming ─────────────────────────────────────────────────────────────── */
+
+/** Device name buffer, including terminator. */
+#define REGISTRY_NAME_LEN           32
+
+/** Room name buffer, including terminator. */
+#define ROOM_NAME_LEN               32
+
+/** Mode name buffer, including terminator. */
+#define MODE_NAME_LEN               32
+
+/* ─── Timing ─────────────────────────────────────────────────────────────── */
+
+/** Heartbeat interval. Long, because suppression makes it near-free. */
+#define HEARTBEAT_INTERVAL_MS       120000      /* 2 minutes */
+
+/**
+ * Identical heartbeats before a device is told to stop sending.
+ * Five at two minutes each means ten minutes of genuinely unchanged state.
+ */
+#define HEARTBEAT_SUPPRESS_AFTER    5
+
+/**
+ * Silence before a device is presumed offline.
+ *
+ * Two and a half missed beats. Tighter than that and a single dropped frame
+ * marks a healthy device dead; looser and a genuinely dead one lingers on
+ * the dashboard. Suppressed devices are exempt — they are silent on purpose.
+ */
+#define DEVICE_OFFLINE_MS           300000      /* 5 minutes */
+
+#endif /* REGISTRY_LIMITS_H */

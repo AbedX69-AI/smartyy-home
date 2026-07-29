@@ -44,6 +44,9 @@ public:
     esp_err_t setU32(const char* key, uint32_t value);
     uint32_t  getU32(const char* key, uint32_t default_val = 0);
 
+    esp_err_t setBlob(const char* key, const void* data, size_t len);
+    esp_err_t getBlob(const char* key, void* out, size_t* len);
+
     esp_err_t setBool(const char* key, bool value);
     bool      getBool(const char* key, bool default_val = false);
 
