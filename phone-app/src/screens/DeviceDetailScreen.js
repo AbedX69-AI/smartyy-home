@@ -57,7 +57,7 @@ export default function DeviceDetailScreen({ route, navigation }) {
     try {
       const man = await api.otaManifest(dev.device_type);
       setOta(man);
-    } catch (e) {
+    } catch {
       setOta({ none: true });
     }
   }

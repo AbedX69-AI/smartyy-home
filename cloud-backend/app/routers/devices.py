@@ -1,14 +1,27 @@
 """Device provisioning, claiming/pairing, listing, control."""
 import secrets
-from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import (User, Device, ProvisionIn, ProvisionOut, ClaimIn,
-                      DeviceOut, DevicePatch, CommandIn)
-from ..security import (get_current_user, get_current_device, new_secret,
-                        new_claim_code, require_provision_key)
+from ..models import (
+    ClaimIn,
+    CommandIn,
+    Device,
+    DeviceOut,
+    DevicePatch,
+    ProvisionIn,
+    ProvisionOut,
+    User,
+)
+from ..security import (
+    get_current_device,
+    get_current_user,
+    new_claim_code,
+    new_secret,
+    require_provision_key,
+)
 from ..state import pending_commands, ws_manager
 
 router = APIRouter(prefix="/devices", tags=["devices"])

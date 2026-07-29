@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const roots = [path.join(__dirname, '..', 'App.js'), path.join(__dirname, '..', 'src')];
-let files = [];
+const files = [];
 function walk(p) {
   const st = fs.statSync(p);
   if (st.isDirectory()) fs.readdirSync(p).forEach(f => walk(path.join(p, f)));

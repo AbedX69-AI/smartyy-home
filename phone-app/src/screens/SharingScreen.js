@@ -5,6 +5,7 @@ import { View, Text, ScrollView, TextInput, TouchableOpacity, Share,
          StyleSheet } from 'react-native';
 import { C, card, btn, btnPrimary, btnText, input } from '../theme';
 import { useApp } from '../state/AppState';
+import { swallow } from '../lib/errors';
 
 const HOUR_OPTS = [2, 8, 24, 72];
 
@@ -18,7 +19,7 @@ export default function SharingScreen({ navigation }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { setGrants(await api.listGuests()); } catch (e) {}
+    try { setGrants(await api.listGuests()); } catch (e) { swallow(e, 'SharingScreen'); }
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
@@ -38,7 +39,7 @@ export default function SharingScreen({ navigation }) {
   };
 
   const revoke = async (id) => {
-    try { await api.revokeGuest(id); await load(); } catch (e) {}
+    try { await api.revokeGuest(id); await load(); } catch (e) { swallow(e, 'SharingScreen'); }
   };
 
   const shareCode = (g) => {

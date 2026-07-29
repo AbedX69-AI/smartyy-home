@@ -19,7 +19,7 @@ export default function LoginScreen() {
 
   async function check() {
     try { await healthCheck(); setApiState('online'); }
-    catch (e) { setApiState('unreachable'); }
+    catch { setApiState('unreachable'); }
   }
 
   async function saveApi() {

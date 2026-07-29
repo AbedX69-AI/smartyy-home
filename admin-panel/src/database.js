@@ -192,7 +192,6 @@ function seedDemoData(db) {
     const roles = ['controller', 'light', 'garage', 'socket', 'sensor', 'room_ctrl'];
     const boards = ['ESP32-S3', 'ESP32-C6', 'ESP32-WROOM', 'ESP32-C6', 'ESP32-C6', 'ESP32-S3'];
     const insertDev = db.prepare("INSERT INTO devices (uid,installation_id,mac,name,role,fw_version,board_type,online,last_seen) VALUES (?,?,?,?,?,?,?,?,datetime('now',?))");
-    let devId = 0;
     for (let inst = 1; inst <= 6; inst++) {
         const count = insts[inst - 1][8];
         for (let d = 0; d < count; d++) {
@@ -206,7 +205,6 @@ function seedDemoData(db) {
             const uid = `smartyy-demo${inst.toString().padStart(2, '0')}${d.toString().padStart(2, '0')}`;
             insertDev.run(uid, inst, mac, name, role, `2.${d % 2}.0`, board, online,
                           `-${Math.floor(Math.random() * 60)} minutes`);
-            devId++;
         }
     }
 

@@ -6,6 +6,7 @@ import { View, Text, ScrollView, RefreshControl, TouchableOpacity,
 import { C, card, btnText } from '../theme';
 import { useApp } from '../state/AppState';
 import { queuedCount } from '../api/client';
+import { swallow } from '../lib/errors';
 
 const TYPE_ICON = {
   smart_light: '💡', smart_socket: '🔌', sensor_node: '🌡️',
@@ -36,7 +37,7 @@ export default function HomeScreen({ navigation }) {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    try { await refreshDevices(); } catch (e) {}
+    try { await refreshDevices(); } catch (e) { swallow(e, 'HomeScreen'); }
     queuedCount().then(setQueued).catch(() => {});
     setRefreshing(false);
   }, [refreshDevices]);
@@ -97,12 +98,12 @@ export default function HomeScreen({ navigation }) {
       {/* quick actions */}
       <View style={s.quickRow}>
         <TouchableOpacity style={[s.quick, { borderColor: C.gold }]}
-          disabled={!!busy} onPress={() => runAll('ON')}>
+          disabled={Boolean(busy)} onPress={() => runAll('ON')}>
           <Text style={s.quickIcon}>☀️</Text>
           <Text style={s.quickTxt}>All on</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[s.quick, { borderColor: C.blue }]}
-          disabled={!!busy} onPress={() => runAll('OFF')}>
+          disabled={Boolean(busy)} onPress={() => runAll('OFF')}>
           <Text style={s.quickIcon}>🌙</Text>
           <Text style={s.quickTxt}>All off</Text>
         </TouchableOpacity>
@@ -146,11 +147,11 @@ export default function HomeScreen({ navigation }) {
           </View>
           {r.controllable > 0 && (
             <View style={s.roomBtns}>
-              <TouchableOpacity style={[s.roomBtn, s.roomBtnOn]} disabled={!!busy}
+              <TouchableOpacity style={[s.roomBtn, s.roomBtnOn]} disabled={Boolean(busy)}
                 onPress={() => runRoom(r.name, 'ON')}>
                 <Text style={[btnText, { color: C.gold, fontSize: 12 }]}>On</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[s.roomBtn, s.roomBtnOff]} disabled={!!busy}
+              <TouchableOpacity style={[s.roomBtn, s.roomBtnOff]} disabled={Boolean(busy)}
                 onPress={() => runRoom(r.name, 'OFF')}>
                 <Text style={[btnText, { color: C.blue, fontSize: 12 }]}>Off</Text>
               </TouchableOpacity>

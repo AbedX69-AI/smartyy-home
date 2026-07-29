@@ -20,20 +20,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Ruff (errors only — syntax + undefined names)
+      # Full ruff rule set now, not just the E9/F63/F7/F82 syntax subset —
+      # the config lives in pyproject.toml so local runs match CI exactly.
+      - name: Ruff
         run: |
           pip install ruff
-          ruff check --select E9,F63,F7,F82 cloud-backend/app cloud-backend/tests
+          ruff check cloud-backend tests/load
+          ruff format --check cloud-backend tests/load
 
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Node syntax check
+      - name: ESLint (admin panel, phone app, website)
         run: |
-          for f in admin-panel/src/*.js admin-panel/tools/*.js admin-panel/tests/*.js; do
-            node --check "$f"
-          done
+          npm install --no-audit --no-fund
+          npx eslint .
+
+      - name: Prettier formatting
+        run: npx prettier --check .
+
+      - name: clang-format (firmware)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y clang-format
+          # Stubs and vendored Unity are excluded: not our code to restyle.
+          files=$(git ls-files 'components/**/*.cpp' 'components/**/*.h' \
+                               'devices/**/*.cpp' 'devices/**/*.h' \
+                               'tests/host/*.cpp')
+          clang-format --dry-run --Werror $files
 
   # ── cloud-backend (FastAPI) ────────────────────────────────────────
   backend-tests:
@@ -50,7 +64,7 @@ jobs:
         working-directory: cloud-backend
         run: pytest -q
 
-  # ── admin-panel (Express) — heartbeat tested via mock sender ──────
+  # ── admin-panel (Express) — fleet mirror tested via mock cloud ────
   admin-tests:
     runs-on: ubuntu-latest
     steps:
@@ -64,6 +78,23 @@ jobs:
       - name: node:test
         working-directory: admin-panel
         run: npm test
+
+  # ── phone-app (Expo/React Native) — parse check ───────────────────
+  # No device farm here; this catches syntax and JSX errors, which is the
+  # class of breakage a refactor actually introduces.
+  phone-app-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install deps
+        working-directory: phone-app
+        run: npm install --no-audit --no-fund
+      - name: Babel parse check
+        working-directory: phone-app
+        run: node scripts/parse-check.js
 
   # ── Firmware host-side unit tests (Unity, no toolchain) ───────────
   firmware-host-tests:

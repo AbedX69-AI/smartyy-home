@@ -1,11 +1,12 @@
 """Telemetry: devices push readings (device-auth); app reads history (user-auth)."""
 from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import User, Device, Telemetry, TelemetryIn
-from ..security import get_current_user, get_current_device
+from ..models import Device, Telemetry, TelemetryIn, User
+from ..security import get_current_device, get_current_user
 from ..state import ws_manager
 
 router = APIRouter(tags=["telemetry"])

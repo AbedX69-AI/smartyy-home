@@ -11,8 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import (User, Device, GuestGrant, GuestCreate, GuestOut,
-                      GuestCommandIn)
+from ..models import Device, GuestCommandIn, GuestCreate, GuestGrant, GuestOut, User
 from ..security import get_current_user
 from ..state import pending_commands, ws_manager
 

@@ -1,5 +1,6 @@
 """Database engine + session helper (SQLModel / SQLite by default)."""
-from sqlmodel import SQLModel, create_engine, Session
+from sqlmodel import Session, SQLModel, create_engine
+
 from .config import settings
 
 connect_args = {"check_same_thread": False} if settings.DB_URL.startswith("sqlite") else {}

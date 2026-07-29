@@ -8,15 +8,16 @@ Docs: http://localhost:8000/docs
 """
 import logging
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi.errors import RateLimitExceeded
 from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
 from .config import settings
 from .database import init_db
 from .ratelimit import limiter
-from .routers import auth, devices, telemetry, ota, ws, push, guests, fleet
+from .routers import auth, devices, fleet, guests, ota, push, telemetry, ws
 
 log = logging.getLogger("smartyy")
 

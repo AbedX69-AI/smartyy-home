@@ -1,13 +1,13 @@
 """Data models. SQLModel tables + lightweight request/response schemas."""
 from datetime import datetime
-from typing import Optional
-from sqlmodel import SQLModel, Field
+
 from pydantic import BaseModel, EmailStr
+from sqlmodel import Field, SQLModel
 
 
 # ----------------------------- DB tables -----------------------------
 class User(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     email: str = Field(index=True, unique=True)
     hashed_password: str
     is_admin: bool = False
@@ -15,23 +15,23 @@ class User(SQLModel, table=True):
 
 
 class Device(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     uid: str = Field(index=True, unique=True)          # stable device id (e.g. smartyy-xxxx)
     device_type: str                                   # "sensor_node", "smart_light", ...
     name: str = "New Device"
     room: str = ""
-    owner_id: Optional[int] = Field(default=None, foreign_key="user.id", index=True)
+    owner_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     claim_code: str = Field(index=True)                # printed on the device / QR for pairing
     device_key: str                                    # secret the device uses to authenticate
     fw_version: str = "0.0.0"
     hw_revision: str = "A"
     online: bool = False
-    last_seen: Optional[datetime] = None
+    last_seen: datetime | None = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class GuestGrant(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     owner_id: int = Field(foreign_key="user.id", index=True)
     code: str = Field(index=True, unique=True)         # the shareable access code
     label: str = ""                                    # e.g. "Dog sitter"
@@ -41,7 +41,7 @@ class GuestGrant(SQLModel, table=True):
 
 
 class PushToken(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
     expo_token: str = Field(index=True, unique=True)
     platform: str = ""                                 # "ios" | "android"
@@ -49,7 +49,7 @@ class PushToken(SQLModel, table=True):
 
 
 class Telemetry(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     device_uid: str = Field(index=True)
     metric: str                                        # "temperature", "co2", "occupancy", ...
     value: float
@@ -57,7 +57,7 @@ class Telemetry(SQLModel, table=True):
 
 
 class Firmware(SQLModel, table=True):
-    id: Optional[int] = Field(default=None, primary_key=True)
+    id: int | None = Field(default=None, primary_key=True)
     device_type: str = Field(index=True)
     version: str
     filename: str
@@ -115,8 +115,8 @@ class ProvisionOut(BaseModel):
 
 class ClaimIn(BaseModel):
     claim_code: str
-    name: Optional[str] = None
-    room: Optional[str] = None
+    name: str | None = None
+    room: str | None = None
 
 
 class DeviceOut(BaseModel):
@@ -126,12 +126,12 @@ class DeviceOut(BaseModel):
     room: str
     fw_version: str
     online: bool
-    last_seen: Optional[datetime] = None
+    last_seen: datetime | None = None
 
 
 class DevicePatch(BaseModel):
-    name: Optional[str] = None
-    room: Optional[str] = None
+    name: str | None = None
+    room: str | None = None
 
 
 class CommandIn(BaseModel):
@@ -141,7 +141,7 @@ class CommandIn(BaseModel):
 
 class TelemetryIn(BaseModel):
     readings: dict             # {"temperature": 22.4, "co2": 610}
-    fw_version: Optional[str] = None
+    fw_version: str | None = None
 
 
 class ManifestOut(BaseModel):

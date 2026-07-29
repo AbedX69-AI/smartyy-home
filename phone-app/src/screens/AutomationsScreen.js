@@ -77,10 +77,10 @@ export default function AutomationsScreen() {
   const describe = (a) => {
     const t = a.trigger, ac = a.action;
     const dn = (u) => devices.find(d => d.uid === u)?.name || u;
-    let when = t.type === 'time' ? `at ${t.at}`
+    const when = t.type === 'time' ? `at ${t.at}`
       : t.type === 'device_offline' ? `${dn(t.uid)} goes offline`
       : `${dn(t.uid)} ${t.metric} ${t.type === 'telemetry_above' ? '>' : '<'} ${t.value}`;
-    let then = ac.type === 'scene'
+    const then = ac.type === 'scene'
       ? `run “${scenes.find(sc => sc.id === ac.sceneId)?.name || 'scene'}”`
       : `${ac.room} → ${ac.cmd}`;
     return `When ${when}, ${then}`;

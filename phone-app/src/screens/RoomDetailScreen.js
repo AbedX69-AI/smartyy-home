@@ -5,6 +5,7 @@ import { View, Text, ScrollView, RefreshControl, TouchableOpacity,
          StyleSheet } from 'react-native';
 import { C, card, btnText } from '../theme';
 import { useApp } from '../state/AppState';
+import { swallow } from '../lib/errors';
 
 const TYPE_ICON = {
   smart_light: '💡', smart_socket: '🔌', sensor_node: '🌡️',
@@ -22,7 +23,7 @@ export default function RoomDetailScreen({ route, navigation }) {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    try { await refreshDevices(); } catch (e) {}
+    try { await refreshDevices(); } catch (e) { swallow(e, 'RoomDetailScreen'); }
     setRefreshing(false);
   }, [refreshDevices]);
 
@@ -33,7 +34,7 @@ export default function RoomDetailScreen({ route, navigation }) {
   const sendCmd = async (d, cmd) => {
     setBusy(d.uid + cmd);
     try { await api.sendCommand(d.uid, cmd, {}); await refreshDevices(); }
-    catch (e) {} finally { setBusy(null); }
+    catch (e) { swallow(e, 'RoomDetailScreen'); } finally { setBusy(null); }
   };
 
   const controllable = list.filter(d => CONTROLLABLE.includes(d.device_type)).length;
@@ -54,10 +55,10 @@ export default function RoomDetailScreen({ route, navigation }) {
 
       {controllable > 0 && (
         <View style={s.roomBtns}>
-          <TouchableOpacity style={[s.big, s.on]} disabled={!!busy} onPress={() => runRoom('ON')}>
+          <TouchableOpacity style={[s.big, s.on]} disabled={Boolean(busy)} onPress={() => runRoom('ON')}>
             <Text style={[btnText, { color: C.gold }]}>☀️  Room on</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={[s.big, s.off]} disabled={!!busy} onPress={() => runRoom('OFF')}>
+          <TouchableOpacity style={[s.big, s.off]} disabled={Boolean(busy)} onPress={() => runRoom('OFF')}>
             <Text style={[btnText, { color: C.blue }]}>🌙  Room off</Text>
           </TouchableOpacity>
         </View>

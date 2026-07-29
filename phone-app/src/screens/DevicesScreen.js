@@ -5,6 +5,7 @@ import { View, Text, FlatList, RefreshControl, TouchableOpacity,
          TextInput, StyleSheet } from 'react-native';
 import { C, card, btn, btnPrimary, btnText, input } from '../theme';
 import { useApp } from '../state/AppState';
+import { swallow } from '../lib/errors';
 
 const TYPE_ICON = {
   smart_light: '💡', smart_socket: '🔌', sensor_node: '🌡️',
@@ -22,7 +23,7 @@ export default function DevicesScreen({ navigation }) {
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    try { await refreshDevices(); } catch (e) {}
+    try { await refreshDevices(); } catch (e) { swallow(e, 'DevicesScreen'); }
     setRefreshing(false);
   }, [refreshDevices]);
 

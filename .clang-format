@@ -1,0 +1,59 @@
+# clang-format — firmware C/C++ style.
+#
+# Chosen to match what is already in components/ and devices/ rather than to
+# impose something new, so enabling this does not produce a repo-wide reformat
+# diff that buries real changes.
+#
+# Run:  clang-format -i $(git ls-files '*.cpp' '*.h')
+# Check: clang-format --dry-run --Werror <files>
+
+Language: Cpp
+BasedOnStyle: Google
+
+# The existing code is 4-space indented, not Google's 2.
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AccessModifierOffset: -4
+ContinuationIndentWidth: 8
+
+# 100 rather than 80: the ESP-IDF API names are long, and the existing headers
+# already sit around this width.
+ColumnLimit: 100
+
+# ── Braces ──────────────────────────────────────────────────────────────────
+BreakBeforeBraces: Attach
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortCaseLabelsOnASingleLine: false
+
+# ── Pointers and references ─────────────────────────────────────────────────
+# `uint8_t* data`, matching the existing code.
+PointerAlignment: Left
+DerivePointerAlignment: false
+
+# ── Alignment ───────────────────────────────────────────────────────────────
+# The component headers lean on aligned trailing comments and consecutive
+# assignments for readability; preserve both.
+AlignTrailingComments: true
+AlignConsecutiveAssignments: Consecutive
+AlignConsecutiveMacros: Consecutive
+AlignAfterOpenBracket: Align
+
+# ── Includes ────────────────────────────────────────────────────────────────
+# Do not regroup: the codebase orders includes as
+#   own header / C++ stdlib / ESP-IDF / project components
+# which is meaningful and not what clang-format would infer.
+SortIncludes: false
+IncludeBlocks: Preserve
+
+# ── Misc ────────────────────────────────────────────────────────────────────
+SpaceAfterCStyleCast: false
+SpacesBeforeTrailingComments: 2
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+ReflowComments: false
+IndentCaseLabels: true
+NamespaceIndentation: None
+FixNamespaceComments: true

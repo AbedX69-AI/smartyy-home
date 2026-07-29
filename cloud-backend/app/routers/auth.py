@@ -1,12 +1,12 @@
 """User accounts: register, login (JWT), me."""
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import User, RegisterIn, TokenOut
+from ..models import RegisterIn, TokenOut, User
 from ..ratelimit import limiter
-from ..security import hash_password, verify_password, make_token, get_current_user
+from ..security import get_current_user, hash_password, make_token, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 

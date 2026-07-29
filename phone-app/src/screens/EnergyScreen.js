@@ -103,7 +103,7 @@ export default function EnergyScreen() {
       // API returns newest-first; reverse so charts read left→right in time.
       Object.keys(grouped).forEach(k => grouped[k].reverse());
       setByMetric(grouped);
-    } catch (e) { setByMetric({}); }
+    } catch { setByMetric({}); }
     setLoading(false);
   }, [sel, api]);
 

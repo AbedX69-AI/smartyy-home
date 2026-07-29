@@ -8,8 +8,8 @@ Simulates:
   * DeviceBrowser — staff reading the mirrored device views
     (device traffic goes to the cloud backend, not here)
 """
-import random
-from locust import HttpUser, task, between
+from locust import HttpUser, between, task
+
 
 class AdminUser(HttpUser):
     weight = 1

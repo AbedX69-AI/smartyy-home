@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
 
 from ..database import get_session
-from ..models import User, PushToken, PushRegisterIn
+from ..models import PushRegisterIn, PushToken, User
 from ..security import get_current_user
 
 log = logging.getLogger("smartyy.push")

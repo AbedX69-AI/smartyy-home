@@ -1,5 +1,6 @@
 """Configuration — read from environment with safe dev defaults."""
 import os
+from typing import ClassVar
 
 
 class Settings:
@@ -10,7 +11,7 @@ class Settings:
     FIRMWARE_DIR: str = os.environ.get("SMARTYY_FIRMWARE_DIR", "./firmware_store")
     # CORS: comma-separated allowlist. Defaults to localhost dev origins only —
     # NOT "*", so a misconfigured prod deploy fails closed instead of open.
-    CORS_ORIGINS: list = [
+    CORS_ORIGINS: ClassVar[list[str]] = [
         o.strip() for o in os.environ.get(
             "SMARTYY_CORS_ORIGINS",
             "http://localhost:8081,http://localhost:19006,http://localhost:3000",

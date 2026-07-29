@@ -53,8 +53,9 @@ def test_full_flow(client, engine):
     assert bad.status_code == 401
 
     # OTA: only admins may publish firmware — promote this user, then upload
-    from app.models import User
     from sqlmodel import Session, select
+
+    from app.models import User
     with Session(engine) as s:
         u = s.exec(select(User).where(User.email == "a@b.com")).first()
         u.is_admin = True

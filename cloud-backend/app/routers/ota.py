@@ -5,13 +5,14 @@ Here base = /ota/{device_type}. Serve over HTTPS in production (the firmware
 now refuses non-HTTPS URLs).
 """
 import os
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from ..config import settings
 from ..database import get_session
-from ..models import User, Firmware, ManifestOut
+from ..models import Firmware, ManifestOut, User
 from ..security import get_current_admin
 
 router = APIRouter(prefix="/ota", tags=["ota"])

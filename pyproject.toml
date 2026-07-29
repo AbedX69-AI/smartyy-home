@@ -1,0 +1,80 @@
+# Python tooling config for cloud-backend and tests/load.
+#
+# There is no Python package to build here, so this file exists purely to
+# configure ruff, black, mypy and pytest in one place rather than four
+# scattered dotfiles.
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = [".venv", "venv", "__pycache__", "build"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "F",    # pyflakes — unused imports, undefined names
+    "W",    # pycodestyle warnings
+    "I",    # isort — import ordering
+    "B",    # bugbear — likely bugs, not just style
+    "C4",   # comprehension simplifications
+    "UP",   # pyupgrade — modern syntax for the target version
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff's own rules
+]
+ignore = [
+    # FastAPI's whole idiom is `Depends()` in a default argument. B008 flags
+    # every route in the codebase and cannot be satisfied without abandoning
+    # dependency injection.
+    "B008",
+    # Long lines are caught by the formatter; failing the linter on them too
+    # just produces noise on lines that are long for a good reason (URLs,
+    # SQL strings).
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests read better with plain asserts and occasional unused fixtures.
+"cloud-backend/tests/*" = ["S101", "F811"]
+# conftest sets os.environ before importing app modules; the imports genuinely
+# have to come after that, so E402 is wrong here rather than the code.
+"cloud-backend/tests/conftest.py" = ["E402"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.black]
+line-length = 100
+target-version = ["py312"]
+extend-exclude = '''
+/(
+  | \.venv
+  | build
+)/
+'''
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_configs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+# Not strict: the codebase is not fully annotated, and turning on
+# disallow_untyped_defs today would produce hundreds of errors that drown the
+# ones worth acting on. Tighten this as annotations get added.
+ignore_missing_imports = true
+check_untyped_defs = true
+exclude = "(build|\\.venv|tests/load)"
+
+[[tool.mypy.overrides]]
+# SQLModel's descriptor protocol confuses mypy on model attribute access.
+module = "app.models"
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["cloud-backend/tests"]
+pythonpath = ["cloud-backend"]
+addopts = "-q"
+filterwarnings = [
+    # SQLModel/pydantic emit these on import; they are not ours to fix.
+    "ignore::DeprecationWarning:pydantic.*",
+    "ignore::DeprecationWarning:sqlmodel.*",
+]

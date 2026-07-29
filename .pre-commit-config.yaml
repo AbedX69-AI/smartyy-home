@@ -1,0 +1,90 @@
+# Pre-commit hooks — run the fast checks before a commit, not after CI fails.
+#
+# Setup (once):
+#     pip install pre-commit
+#     pre-commit install
+#
+# Run against everything:
+#     pre-commit run --all-files
+#
+# Deliberately excludes the test suites. Hooks that take more than a second or
+# two get bypassed with --no-verify, and a hook everyone skips is worse than no
+# hook. Tests run in CI; this catches the things that are cheap to catch.
+
+default_language_version:
+  python: python3
+
+exclude: |
+  (?x)^(
+      .*/node_modules/.*
+    | .*/build/.*
+    | tests/host/vendor/.*
+    | website/assets/vendor/.*
+    | .*package-lock\.json
+  )$
+
+repos:
+  # ── Universal hygiene ─────────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.md$          # two trailing spaces are a Markdown line break
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+        exclude: \.vscode/.*    # VS Code settings allow comments
+      - id: check-added-large-files
+        # The repo previously carried 16 MB of zips. This is the guard that
+        # stops that happening again.
+        args: [--maxkb=2048]
+      - id: detect-private-key
+      - id: check-case-conflict
+
+  # ── Python: cloud-backend ─────────────────────────────────────────────────
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^(cloud-backend|tests/load)/
+      - id: ruff-format
+        files: ^(cloud-backend|tests/load)/
+
+  # ── C/C++: firmware ───────────────────────────────────────────────────────
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v19.1.5
+    hooks:
+      - id: clang-format
+        files: ^(components|devices|tests/host)/.*\.(c|cpp|h|hpp)$
+        exclude: ^tests/host/(vendor|stubs)/
+
+  # ── JavaScript: admin panel, phone app, website ───────────────────────────
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: v4.0.0-alpha.8
+    hooks:
+      - id: prettier
+        files: \.(js|jsx|json|css|html|md|yml|yaml)$
+
+  # ── Project-specific guards ───────────────────────────────────────────────
+  - repo: local
+    hooks:
+      - id: no-secrets-in-env
+        name: refuse committed .env files
+        entry: >-
+          bash -c 'echo "Refusing to commit a .env file. Put the keys in
+          .env.example with placeholder values instead." && exit 1'
+        language: system
+        files: (^|/)\.env$
+
+      - id: firmware-host-tests
+        name: firmware host unit tests
+        entry: make -C tests/host --silent
+        language: system
+        pass_filenames: false
+        # Only when firmware actually changed - the suite takes a few seconds
+        # to build, which is too slow to run on a docs-only commit.
+        files: ^(components|tests/host)/.*\.(c|cpp|h|hpp)$

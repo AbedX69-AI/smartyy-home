@@ -1,17 +1,16 @@
 """Auth: password hashing, JWT for app users, device-key auth for devices."""
 import secrets
 from datetime import datetime, timedelta
-from typing import Optional
 
-from fastapi import Depends, HTTPException, status, Header
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import jwt, JWTError
+from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlmodel import Session, select
 
 from .config import settings
 from .database import get_session
-from .models import User, Device
+from .models import Device, User
 
 pwd = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2 = OAuth2PasswordBearer(tokenUrl="auth/login")
@@ -46,8 +45,11 @@ def get_current_user(token: str = Depends(oauth2),
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
         uid = int(payload.get("sub"))
-    except (JWTError, TypeError, ValueError):
-        raise cred_err
+    except (JWTError, TypeError, ValueError) as err:
+        # `from err` keeps the underlying decode failure in the traceback;
+        # without it a bad token and a malformed one are indistinguishable
+        # in the logs.
+        raise cred_err from err
     user = session.get(User, uid)
     if not user:
         raise cred_err

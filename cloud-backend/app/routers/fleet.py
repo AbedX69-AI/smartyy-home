@@ -21,7 +21,6 @@ because the caller is a service, not a person. See
 docs/architecture/BACKEND-BOUNDARY.md.
 """
 from datetime import datetime, timedelta
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -45,9 +44,9 @@ class FleetDevice(BaseModel):
     fw_version: str
     hw_revision: str
     online: bool
-    last_seen: Optional[datetime] = None
+    last_seen: datetime | None = None
     claimed: bool
-    owner_email: Optional[str] = None
+    owner_email: str | None = None
     created_at: datetime
 
 
@@ -72,9 +71,9 @@ class FleetPage(BaseModel):
 @router.get("", response_model=FleetPage)
 def fleet(
     session: Session = Depends(get_session),
-    online: Optional[bool] = Query(None, description="Filter by online state"),
-    device_type: Optional[str] = Query(None),
-    claimed: Optional[bool] = Query(None),
+    online: bool | None = Query(None, description="Filter by online state"),
+    device_type: str | None = Query(None),
+    claimed: bool | None = Query(None),
     limit: int = Query(500, ge=1, le=2000),
     offset: int = Query(0, ge=0),
 ):
@@ -136,7 +135,7 @@ class FleetHealth(BaseModel):
 
     uid: str
     online: bool
-    last_seen: Optional[datetime] = None
+    last_seen: datetime | None = None
     readings_24h: int
     metrics: list[str]
 

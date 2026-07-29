@@ -3,6 +3,7 @@
  * (telemetry pushes + command_queued events).
  */
 import { getBaseUrl } from './client';
+import { swallow } from '../lib/errors';
 
 let socket = null;
 let listeners = [];
@@ -14,19 +15,19 @@ export function onEvent(cb) {
 }
 
 function emit(msg) {
-  listeners.forEach(l => { try { l(msg); } catch (e) { /* listener error */ } });
+  listeners.forEach(l => { try { l(msg); } catch { /* listener error */ } });
 }
 
 export function connectWs() {
   disconnectWs();
   const url = getBaseUrl().replace(/^http/, 'ws') + '/ws/app';
-  try { socket = new WebSocket(url); } catch (e) { scheduleReconnect(); return; }
+  try { socket = new WebSocket(url); } catch { scheduleReconnect(); return; }
 
   socket.onopen = () => emit({ type: '_ws', up: true });
   socket.onclose = () => { emit({ type: '_ws', up: false }); scheduleReconnect(); };
   socket.onerror = () => { /* onclose follows */ };
   socket.onmessage = (ev) => {
-    try { emit(JSON.parse(ev.data)); } catch (e) { /* non-JSON frame */ }
+    try { emit(JSON.parse(ev.data)); } catch { /* non-JSON frame */ }
   };
 }
 
@@ -37,5 +38,5 @@ function scheduleReconnect() {
 
 export function disconnectWs() {
   clearTimeout(reconnectTimer);
-  if (socket) { try { socket.close(); } catch (e) {} socket = null; }
+  if (socket) { try { socket.close(); } catch (e) { swallow(e, 'ws'); } socket = null; }
 }

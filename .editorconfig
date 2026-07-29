@@ -1,0 +1,45 @@
+# EditorConfig — baseline whitespace rules every editor understands.
+# https://editorconfig.org
+#
+# Deliberately minimal: it settles indentation and line endings so diffs stay
+# about content. Language-specific formatting lives in .clang-format,
+# pyproject.toml and .prettierrc.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# ── C / C++ firmware ────────────────────────────────────────────────────────
+[*.{c,cpp,h,hpp}]
+indent_size = 4
+max_line_length = 100
+
+# ── Python ──────────────────────────────────────────────────────────────────
+[*.py]
+indent_size = 4
+max_line_length = 100
+
+# ── JavaScript / JSON / web ─────────────────────────────────────────────────
+[*.{js,jsx,ts,tsx,json,css,html}]
+indent_size = 4
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+# ── Build files ─────────────────────────────────────────────────────────────
+[{CMakeLists.txt,*.cmake}]
+indent_size = 4
+
+[Makefile]
+# Tabs are load-bearing in make recipes.
+indent_style = tab
+
+[*.md]
+# Two trailing spaces are a hard line break in Markdown.
+trim_trailing_whitespace = false

@@ -13,18 +13,27 @@ let baseUrl = DEFAULT_API;
 let token = null;
 
 export async function loadConfig() {
-  baseUrl = (await AsyncStorage.getItem('smartyy_api')) || DEFAULT_API;
+  const url = (await AsyncStorage.getItem('smartyy_api')) || DEFAULT_API;
+
   // Auth token lives in the OS keychain/keystore (encrypted), never AsyncStorage.
-  token = await SecureStore.getItemAsync(TOKEN_KEY);
+  let found = await SecureStore.getItemAsync(TOKEN_KEY);
+
   // One-time migration: move any legacy plaintext token out of AsyncStorage.
-  if (!token) {
+  if (!found) {
     const legacy = await AsyncStorage.getItem(TOKEN_KEY);
     if (legacy) {
-      token = legacy;
+      found = legacy;
       await SecureStore.setItemAsync(TOKEN_KEY, legacy);
       await AsyncStorage.removeItem(TOKEN_KEY);
     }
   }
+
+  // Resolve into the module state only once, at the end. Assigning to the
+  // shared `token` before each await meant two concurrent loadConfig() calls
+  // - which happens if the app re-mounts while the first is still in flight -
+  // could interleave and leave the later, staler read as the winner.
+  baseUrl = url;
+  token = found;
   return { baseUrl, token };
 }
 
@@ -56,7 +65,7 @@ async function request(method, path, body, form = false) {
   }
   const res = await fetch(baseUrl + path, { method, headers, body: payload });
   let data = null;
-  try { data = await res.json(); } catch (e) { /* empty body */ }
+  try { data = await res.json(); } catch { /* empty body */ }
   if (!res.ok) {
     const detail = (data && (data.detail || data.error)) || `HTTP ${res.status}`;
     const err = new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
@@ -88,7 +97,7 @@ const QUEUE_KEY = 'smartyy_cmdq';
 
 async function loadQueue() {
   try { return JSON.parse(await AsyncStorage.getItem(QUEUE_KEY)) || []; }
-  catch (e) { return []; }
+  catch { return []; }
 }
 async function saveQueue(q) {
   await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(q));

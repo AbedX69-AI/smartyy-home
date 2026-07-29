@@ -14,12 +14,12 @@ FLEET_HDR = {"X-Fleet-Key": "test-fleet-key"}
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import SQLModel, Session, create_engine
+from sqlmodel import Session, SQLModel, create_engine
 from sqlmodel.pool import StaticPool
 
-from app.main import app
-from app.database import get_session
 from app import state
+from app.database import get_session
+from app.main import app
 
 
 @pytest.fixture()
@@ -81,8 +81,9 @@ def prov_hdr():
 @pytest.fixture()
 def admin_auth(client, engine):
     """A registered user promoted to admin (for OTA upload tests)."""
-    from app.models import User
     from sqlmodel import Session, select
+
+    from app.models import User
     r = client.post("/auth/register", json={"email": "admin@test.com", "password": "pw123456"})
     assert r.status_code == 201, r.text
     with Session(engine) as s:

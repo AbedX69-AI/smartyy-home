@@ -10,6 +10,7 @@ import * as api from '../api/client';
 import { connectWs, disconnectWs, onEvent } from '../api/ws';
 import { registerForPush, localNotify } from '../push/notifications';
 import { circadianLevel } from '../lib/circadian';
+import { swallow } from '../lib/errors';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -69,12 +70,12 @@ export function AppProvider({ children }) {
         if (act) setActivity(JSON.parse(act));
         const rt = await AsyncStorage.getItem('smartyy_rate');
         if (rt) setRate(parseFloat(rt) || 0.30);
-      } catch (e) {}
+      } catch (e) { swallow(e, 'AppState'); }
       if (api.getToken()) {
         try {
           const u = await api.me();
           setUser(u);
-        } catch (e) {
+        } catch {
           await api.setToken(null);
         }
       }
@@ -187,9 +188,9 @@ export function AppProvider({ children }) {
     const done = [];
     for (const d of list) {
       try { await api.sendCommand(d.uid, cmd, params); done.push(d.uid); }
-      catch (e) { /* skip unreachable device */ }
+      catch { /* skip unreachable device */ }
     }
-    try { await refreshDevices(); } catch (e) {}
+    try { await refreshDevices(); } catch (e) { swallow(e, 'AppState'); }
     return done;
   }, [refreshDevices]);
 
@@ -230,7 +231,7 @@ export function AppProvider({ children }) {
       });
       if (r.success) { setLocked(false); return true; }
       return false;
-    } catch (e) { setLocked(false); return true; }
+    } catch { setLocked(false); return true; }
   }, []);
 
   const enableBiometric = useCallback(async (on) => {
@@ -268,7 +269,7 @@ export function AppProvider({ children }) {
       else if (action.deviceType)
         await controlDevices(devices.filter(d => d.device_type === action.deviceType), action.cmd);
       else if (action.uid) {
-        try { await api.sendCommand(action.uid, action.cmd, action.params || {}); } catch (e) {}
+        try { await api.sendCommand(action.uid, action.cmd, action.params || {}); } catch (e) { swallow(e, 'AppState'); }
       }
     }
   }, [scenes, runScene, controlRoom, controlDevices, devices]);
@@ -298,7 +299,7 @@ export function AppProvider({ children }) {
         }
       } else if (t.type === 'device_offline') {
         const d = devices.find(x => x.uid === t.uid);
-        active = !!(d && !d.online);
+        active = Boolean(d && !d.online);
       } else {
         return;   // time triggers handled separately
       }

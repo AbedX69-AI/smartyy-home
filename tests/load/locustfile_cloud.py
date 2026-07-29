@@ -9,7 +9,8 @@ Simulates the two real traffic sources:
 """
 import random
 import string
-from locust import HttpUser, task, between
+
+from locust import HttpUser, between, task
 
 
 def _rand_email() -> str:
