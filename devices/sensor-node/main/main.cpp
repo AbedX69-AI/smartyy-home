@@ -1,354 +1,291 @@
 /*
  * =============================================================================
- * FILE:        main.cpp
- * PROJECT:     Sensor Node
+ * FILE:        devices/sensor-node/main/main.cpp
+ * PROJECT:     Smartyy Home
  * AUTHOR:      AbedX69
  * VERSION:     2.0.0
- * PLATFORM:    Any ESP32 variant
+ * LICENSE:     MIT
+ * PLATFORM:    ESP32
  * =============================================================================
  *
- * Temperature & humidity sensor node. Broadcasts readings periodically.
+ * Sensor node — temperature, humidity, motion and light on protocol v2.
  *
- * HARDWARE:
- *   Button → factory reset (long press) / force-read (short press)
- *   Buzzer → startup chime, pairing chirp
- *   (Sensor: simulated — swap readSensor() for real I2C driver)
+ * =============================================================================
+ * THE BUG THIS PORT FIXES
+ * =============================================================================
  *
- * WIRING:
- *     GPIO 9  → Button (BOOT, active LOW)
- *     GPIO 4  → Buzzer (passive piezo)
- *     GPIO 21 → I2C SDA (future: AHT10/SHT30/BME280)
- *     GPIO 22 → I2C SCL
+ * v1 sent humidity as a BIG-endian uint16 in hundredths of a percent, while
+ * the receiving side decoded four bytes as a little-endian float. Temperature
+ * went out as int16 REPORT_TEMP while listeners cached float
+ * REPORT_TEMPERATURE. Neither mismatch produced an error — the readings were
+ * simply wrong, quietly, forever.
+ *
+ * v2 carries both as IEEE-754 float32, little-endian, end to end, and there is
+ * exactly one way to write them: protoPutF32(). See
+ * docs/architecture/decisions/0002-float32-sensor-values.md.
+ *
+ * =============================================================================
+ * WIRING
+ * =============================================================================
+ *
+ *     GPIO9   ── momentary button to GND (BOOT button)
+ *     GPIO4   ── passive piezo buzzer
+ *     I2C     ── AHT10/BME280 (see readSensor(), currently simulated)
+ *
+ * =============================================================================
+ * POWER
+ * =============================================================================
+ *
+ * This is the device heartbeat suppression exists for. A sensor in a stable
+ * room reports the same reading indefinitely; after five identical beats it
+ * goes quiet and stops spending radio time until something actually changes.
+ *
  * =============================================================================
  */
 
-#include <cstdio>
-#include <cstring>
-#include <cmath>
+#include <cstdint>
+
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_log.h"
-#include "esp_wifi.h"
-#include "esp_now.h"
-#include "esp_event.h"
-#include "esp_netif.h"
-#include "nvs_flash.h"
-#include "esp_timer.h"
-#include "esp_random.h"   /* esp_random() — separate header since IDF v5 */
 
 /* Hardware drivers */
 #include "button.h"
 #include "buzzer.h"
 
-/* Ecosystem */
-#include "device_registry.h"
-#include "config_store.h"
-#include "message_protocol.h"
-#include "provision_portal.h"
+/* Protocol v2 */
+#include "device_runtime.h"
+#include "protocol_packet.h"
+#include "protocol_types.h"
 
-static const char* TAG = "SensorNode";
+static const char* TAG = "sensor-node";
 
-/* ═══════════════════════════════════════════════════════════════════════
- * CONSTANTS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Configuration ──────────────────────────────────────────────────────── */
 
-static constexpr uint32_t HEARTBEAT_PERIOD_MS   = 5000;  /**< Registry heartbeat interval. */
-static constexpr uint32_t OFFLINE_TIMEOUT_MS    = 30000; /**< Peer considered offline after this. */
-static constexpr uint32_t DEFAULT_REPORT_MS     = 15000; /**< Default sensor broadcast period. */
-static constexpr uint32_t LONG_PRESS_MS         = 3000;  /**< Button hold time → factory reset. */
-static constexpr uint32_t RESTART_DELAY_MS      = 500;   /**< Grace delay before esp_restart(). */
-static constexpr uint32_t MAIN_LOOP_PERIOD_MS   = 50;    /**< Main loop poll interval. */
-static constexpr uint8_t  ESPNOW_CHANNEL        = 1;     /**< Wi-Fi channel used for ESP-NOW. */
-static constexpr uint8_t  FW_VERSION_MAJOR      = 2;     /**< Firmware major version. */
-static constexpr uint8_t  FW_VERSION_MINOR      = 0;     /**< Firmware minor version. */
+static constexpr uint32_t SENSOR_READ_PERIOD_MS = 10000;
+static constexpr uint32_t LONG_PRESS_MS         = 3000;
+static constexpr uint32_t RESTART_DELAY_MS      = 500;
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS   = 50;
+static constexpr uint16_t FW_VERSION            = 0x0200;
+static constexpr uint8_t HW_REVISION            = 1;
 
-/* Simulated-sensor clamps (see readSensor()). */
-static constexpr float SIM_TEMP_MIN_C     = 10.0f;
-static constexpr float SIM_TEMP_MAX_C     = 40.0f;
-static constexpr float SIM_HUMIDITY_MIN   = 20.0f;
-static constexpr float SIM_HUMIDITY_MAX   = 90.0f;
+/* Simulation bounds until real I2C sensors are wired. */
+static constexpr float SIM_TEMP_MIN_C   = 15.0f;
+static constexpr float SIM_TEMP_MAX_C   = 32.0f;
+static constexpr float SIM_HUMIDITY_MIN = 30.0f;
+static constexpr float SIM_HUMIDITY_MAX = 80.0f;
 
-/* ═══════════════════════════════════════════════════════════════════════
- * PINS
- * ═══════════════════════════════════════════════════════════════════════ */
+/**
+ * How much a reading must move before it counts as a change.
+ *
+ * Without this, sensor noise in the last decimal place would defeat heartbeat
+ * suppression entirely: every beat would differ, nothing would ever go quiet,
+ * and a battery node would report every two minutes forever.
+ */
+static constexpr float TEMP_EPSILON     = 0.2f;
+static constexpr float HUMIDITY_EPSILON = 1.0f;
 
-#define PIN_BTN     GPIO_NUM_9
-#define PIN_BZR     GPIO_NUM_4
+#ifndef PIN_BTN
+#define PIN_BTN GPIO_NUM_9
+#endif
+#ifndef PIN_BZR
+#define PIN_BZR GPIO_NUM_4
+#endif
 
-/* ═══════════════════════════════════════════════════════════════════════
- * HARDWARE OBJECTS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Hardware ───────────────────────────────────────────────────────────── */
 
 static Button btn(PIN_BTN);
 static Buzzer buzzer(PIN_BZR);
 
-/* ═══════════════════════════════════════════════════════════════════════
- * SENSOR READINGS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Readings ───────────────────────────────────────────────────────────── */
 
-static float    current_temp     = 22.0f;
-static float    current_humidity = 55.0f;
-static uint32_t reading_count    = 0;
+static float current_temp     = 22.0f;
+static float current_humidity = 55.0f;
+static bool motion_detected   = false;
+static uint8_t light_level    = 50;
+
+/* What was last reported, for change detection. */
+static float reported_temp     = -999.0f;
+static float reported_humidity = -999.0f;
+
+static int64_t last_read_us = 0;
+
+static float clampf(float v, float lo, float hi) {
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
 
 /**
- * @brief Simulated sensor read with realistic random drift.
+ * @brief Take a reading.
  *
- * @details Applies a small random delta (±0.5 °C, ±1 %RH) per call and
- * clamps to the SIM_* bounds above.
- *
- * TODO: Replace body with real I2C reads:
- *   aht10_read(&current_temp, &current_humidity);
+ * Simulated drift for now.
+ * TODO: replace the body with a real I2C read:
+ *       aht10_read(&current_temp, &current_humidity);
  */
 static void readSensor() {
-    float td = ((float)(esp_random() % 200) - 100) / 200.0f;
-    float hd = ((float)(esp_random() % 200) - 100) / 100.0f;
-    current_temp += td;
-    current_humidity += hd;
-    if (current_temp < SIM_TEMP_MIN_C) current_temp = SIM_TEMP_MIN_C;
-    if (current_temp > SIM_TEMP_MAX_C) current_temp = SIM_TEMP_MAX_C;
-    if (current_humidity < SIM_HUMIDITY_MIN) current_humidity = SIM_HUMIDITY_MIN;
-    if (current_humidity > SIM_HUMIDITY_MAX) current_humidity = SIM_HUMIDITY_MAX;
-    reading_count++;
+    const float td = (static_cast<float>(esp_random() % 200) - 100) / 200.0f;
+    const float hd = (static_cast<float>(esp_random() % 200) - 100) / 100.0f;
+
+    current_temp     = clampf(current_temp + td, SIM_TEMP_MIN_C, SIM_TEMP_MAX_C);
+    current_humidity = clampf(current_humidity + hd, SIM_HUMIDITY_MIN, SIM_HUMIDITY_MAX);
+
+    /*
+     * Only wake the network for a change big enough to matter. The heartbeat
+     * would otherwise treat 22.03 -> 22.04 as news and never fall silent.
+     */
+    const float dt     = current_temp - reported_temp;
+    const float dh     = current_humidity - reported_humidity;
+    const bool changed = (dt > TEMP_EPSILON || dt < -TEMP_EPSILON) ||
+                         (dh > HUMIDITY_EPSILON || dh < -HUMIDITY_EPSILON);
+
+    if (changed) {
+        reported_temp     = current_temp;
+        reported_humidity = current_humidity;
+        DeviceRuntime::instance().notifyStateChanged();
+        ESP_LOGI(TAG, "%.1f C, %.0f %%RH", current_temp, current_humidity);
+    }
 }
 
+/* ─── Protocol hooks ─────────────────────────────────────────────────────── */
+
 /**
- * @brief Broadcast temperature + humidity to the ecosystem.
+ * @brief STATE_RESPONSE payload for a SENSOR.
  *
- * @details Humidity is sent as a big-endian u16 in hundredths of a percent.
- */
-static void broadcastReadings() {
-    MessageProtocol& msg = MessageProtocol::instance();
-    msg.reportTemperature(current_temp);
-    uint16_t hx = (uint16_t)(current_humidity * 100);
-    uint8_t hp[2] = { (uint8_t)(hx >> 8), (uint8_t)(hx & 0xFF) };
-    msg.sendState(CmdId::REPORT_HUMIDITY, hp, 2);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * ESP-NOW TRANSPORT
- * ═══════════════════════════════════════════════════════════════════════ */
-
-static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-
-/**
- * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
- */
-static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-    DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
-    MessageProtocol::instance().processMessage(data, (uint8_t)len);
-}
-
-/**
- * @brief Broadcast transport shim for registry/protocol.
- */
-static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
-    return esp_now_send(bcast, data, len);
-}
-
-/**
- * @brief Unicast transport shim — lazily registers the peer first.
- */
-static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
-    if (!esp_now_is_peer_exist(dst)) {
-        esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
-        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-        esp_now_add_peer(&p);
-    }
-    return esp_now_send(dst, data, len);
-}
-
-/**
- * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
- */
-static void initESPNOW() {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&wc));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_now_init());
-    ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
-
-    esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
-    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-    ESP_ERROR_CHECK(esp_now_add_peer(&p));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * COMMAND / QUERY HANDLERS
- * ═══════════════════════════════════════════════════════════════════════ */
-
-/**
- * @brief Handle an incoming ecosystem command.
+ * Layout is fixed by protocol_types.h:
  *
- * @param cmd     Command ID.
- * @param payload Command payload bytes (may be null when len == 0).
- * @param len     Payload length.
- * @param src     Sender MAC address.
- * @return Ack status reported back to the sender.
+ *     [0..3] temperature  float32 LE
+ *     [4..7] humidity     float32 LE
+ *     [8]    motion 0/1
+ *     [9]    light level 0-100
+ *
+ * The automation engine indexes these offsets directly when evaluating
+ * TEMP_ABOVE and friends, so the order is not ours to change locally.
  */
-static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
-                             uint8_t len, const uint8_t src[6]) {
-    switch (cmd) {
-        case CmdId::PING:
+static uint8_t sensorStatus(uint8_t* out, uint8_t max) {
+    if (max < 10) {
+        return 0;
+    }
+    protoPutF32(out + 0, current_temp);
+    protoPutF32(out + 4, current_humidity);
+    out[8] = motion_detected ? 1 : 0;
+    out[9] = light_level;
+    return 10;
+}
+
+static AckStatus onSensorCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                                 uint8_t len) {
+    (void)src_uid;
+    (void)params;
+    (void)len;
+
+    switch (static_cast<FnSensor>(function_code)) {
+        case FnSensor::READ_TEMPERATURE:
+        case FnSensor::READ_HUMIDITY:
+        case FnSensor::READ_MOTION:
+        case FnSensor::READ_LIGHT_LEVEL:
+            /*
+             * Every reading already travels in the STATE_RESPONSE payload, and
+             * QUERY_STATE is handled by the runtime. Taking a fresh reading and
+             * reporting it is a better answer than a partial reply that omits
+             * everything else.
+             */
+            readSensor();
+            DeviceRuntime::instance().notifyStateChanged();
             return AckStatus::OK;
 
-        case CmdId::IDENTIFY:
-            buzzer.chirp();
-            return AckStatus::OK;
+        case FnSensor::READ_CO2:
+        case FnSensor::READ_PRESSURE:
+            /* No such sensor on this board. */
+            return AckStatus::NOT_SUPPORTED;
 
-        case CmdId::REBOOT:
-            buzzer.beep();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
+        case FnSensor::REPORT_CLIMATE:
+        case FnSensor::REPORT_MOTION:
+        case FnSensor::REPORT_LIGHT:
+            /* Outbound codes. A sensor receiving one means a controller is
+             * confused about which way the data flows. */
+            return AckStatus::UNKNOWN_FN;
+    }
+    return AckStatus::UNKNOWN_FN;
+}
 
-        case CmdId::FACTORY_RESET:
-            buzzer.error();
-            ConfigStore::instance().eraseAll();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
-
-        default:
-            return AckStatus::UNKNOWN_CMD;
+static void identify() {
+    for (int i = 0; i < 3; i++) {
+        buzzer.chirp();
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
 
-/**
- * @brief Answer a state/temperature query from another device.
- */
-static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
-    MessageProtocol& msg = MessageProtocol::instance();
-    if (query == CmdId::GET_STATE || query == CmdId::GET_TEMPERATURE) {
-        msg.sendStateTo(src, CmdId::REPORT_TEMPERATURE, seq,
-                         (uint8_t*)&current_temp, 4);
-        uint16_t hx = (uint16_t)(current_humidity * 100);
-        uint8_t hp[2] = { (uint8_t)(hx >> 8), (uint8_t)(hx & 0xFF) };
-        msg.sendStateTo(src, CmdId::REPORT_HUMIDITY, seq, hp, 2);
+/* ─── Local control ──────────────────────────────────────────────────────── */
+
+static void handleButton() {
+    btn.update();
+
+    if (btn.isPressed() && btn.getPressedDuration() >= LONG_PRESS_MS) {
+        ESP_LOGW(TAG, "long press - factory reset");
+        buzzer.error();
+        PairingAgent::instance().unpair();
+        vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+        esp_restart();
+        return;
+    }
+
+    if (btn.wasPressed()) {
+        /* A press means "tell me now", which is also how a human confirms the
+         * node is alive without waiting out a suppression window. */
+        buzzer.click();
+        readSensor();
+        DeviceRuntime::instance().notifyStateChanged();
     }
 }
 
-/**
- * @brief Log device join/leave events from the registry.
- */
-static void onRegistryEvent(const RegistryEventInfo* info) {
-    if (!info || !info->device) return;
-    if (info->event == RegistryEvent::DEVICE_JOINED)
-        ESP_LOGI(TAG, "\"%s\" joined", info->device->name);
-    else if (info->event == RegistryEvent::DEVICE_LEFT)
-        ESP_LOGW(TAG, "\"%s\" left", info->device->name);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * MAIN
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Entry point ────────────────────────────────────────────────────────── */
 
 extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║       SENSOR NODE v2.0                    ║");
-    ESP_LOGI(TAG, "║       Button + Buzzer                     ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
-
-    /* NVS */
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase(); nvs_flash_init();
-    }
-
-    /* Config */
-    ConfigStore& cfg = ConfigStore::instance();
-    cfg.begin();
-
-    if (!cfg.getBool(ConfigKeys::CONFIGURED, false)) {
-        cfg.setString(ConfigKeys::DEVICE_NAME, "Temp Sensor");
-        cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::SENSOR);
-        cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-        cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
-        cfg.setU32("report_ms", DEFAULT_REPORT_MS);
-        cfg.setBool(ConfigKeys::CONFIGURED, true);
-    }
-
-    char name[32];
-    cfg.getString(ConfigKeys::DEVICE_NAME, name, sizeof(name), "Temp Sensor");
-    uint32_t report_ms = cfg.getU32("report_ms", DEFAULT_REPORT_MS);
-
-    /* ── Hardware ──────────────────────────────────────────────────── */
     btn.init();
     buzzer.init();
-    ESP_LOGI(TAG, "Button GPIO%d  Buzzer GPIO%d", PIN_BTN, PIN_BZR);
 
-    /* ── Provisioning ──────────────────────────────────────────────── */
-    ProvisionPortal& portal = ProvisionPortal::instance();
-    if (portal.needsProvisioning()) {
-        buzzer.chirp();
-        portal.begin(DeviceRole::SENSOR);
+    DeviceRuntimeConfig cfg;
+    cfg.type        = DeviceType::SENSOR;
+    cfg.fw_version  = FW_VERSION;
+    cfg.hw_revision = HW_REVISION;
+    cfg.on_command  = onSensorCommand;
+    cfg.status      = sensorStatus;
+    cfg.on_identify = identify;
+
+    if (DeviceRuntime::instance().begin(cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "runtime failed to start");
+        return;
     }
 
-    /* ── Network ───────────────────────────────────────────────────── */
-    initESPNOW();
+    if (DeviceRuntime::instance().isSeekingPairing()) {
+        ESP_LOGW(TAG, "unpaired - announcing");
+        buzzer.chirp();
+    } else {
+        buzzer.success();
+    }
 
-    DeviceRegistry& reg = DeviceRegistry::instance();
-    DeviceIdentity me;
-    me.role = DeviceRole::SENSOR;
-    me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-    me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
-    me.setName(name);
-
-    reg.setSelf(me);
-    reg.setEventCallback(onRegistryEvent);
-    reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
-
-    MessageProtocol& msg = MessageProtocol::instance();
-    msg.begin();
-    msg.registerTransport(TRANSPORT_ESPNOW, bcast_send, uni_send);
-    msg.setCommandHandler(onCommand);
-    msg.setQueryHandler(onQuery);
-
-    buzzer.success();
-    ESP_LOGI(TAG, "Sensor Node ready. Report every %lums\n", (unsigned long)report_ms);
-
-    /* ── Main Loop ─────────────────────────────────────────────────── */
-    int64_t last_report = 0;
+    readSensor();
 
     while (true) {
-        btn.update();
+        DeviceRuntime::instance().tick();
+        handleButton();
 
-        /* Short press: force immediate reading + broadcast */
-        if (btn.wasPressed()) {
-            buzzer.click();
+        const int64_t now = esp_timer_get_time();
+        if (now - last_read_us >= static_cast<int64_t>(SENSOR_READ_PERIOD_MS) * 1000) {
+            last_read_us = now;
             readSensor();
-            broadcastReadings();
-            ESP_LOGI(TAG, "Forced read: T=%.1fC H=%.1f%%", current_temp, current_humidity);
         }
 
-        /* Long press (>3s): factory reset */
-        if (btn.isPressed() && btn.getPressedDuration() > LONG_PRESS_MS) {
-            ESP_LOGW(TAG, "Long press → factory reset");
-            buzzer.error();
-            ConfigStore::instance().eraseAll();
+        if (DeviceRuntime::instance().rebootPending()) {
+            ESP_LOGW(TAG, "restarting");
             vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
             esp_restart();
-        }
-
-        /* Periodic broadcast */
-        int64_t now = esp_timer_get_time();
-        if (now - last_report > (int64_t)report_ms * 1000LL) {
-            last_report = now;
-            readSensor();
-            broadcastReadings();
-            ESP_LOGI(TAG, "#%lu T=%.1fC H=%.1f%% (%d online)",
-                     (unsigned long)reading_count, current_temp, current_humidity,
-                     reg.getOnlineCount());
         }
 
         vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
