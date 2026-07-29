@@ -26,7 +26,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
                $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o
 
 SUITES := test_message_protocol test_device_registry test_scene_engine \
-          test_protocol_v2 test_registry test_pairing test_heartbeat test_modes
+          test_protocol_v2 test_registry test_pairing test_heartbeat test_modes test_encoder_velocity
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run

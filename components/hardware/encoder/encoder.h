@@ -213,7 +213,6 @@
 #include <esp_timer.h>
 #include <stdint.h>
 
-
 /**
  * @class RotaryEncoder
  * @brief Rotary encoder driver with interrupt-driven rotation and debounced button.
@@ -251,8 +250,7 @@
  * =============================================================================
  */
 class RotaryEncoder {
-
-/*
+    /*
  * =============================================================================
  * PUBLIC SECTION
  * =============================================================================
@@ -261,7 +259,6 @@ class RotaryEncoder {
  * This is the "interface" - how you interact with the encoder.
  */
 public:
-
     /**
      * @brief Construct a new RotaryEncoder instance.
      *
@@ -272,7 +269,7 @@ public:
      * @note
      * This constructor does not configure GPIO hardware. Call init().
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * CONSTRUCTOR - Beginner Explanation
@@ -298,7 +295,6 @@ public:
      */
     RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw);
 
-
     /**
      * @brief Destroy the RotaryEncoder instance.
      *
@@ -306,7 +302,7 @@ public:
      * Removes GPIO ISR handlers from CLK and DT pins to prevent interrupts
      * from calling into an object that no longer exists.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * DESTRUCTOR - Beginner Explanation
@@ -331,7 +327,6 @@ public:
      */
     ~RotaryEncoder();
 
-
     /**
      * @brief Initialize GPIO and attach interrupts.
      *
@@ -344,7 +339,7 @@ public:
      *
      * @warning Must be called before using rotation functions reliably.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * init() - Beginner Explanation
@@ -375,7 +370,6 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Get the current encoder position.
      *
@@ -384,7 +378,7 @@ public:
      * @note
      * Updated by ISR. Reads are safe on ESP32-class chips (aligned 32-bit).
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * getPosition() - Beginner Explanation
@@ -409,11 +403,10 @@ public:
      */
     int32_t getPosition() const;
 
-
     /**
      * @brief Reset the encoder position to zero.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * resetPosition() - Beginner Explanation
@@ -434,13 +427,12 @@ public:
      */
     void resetPosition();
 
-
     /**
      * @brief Set the encoder position to a specific value.
      *
      * @param pos New position value to store.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * setPosition() - Beginner Explanation
@@ -461,7 +453,6 @@ public:
      */
     void setPosition(int32_t pos);
 
-
     /**
      * @brief Read raw button state (active-low).
      *
@@ -469,7 +460,7 @@ public:
      *
      * @note No debouncing. Returns true continuously while held down.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * isButtonPressed() - Beginner Explanation
@@ -490,8 +481,40 @@ public:
      *     - Detecting a single button press (use wasButtonPressed instead)
      * -------------------------------------------------------------------------
      */
-    bool isButtonPressed() const;
+    /**
+     * @brief How much faster the knob is turning than a slow, careful turn.
+     *
+     * Returns 1.0 for a slow turn, rising to 10.0 for a flick. Multiply your
+     * per-click step by this so a small nudge adjusts finely while a fast spin
+     * crosses the whole range - the behaviour of a macOS volume slider, and
+     * the reason a fixed step feels unresponsive on a 0-255 brightness value
+     * (50 clicks to cross it).
+     *
+     * Safe to call at any rate; it only reads two volatile fields and the
+     * clock. Returns 1.0 if the knob has been still for longer than
+     * VELOCITY_IDLE_US, so a deliberate nudge after a pause is always fine.
+     *
+     * @return Multiplier in the range [1.0, 10.0].
+     */
+    float getVelocityMultiplier() const;
 
+    /**
+     * @brief Scale a raw click delta by the current turn speed.
+     *
+     * The convenience wrapper most callers want:
+     *
+     *     const int32_t delta = enc.getPosition() - last;
+     *     level = std::clamp(level + enc.scaledDelta(delta, 5), 0, 255);
+     *
+     * @param raw_delta  Clicks since you last looked, signed.
+     * @param base_step  Units per click at a slow turn.
+     * @return raw_delta scaled by the velocity multiplier. A non-zero
+     *         @p raw_delta always produces a non-zero result, so a deliberate
+     *         click is never rounded away to nothing.
+     */
+    int32_t scaledDelta(int32_t raw_delta, int32_t base_step) const;
+
+    bool isButtonPressed() const;
 
     /**
      * @brief Debounced edge detection for a button press.
@@ -503,7 +526,7 @@ public:
      * - Detects "pressed now AND was not pressed last time"
      * - Updates internal tracking state only when state changes.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * wasButtonPressed() - Beginner Explanation
@@ -542,8 +565,7 @@ public:
      */
     bool wasButtonPressed();
 
-
-/*
+    /*
  * =============================================================================
  * PRIVATE SECTION
  * =============================================================================
@@ -552,7 +574,6 @@ public:
  * They're hidden to prevent accidental misuse and to keep the interface clean.
  */
 private:
-
     /*
      * -------------------------------------------------------------------------
      * PIN CONFIGURATION
@@ -562,10 +583,9 @@ private:
      * It's a type that can only hold valid GPIO pin numbers.
      * Using it instead of 'int' helps catch errors at compile time.
      */
-    gpio_num_t pinCLK;      // Encoder Channel A (CLK pin number)
-    gpio_num_t pinDT;       // Encoder Channel B (DT pin number)
-    gpio_num_t pinSW;       // Push button (SW pin number)
-
+    gpio_num_t pinCLK;  // Encoder Channel A (CLK pin number)
+    gpio_num_t pinDT;   // Encoder Channel B (DT pin number)
+    gpio_num_t pinSW;   // Push button (SW pin number)
 
     /*
      * -------------------------------------------------------------------------
@@ -604,14 +624,25 @@ private:
      * 
      * RULE: Any variable shared between ISR and main code needs 'volatile'.
      */
-    volatile int32_t position;      // Current rotation count
-                                    // Positive = CW turns, Negative = CCW turns
-                                    // Range: about -2 billion to +2 billion
-    
-    volatile uint8_t lastEncoded;   // Previous state of CLK and DT pins
-                                    // Stored as 2-bit value: (CLK << 1) | DT
-                                    // Possible values: 0b00, 0b01, 0b10, 0b11
+    volatile int32_t position;  // Current rotation count
+                                // Positive = CW turns, Negative = CCW turns
+                                // Range: about -2 billion to +2 billion
 
+    volatile uint8_t lastEncoded;  // Previous state of CLK and DT pins
+
+    /*
+     * VELOCITY TRACKING
+     *
+     * Timed on valid *steps*, not on interrupts. A quadrature encoder fires
+     * several transitions per detent, so timing interrupts would measure
+     * switch bounce rather than how fast the user is turning the knob.
+     *
+     * Both are written by the ISR and read by the application, hence volatile.
+     */
+    volatile uint64_t lastStepTime;    // When the last counted step happened (us)
+    volatile uint64_t stepIntervalUs;  // Gap between the last two steps (us)
+                                       // Stored as 2-bit value: (CLK << 1) | DT
+                                       // Possible values: 0b00, 0b01, 0b10, 0b11
 
     /*
      * -------------------------------------------------------------------------
@@ -624,7 +655,6 @@ private:
      */
     bool lastButtonState;           // Was button pressed on last check?
     uint64_t lastButtonChangeTime;  // When did button state last change? (microseconds)
-
 
     /*
      * -------------------------------------------------------------------------
@@ -649,14 +679,13 @@ private:
      * SOLUTION: Ignore transitions that happen too quickly after the last one.
      * If the last valid transition was less than 1ms ago, ignore this one.
      */
-    uint64_t lastRotationTime;      // When did last valid rotation happen? (microseconds)
-
+    uint64_t lastRotationTime;  // When did last valid rotation happen? (microseconds)
 
     /**
      * @brief Rotation debounce time (microseconds).
      * @note Raise this if you see jitter/double steps on noisy wiring.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * DEBOUNCE CONSTANTS - 'static constexpr'
@@ -672,15 +701,29 @@ private:
      *     1000 us         = 1 ms (rotation debounce)
      *     50000 us        = 50 ms (button debounce)
      */
-    static constexpr uint32_t ROTATION_DEBOUNCE_US = 1000;   // 1ms for rotation
-
+    static constexpr uint32_t ROTATION_DEBOUNCE_US = 1000;  // 1ms for rotation
 
     /**
      * @brief Button debounce time (microseconds).
      * @note Human presses are slow; 50ms is a common safe default.
      */
-    static constexpr uint32_t BUTTON_DEBOUNCE_US = 50000;    // 50ms for button
+    static constexpr uint32_t BUTTON_DEBOUNCE_US = 50000;  // 50ms for button
 
+    /*
+     * Idle time after which the knob counts as "stopped" and the multiplier
+     * resets to 1.0. Without it, resting for a second after a fast spin and
+     * then nudging once would inherit the old multiplier and jump the value
+     * across the range.
+     */
+    static constexpr uint64_t VELOCITY_IDLE_US = 300000;  // 300ms
+
+    /**
+     * @brief Record the timing of one counted step. ISR context.
+     *
+     * IRAM_ATTR and deliberately trivial - two stores, no arithmetic. All the
+     * work happens in getVelocityMultiplier(), on a normal task.
+     */
+    void recordStep(uint64_t now_us);
 
     /**
      * @brief GPIO ISR handler for quadrature transitions.
@@ -689,7 +732,7 @@ private:
      *
      * @warning Runs in ISR context. Keep it short and ISR-safe.
      */
-    
+
     /*
      * -------------------------------------------------------------------------
      * ISR HANDLER - WHY STATIC?
@@ -749,7 +792,7 @@ private:
      * while Flash is busy (very common with WiFi enabled).
      * -------------------------------------------------------------------------
      */
-      // ISR handler - must be static for C-style ISR
+    // ISR handler - must be static for C-style ISR
     static void isrHandler(void* arg);
     // Instance pointer for ISR (since static can't access members directly)
 };

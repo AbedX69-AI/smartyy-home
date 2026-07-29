@@ -157,7 +157,7 @@
 
 #include <esp_err.h>
 #include <esp_log.h>
-#include <esp_attr.h>   /* IRAM_ATTR for the ISR handler */
+#include <esp_attr.h> /* IRAM_ATTR for the ISR handler */
 
 /*
  * -----------------------------------------------------------------------------
@@ -175,7 +175,6 @@
  * 'const' means the value cannot be changed.
  */
 static const char* TAG = "RotaryEncoder";
-
 
 /**
  * @brief Construct a RotaryEncoder instance.
@@ -234,8 +233,9 @@ RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw)
       lastEncoded(0),
       lastButtonState(false),
       lastButtonChangeTime(0),
-      lastRotationTime(0) 
-{
+      lastRotationTime(0),
+      lastStepTime(0),
+      stepIntervalUs(0) {
     /*
      * Constructor body is empty because all initialization
      * is done in the initializer list above.
@@ -249,7 +249,6 @@ RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw)
      * and gives explicit control over when initialization happens.
      */
 }
-
 
 /**
  * @brief Destructor. Removes ISR handlers from GPIO pins.
@@ -288,7 +287,6 @@ RotaryEncoder::~RotaryEncoder() {
     gpio_isr_handler_remove(pinDT);
 }
 
-
 /**
  * @brief Initialize GPIO configuration and attach interrupts.
  *
@@ -318,9 +316,7 @@ bool RotaryEncoder::init() {
      * TAG = "RotaryEncoder" (defined at top of file)
      * %d = format specifier for integers
      */
-    ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d",
-             pinCLK, pinDT, pinSW);
-
+    ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d", pinCLK, pinDT, pinSW);
 
     /*
      * -------------------------------------------------------------------------
@@ -333,7 +329,7 @@ bool RotaryEncoder::init() {
      * The {} initializes all fields to zero/false (safe defaults).
      */
     gpio_config_t rot_conf{};
-    
+
     /*
      * pin_bit_mask: Which pins to configure (as a bitmask)
      * 
@@ -349,13 +345,13 @@ bool RotaryEncoder::init() {
      *     (1ULL << 18) | (1ULL << 19) = bits 18 AND 19 are set
      */
     rot_conf.pin_bit_mask = (1ULL << pinCLK) | (1ULL << pinDT);
-    
+
     /*
      * mode: Input or output?
      * GPIO_MODE_INPUT = We READ from these pins (encoder sends TO us)
      */
     rot_conf.mode = GPIO_MODE_INPUT;
-    
+
     /*
      * pull_up_en: Enable internal pull-up resistor
      * 
@@ -364,13 +360,13 @@ bool RotaryEncoder::init() {
      * Pull-up keeps pin HIGH when encoder switch is open.
      */
     rot_conf.pull_up_en = GPIO_PULLUP_ENABLE;
-    
+
     /*
      * pull_down_en: Disable pull-down (we're using pull-up)
      * Having both would create a voltage divider (bad).
      */
     rot_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    
+
     /*
      * intr_type: When should interrupts fire?
      * 
@@ -381,12 +377,11 @@ bool RotaryEncoder::init() {
      * We need both because the encoder generates both types.
      */
     rot_conf.intr_type = GPIO_INTR_ANYEDGE;
-    
+
     /*
      * Apply the configuration to the pins.
      */
     gpio_config(&rot_conf);
-
 
     /*
      * -------------------------------------------------------------------------
@@ -398,12 +393,11 @@ bool RotaryEncoder::init() {
      */
     gpio_config_t btn_conf{};
     btn_conf.pin_bit_mask = (1ULL << pinSW);
-    btn_conf.mode = GPIO_MODE_INPUT;
-    btn_conf.pull_up_en = GPIO_PULLUP_ENABLE;
+    btn_conf.mode         = GPIO_MODE_INPUT;
+    btn_conf.pull_up_en   = GPIO_PULLUP_ENABLE;
     btn_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    btn_conf.intr_type = GPIO_INTR_DISABLE;  // No interrupt for button
+    btn_conf.intr_type    = GPIO_INTR_DISABLE;  // No interrupt for button
     gpio_config(&btn_conf);
-
 
     /*
      * -------------------------------------------------------------------------
@@ -413,13 +407,13 @@ bool RotaryEncoder::init() {
      * Before watching for CHANGES, we need to know the CURRENT state.
      * This prevents a false transition on the first real change.
      */
-    
+
     /*
      * gpio_get_level() returns 0 or 1 for the pin's current voltage.
      */
     uint8_t clk = gpio_get_level(pinCLK);
     uint8_t dt  = gpio_get_level(pinDT);
-    
+
     /*
      * Combine into a 2-bit state value:
      * 
@@ -441,10 +435,9 @@ bool RotaryEncoder::init() {
      * Initialize timing for debounce.
      * esp_timer_get_time() returns microseconds since boot.
      */
-    uint64_t now = esp_timer_get_time();
+    uint64_t now         = esp_timer_get_time();
     lastButtonChangeTime = now;
-    lastRotationTime = now;
-
+    lastRotationTime     = now;
 
     /*
      * -------------------------------------------------------------------------
@@ -459,7 +452,7 @@ bool RotaryEncoder::init() {
      * The 0 parameter means "use default settings".
      */
     esp_err_t err = gpio_install_isr_service(0);
-    
+
     /*
      * Check for errors, but IGNORE "already installed" error.
      * 
@@ -471,7 +464,6 @@ bool RotaryEncoder::init() {
         ESP_LOGE(TAG, "Failed to install ISR service: %s", esp_err_to_name(err));
         return false;  // Can't continue without ISR service
     }
-
 
     /*
      * -------------------------------------------------------------------------
@@ -490,12 +482,11 @@ bool RotaryEncoder::init() {
      * Inside isrHandler, we cast it back to RotaryEncoder*.
      */
     gpio_isr_handler_add(pinCLK, isrHandler, this);
-    gpio_isr_handler_add(pinDT,  isrHandler, this);
+    gpio_isr_handler_add(pinDT, isrHandler, this);
 
     ESP_LOGI(TAG, "Encoder initialized successfully");
     return true;
 }
-
 
 /**
  * @brief ISR for quadrature transitions.
@@ -540,7 +531,6 @@ bool RotaryEncoder::init() {
  *     5. Use 'volatile' for shared variables
  */
 void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
-    
     /*
      * -------------------------------------------------------------------------
      * RECOVER THE ENCODER POINTER
@@ -554,7 +544,6 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      */
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
 
-
     /*
      * -------------------------------------------------------------------------
      * READ PIN STATES
@@ -567,13 +556,12 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      */
     uint8_t clk = gpio_get_level(encoder->pinCLK);
     uint8_t dt  = gpio_get_level(encoder->pinDT);
-    
+
     /*
      * Combine into 2-bit state: (CLK << 1) | DT
      * Results in: 00, 01, 10, or 11
      */
     uint8_t encoded = (clk << 1) | dt;
-
 
     /*
      * -------------------------------------------------------------------------
@@ -592,7 +580,6 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
     }
     encoder->lastRotationTime = now;
 
-
     /*
      * -------------------------------------------------------------------------
      * BUILD TRANSITION CODE
@@ -609,7 +596,6 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      *         1000 | 0011 = 1011 = 0x0B
      */
     uint8_t sum = (encoder->lastEncoded << 2) | encoded;
-
 
     /*
      * -------------------------------------------------------------------------
@@ -634,16 +620,18 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      * NOTE: We use "position = position + 1" instead of "position++"
      * to avoid a compiler warning about volatile increment being deprecated.
      */
-    
+
     // Clockwise endpoint transitions
     if (sum == 0x0B || sum == 0x04) {
         encoder->position = encoder->position + 1;
+        encoder->recordStep(now);
     }
     // Counter-clockwise endpoint transitions
     else if (sum == 0x0E || sum == 0x01) {
         encoder->position = encoder->position - 1;
+        encoder->recordStep(now);
     }
-    
+
     /*
      * Other sum values are either:
      *     - Invalid (shouldn't happen)
@@ -652,7 +640,6 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      * 
      * We ignore them - no position change.
      */
-
 
     /*
      * -------------------------------------------------------------------------
@@ -663,7 +650,6 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
      */
     encoder->lastEncoded = encoded;
 }
-
 
 /**
  * @brief Get current position.
@@ -688,6 +674,74 @@ int32_t RotaryEncoder::getPosition() const {
     return position;
 }
 
+/*
+ * =============================================================================
+ * VELOCITY TRACKING
+ * =============================================================================
+ *
+ * recordStep() runs inside the ISR, so it is IRAM_ATTR and does nothing but
+ * two stores. All the arithmetic lives in getVelocityMultiplier(), which the
+ * application calls from a normal task.
+ */
+void IRAM_ATTR RotaryEncoder::recordStep(uint64_t now_us) {
+    /*
+     * Interval between the last two *steps*, not the last two interrupts.
+     * A quadrature encoder fires several transitions per detent, so timing
+     * interrupts would measure switch bounce rather than how fast the user is
+     * actually turning the knob.
+     */
+    if (lastStepTime != 0) {
+        stepIntervalUs = now_us - lastStepTime;
+    }
+    lastStepTime = now_us;
+}
+
+float RotaryEncoder::getVelocityMultiplier() const {
+    /*
+     * Snapshot both volatile fields once. The ISR can fire between reads, and
+     * pairing a fresh timestamp with a stale interval would produce a wildly
+     * wrong multiplier for one frame - visible as a brightness jump.
+     */
+    const uint64_t last     = lastStepTime;
+    const uint64_t interval = stepIntervalUs;
+
+    if (last == 0 || interval == 0) {
+        return 1.0f; /* never moved, or only one step so far */
+    }
+
+    /*
+     * If the knob has been still for a while, the user has stopped and the
+     * next turn is a fresh, deliberate one. Without this, resting for a
+     * second and then nudging once would inherit the multiplier from the last
+     * fast spin and jump the value across the range.
+     */
+    const uint64_t now = esp_timer_get_time();
+    if (now - last > VELOCITY_IDLE_US) {
+        return 1.0f;
+    }
+
+    if (interval < 5000)
+        return 10.0f; /* < 5 ms  between steps: flick     */
+    if (interval < 15000)
+        return 6.0f; /* < 15 ms:                fast     */
+    if (interval < 40000)
+        return 3.0f; /* < 40 ms:                quick    */
+    if (interval < 80000)
+        return 1.5f; /* < 80 ms:                moderate */
+    return 1.0f;     /* slower:                 fine     */
+}
+
+int32_t RotaryEncoder::scaledDelta(int32_t raw_delta, int32_t base_step) const {
+    if (raw_delta == 0) {
+        return 0;
+    }
+    const float scaled = static_cast<float>(base_step) * getVelocityMultiplier();
+    int32_t step       = static_cast<int32_t>(scaled + 0.5f);
+    if (step < 1) {
+        step = 1; /* never round a deliberate click down to no movement */
+    }
+    return raw_delta * step;
+}
 
 /**
  * @brief Reset position to zero.
@@ -704,7 +758,6 @@ int32_t RotaryEncoder::getPosition() const {
 void RotaryEncoder::resetPosition() {
     position = 0;
 }
-
 
 /**
  * @brief Set position to a specific value.
@@ -725,7 +778,6 @@ void RotaryEncoder::resetPosition() {
 void RotaryEncoder::setPosition(int32_t pos) {
     position = pos;
 }
-
 
 /**
  * @brief Read raw button state (active-low).
@@ -748,7 +800,6 @@ void RotaryEncoder::setPosition(int32_t pos) {
 bool RotaryEncoder::isButtonPressed() const {
     return gpio_get_level(pinSW) == 0;
 }
-
 
 /**
  * @brief Debounced edge detect for button press.
@@ -787,7 +838,7 @@ bool RotaryEncoder::wasButtonPressed() {
      * Get current button state (true = pressed)
      */
     bool currentState = isButtonPressed();
-    
+
     /*
      * Get current time for debounce comparison
      */
@@ -819,7 +870,7 @@ bool RotaryEncoder::wasButtonPressed() {
      * and when it changed.
      */
     if (currentState != lastButtonState) {
-        lastButtonState = currentState;
+        lastButtonState      = currentState;
         lastButtonChangeTime = now;
     }
 

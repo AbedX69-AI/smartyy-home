@@ -1017,7 +1017,15 @@ static void handleEncoders() {
         last_enc_adj = adj;
         uint32_t tab = lv_tabview_get_tab_active(tab_view);
         if (tab == 1) {  /* Lights tab */
-            int new_level = cached_light_level + adj_delta * BRIGHTNESS_STEP;
+            /*
+             * Velocity-scaled rather than a flat BRIGHTNESS_STEP per detent.
+             * At a fixed step of 5, crossing 0-255 takes 51 clicks, which is
+             * why the knob felt unresponsive. A slow turn still moves 5 so
+             * fine adjustment is intact; a flick moves 50 and crosses the
+             * range in 5. Same idea as a macOS volume slider.
+             */
+            int new_level = cached_light_level +
+                            enc_adj.scaledDelta(adj_delta, BRIGHTNESS_STEP);
             if (new_level < 0) new_level = 0;
             if (new_level > LEVEL_MAX) new_level = LEVEL_MAX;
             cached_light_level = (uint8_t)new_level;
