@@ -79,8 +79,58 @@ export const getDevice = (uid) => request('GET', `/devices/${uid}`);
 export const claimDevice = (claim_code, name, room) =>
   request('POST', '/devices/claim', { claim_code, name: name || null, room: room || null });
 export const patchDevice = (uid, fields) => request('PATCH', `/devices/${uid}`, fields);
-export const sendCommand = (uid, cmd, params = {}) =>
-  request('POST', `/devices/${uid}/command`, { cmd, params });
+
+/* ── offline command queue ──────────────────────────────────────────────
+ * If a command fails because the phone is offline, we stash it and replay it
+ * (in order) once connectivity returns. Network errors surface as a TypeError
+ * from fetch; real API errors (4xx/5xx) carry an .status and are NOT queued. */
+const QUEUE_KEY = 'smartyy_cmdq';
+
+async function loadQueue() {
+  try { return JSON.parse(await AsyncStorage.getItem(QUEUE_KEY)) || []; }
+  catch (e) { return []; }
+}
+async function saveQueue(q) {
+  await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(q));
+}
+export async function queuedCount() { return (await loadQueue()).length; }
+
+export async function sendCommand(uid, cmd, params = {}) {
+  try {
+    return await request('POST', `/devices/${uid}/command`, { cmd, params });
+  } catch (e) {
+    // Only queue genuine connectivity failures, not server rejections.
+    if (e.status === undefined) {
+      const q = await loadQueue();
+      q.push({ uid, cmd, params, ts: Date.now() });
+      await saveQueue(q);
+      return { queued: true, offline: true };
+    }
+    throw e;
+  }
+}
+
+/** Replay queued commands oldest-first. Stops on the first connectivity
+ *  failure (keeps remaining for the next attempt). Returns count flushed. */
+export async function flushQueue() {
+  let q = await loadQueue();
+  let sent = 0;
+  while (q.length) {
+    const item = q[0];
+    try {
+      await request('POST', `/devices/${item.uid}/command`,
+                    { cmd: item.cmd, params: item.params });
+      q = q.slice(1);
+      await saveQueue(q);
+      sent++;
+    } catch (e) {
+      if (e.status === undefined) break;   // still offline — try again later
+      q = q.slice(1);                       // server rejected — drop it
+      await saveQueue(q);
+    }
+  }
+  return sent;
+}
 
 /* ── telemetry (routers/telemetry.py) ───────────────────────────────── */
 export const telemetry = (uid, metric, limit = 50) =>
@@ -93,6 +143,12 @@ export const otaManifest = (deviceType) =>
 /* ── push (routers/push.py) ─────────────────────────────────────────── */
 export const registerPushToken = (expo_token, platform) =>
   request('POST', '/push/register', { expo_token, platform });
+
+/* ── guest access (routers/guests.py) ───────────────────────────────── */
+export const createGuest = (label, device_uids, hours) =>
+  request('POST', '/guests', { label, device_uids, hours });
+export const listGuests = () => request('GET', '/guests');
+export const revokeGuest = (id) => request('DELETE', `/guests/${id}`);
 
 export function healthCheck() {
   return fetch(baseUrl + '/health').then(r => r.json());

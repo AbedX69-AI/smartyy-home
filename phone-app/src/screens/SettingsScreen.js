@@ -1,16 +1,21 @@
 /** Account, backend URL, push-notification status, sign out. */
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, Switch, StyleSheet, ScrollView } from 'react-native';
 import { C, card, btn, btnPrimary, btnText, input } from '../theme';
 import { useApp } from '../state/AppState';
-import { getBaseUrl, setBaseUrl, healthCheck } from '../api/client';
+import { getBaseUrl, setBaseUrl, healthCheck, queuedCount } from '../api/client';
 import { registerForPush } from '../push/notifications';
 
-export default function SettingsScreen() {
-  const { user, signOut, wsUp } = useApp();
+export default function SettingsScreen({ navigation }) {
+  const { user, signOut, wsUp, biometricEnabled, enableBiometric, rate, saveRate } = useApp();
   const [apiUrl, setApiUrl] = useState('');
   const [apiState, setApiState] = useState('…');
   const [pushState, setPushState] = useState('not registered');
+  const [queued, setQueued] = useState(0);
+  const [rateInput, setRateInput] = useState(String(rate));
+
+  useEffect(() => { queuedCount().then(setQueued); }, []);
+  useEffect(() => { setRateInput(String(rate)); }, [rate]);
 
   useEffect(() => { setApiUrl(getBaseUrl()); check(); }, []);
 
@@ -50,6 +55,53 @@ export default function SettingsScreen() {
         <TouchableOpacity style={btnPrimary} onPress={saveApi}>
           <Text style={btnText}>Save</Text>
         </TouchableOpacity>
+      </View>
+
+      <View style={[card, { gap: 8, marginTop: 14 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.label}>Biometric app-lock</Text>
+            <Text style={{ color: C.mute, fontSize: 12, marginTop: 4 }}>
+              Require Face/Touch ID to open the app.
+            </Text>
+          </View>
+          <Switch value={biometricEnabled} onValueChange={enableBiometric}
+            trackColor={{ true: C.teal, false: C.line2 }} thumbColor="#fff" />
+        </View>
+      </View>
+
+      <TouchableOpacity style={[card, { marginTop: 14, flexDirection: 'row', alignItems: 'center' }]}
+        onPress={() => navigation.navigate('Sharing')}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.label}>Guest access</Text>
+          <Text style={{ color: C.mute, fontSize: 12, marginTop: 4 }}>
+            Share time-limited control of specific devices.
+          </Text>
+        </View>
+        <Text style={{ color: C.dim, fontSize: 22 }}>›</Text>
+      </TouchableOpacity>
+
+      <View style={[card, { gap: 8, marginTop: 14 }]}>
+        <Text style={s.label}>Electricity rate (per kWh)</Text>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput style={[input, { flex: 1 }]} value={rateInput} onChangeText={setRateInput}
+            keyboardType="numeric" placeholder="0.30" placeholderTextColor={C.mute} />
+          <TouchableOpacity style={btnPrimary} onPress={() => saveRate(rateInput)}>
+            <Text style={btnText}>Save</Text>
+          </TouchableOpacity>
+        </View>
+        <Text style={{ color: C.mute, fontSize: 11 }}>
+          Used for cost estimates on the Energy tab (needs a metering plug).
+        </Text>
+      </View>
+
+      <View style={[card, { gap: 8, marginTop: 14 }]}>
+        <Text style={s.label}>Offline queue</Text>
+        <Text style={{ color: C.dim, fontSize: 13 }}>
+          {queued > 0
+            ? `${queued} command${queued === 1 ? '' : 's'} waiting — will send when back online.`
+            : 'No pending commands. Commands sent while offline queue here and replay on reconnect.'}
+        </Text>
       </View>
 
       <View style={[card, { gap: 8, marginTop: 14 }]}>

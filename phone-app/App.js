@@ -9,19 +9,44 @@ import { StatusBar } from 'expo-status-bar';
 import { AppProvider, useApp } from './src/state/AppState';
 import { C } from './src/theme';
 import LoginScreen from './src/screens/LoginScreen';
+import LockScreen from './src/screens/LockScreen';
+import HomeScreen from './src/screens/HomeScreen';
+import RoomDetailScreen from './src/screens/RoomDetailScreen';
 import DevicesScreen from './src/screens/DevicesScreen';
 import DeviceDetailScreen from './src/screens/DeviceDetailScreen';
 import ScenesScreen from './src/screens/ScenesScreen';
+import AutomationsScreen from './src/screens/AutomationsScreen';
+import EnergyScreen from './src/screens/EnergyScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
+import SharingScreen from './src/screens/SharingScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
+
+function HomeStack() {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="HomeDash" component={HomeScreen} />
+      <Stack.Screen name="RoomDetail" component={RoomDetailScreen} />
+      <Stack.Screen name="DeviceDetail" component={DeviceDetailScreen} />
+    </Stack.Navigator>
+  );
+}
 
 function DevicesStack() {
   return (
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="DevicesList" component={DevicesScreen} />
       <Stack.Screen name="DeviceDetail" component={DeviceDetailScreen} />
+    </Stack.Navigator>
+  );
+}
+
+function SettingsStack() {
+  return (
+    <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="SettingsMain" component={SettingsScreen} />
+      <Stack.Screen name="Sharing" component={SharingScreen} />
     </Stack.Navigator>
   );
 }
@@ -40,19 +65,22 @@ function Tabs() {
       tabBarInactiveTintColor: C.mute,
       tabBarIcon: ({ color }) => (
         <Text style={{ fontSize: 18, color }}>
-          {{ Devices: '⌂', Scenes: '✦', Settings: '⚙' }[route.name]}
+          {{ Home: '⌂', Devices: '▦', Energy: '📈', Auto: '⚡', Scenes: '✦', Settings: '⚙' }[route.name]}
         </Text>
       ),
     })}>
+      <Tab.Screen name="Home" component={HomeStack} />
       <Tab.Screen name="Devices" component={DevicesStack} />
+      <Tab.Screen name="Energy" component={EnergyScreen} />
+      <Tab.Screen name="Auto" component={AutomationsScreen} />
       <Tab.Screen name="Scenes" component={ScenesScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+      <Tab.Screen name="Settings" component={SettingsStack} />
     </Tab.Navigator>
   );
 }
 
 function Root() {
-  const { booted, user } = useApp();
+  const { booted, user, locked } = useApp();
   if (!booted) {
     return (
       <View style={{ flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' }}>
@@ -60,7 +88,9 @@ function Root() {
       </View>
     );
   }
-  return user ? <Tabs /> : <LoginScreen />;
+  if (!user) return <LoginScreen />;
+  if (locked) return <LockScreen />;
+  return <Tabs />;
 }
 
 export default function App() {

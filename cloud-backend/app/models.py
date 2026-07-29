@@ -30,6 +30,16 @@ class Device(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class GuestGrant(SQLModel, table=True):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    owner_id: int = Field(foreign_key="user.id", index=True)
+    code: str = Field(index=True, unique=True)         # the shareable access code
+    label: str = ""                                    # e.g. "Dog sitter"
+    device_uids: str = ""                              # comma-separated allowed uids
+    expires_at: datetime
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class PushToken(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
@@ -70,6 +80,26 @@ class TokenOut(BaseModel):
 class PushRegisterIn(BaseModel):
     expo_token: str
     platform: str = ""
+
+
+class GuestCreate(BaseModel):
+    label: str = ""
+    device_uids: list[str]
+    hours: int = 24                                    # grant lifetime
+
+
+class GuestOut(BaseModel):
+    id: int
+    code: str
+    label: str
+    device_uids: list[str]
+    expires_at: datetime
+
+
+class GuestCommandIn(BaseModel):
+    uid: str
+    cmd: str
+    params: dict = {}
 
 
 class ProvisionIn(BaseModel):

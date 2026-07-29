@@ -16,7 +16,7 @@ from slowapi import _rate_limit_exceeded_handler
 from .config import settings
 from .database import init_db
 from .ratelimit import limiter
-from .routers import auth, devices, telemetry, ota, ws, push
+from .routers import auth, devices, telemetry, ota, ws, push, guests
 
 log = logging.getLogger("smartyy")
 
@@ -48,6 +48,7 @@ app.include_router(telemetry.router)
 app.include_router(ota.router)
 app.include_router(ws.router)
 app.include_router(push.router)
+app.include_router(guests.router)
 
 
 @app.get("/health", tags=["meta"])
