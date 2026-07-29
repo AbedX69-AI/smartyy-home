@@ -35,29 +35,29 @@ built twice or it would drift.
 
 ## What changed
 
-| Before | After |
-| --- | --- |
-| Devices POST to `admin-panel /api/heartbeat` | Devices talk only to `cloud-backend` |
-| `admin-panel` owns a device table fed by heartbeats | `admin-panel` mirrors `cloud-backend`'s `/fleet` |
-| Device rows keyed on `(installation_id, mac)` | Keyed on `uid`, the system-wide identity |
-| `installation_id` `NOT NULL` | Nullable — a device exists before anyone links it to a site |
-| Auto-ticket on rising `error_count` | Auto-ticket on the online → offline transition |
+| Before                                              | After                                                       |
+| --------------------------------------------------- | ----------------------------------------------------------- |
+| Devices POST to `admin-panel /api/heartbeat`        | Devices talk only to `cloud-backend`                        |
+| `admin-panel` owns a device table fed by heartbeats | `admin-panel` mirrors `cloud-backend`'s `/fleet`            |
+| Device rows keyed on `(installation_id, mac)`       | Keyed on `uid`, the system-wide identity                    |
+| `installation_id` `NOT NULL`                        | Nullable — a device exists before anyone links it to a site |
+| Auto-ticket on rising `error_count`                 | Auto-ticket on the online → offline transition              |
 
 `admin-panel/src/fleet-sync.js` polls `GET /fleet` every 60s (configurable)
 and folds the result into the local mirror.
 
 ## Who owns what
 
-| Data | Owner | Notes |
-| --- | --- | --- |
-| Users, auth for the phone app | cloud-backend | JWT |
-| Device identity, claim codes, device keys | cloud-backend | Secrets never leave it |
-| Telemetry, OTA firmware, push tokens | cloud-backend | |
-| Guest access grants | cloud-backend | |
-| Device liveness / firmware version | cloud-backend | Mirrored into admin-panel |
-| Customers, installations | admin-panel | No representation in cloud-backend |
-| Support tickets, activity log | admin-panel | |
-| Staff accounts | admin-panel | Separate from end-user accounts, deliberately |
+| Data                                      | Owner         | Notes                                         |
+| ----------------------------------------- | ------------- | --------------------------------------------- |
+| Users, auth for the phone app             | cloud-backend | JWT                                           |
+| Device identity, claim codes, device keys | cloud-backend | Secrets never leave it                        |
+| Telemetry, OTA firmware, push tokens      | cloud-backend |                                               |
+| Guest access grants                       | cloud-backend |                                               |
+| Device liveness / firmware version        | cloud-backend | Mirrored into admin-panel                     |
+| Customers, installations                  | admin-panel   | No representation in cloud-backend            |
+| Support tickets, activity log             | admin-panel   |                                               |
+| Staff accounts                            | admin-panel   | Separate from end-user accounts, deliberately |
 
 The mirror is **disposable**. Deleting every row in `admin-panel`'s `devices`
 table loses nothing — the next poll rebuilds it. Only the ops-owned tables
@@ -73,10 +73,10 @@ place.
 
 ## The two service keys
 
-| Key | Header | Grants |
-| --- | --- | --- |
+| Key                     | Header            | Grants                                 |
+| ----------------------- | ----------------- | -------------------------------------- |
 | `SMARTYY_PROVISION_KEY` | `X-Provision-Key` | Mint device identities (manufacturing) |
-| `SMARTYY_FLEET_KEY` | `X-Fleet-Key` | Read fleet state (ops panel) |
+| `SMARTYY_FLEET_KEY`     | `X-Fleet-Key`     | Read fleet state (ops panel)           |
 
 They are **separate on purpose**. The fleet key lives in an internal web app
 and is therefore the more exposed of the two; if it also opened provisioning,

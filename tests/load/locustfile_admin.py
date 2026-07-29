@@ -8,6 +8,7 @@ Simulates:
   * DeviceBrowser — staff reading the mirrored device views
     (device traffic goes to the cloud backend, not here)
 """
+
 from locust import HttpUser, between, task
 
 
@@ -16,8 +17,7 @@ class AdminUser(HttpUser):
     wait_time = between(1.0, 3.0)
 
     def on_start(self):
-        r = self.client.post("/api/login",
-                             json={"username": "admin", "password": "admin123"})
+        r = self.client.post("/api/login", json={"username": "admin", "password": "admin123"})
         self.auth = {"Authorization": f"Bearer {r.json()['token']}"}
 
     @task(4)
@@ -48,12 +48,12 @@ class DeviceBrowser(HttpUser):
     endpoint is gone - devices report to the cloud backend and this panel
     mirrors that state, so the load worth measuring here is reads.
     """
+
     weight = 2
     wait_time = between(2.0, 5.0)
 
     def on_start(self):
-        r = self.client.post("/api/login",
-                             json={"username": "admin", "password": "admin123"})
+        r = self.client.post("/api/login", json={"username": "admin", "password": "admin123"})
         self.auth = {"Authorization": f"Bearer {r.json()['token']}"}
 
     @task
@@ -65,5 +65,4 @@ class DeviceBrowser(HttpUser):
         realistic load on the panel is staff reading, not devices writing.
         """
         self.client.get("/api/devices", headers=self.auth, name="/api/devices")
-        self.client.get("/api/devices?online=1", headers=self.auth,
-                        name="/api/devices?online")
+        self.client.get("/api/devices?online=1", headers=self.auth, name="/api/devices?online")

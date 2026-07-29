@@ -1,4 +1,5 @@
 """User accounts: register, login (JWT), me."""
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel import Session, select
@@ -26,8 +27,11 @@ def register(request: Request, body: RegisterIn, session: Session = Depends(get_
 
 @router.post("/login", response_model=TokenOut)
 @limiter.limit("10/minute")
-def login(request: Request, form: OAuth2PasswordRequestForm = Depends(),
-          session: Session = Depends(get_session)):
+def login(
+    request: Request,
+    form: OAuth2PasswordRequestForm = Depends(),
+    session: Session = Depends(get_session),
+):
     # OAuth2 form uses "username" — we treat it as email.
     user = session.exec(select(User).where(User.email == form.username)).first()
     if not user or not verify_password(form.password, user.hashed_password):

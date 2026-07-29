@@ -27,28 +27,26 @@ const commonRules = {
     // An unused argument is often a signal the signature changed; an unused
     // variable is usually dead code. Both are worth seeing, but a leading
     // underscore is the conventional way to say "deliberately unused".
-    'no-unused-vars': ['error', {
-        argsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-        caughtErrorsIgnorePattern: '^_',
-    }],
+    'no-unused-vars': [
+        'error',
+        {
+            argsIgnorePattern: '^_',
+            varsIgnorePattern: '^_',
+            caughtErrorsIgnorePattern: '^_',
+        },
+    ],
 
     // Promises
     'no-async-promise-executor': 'error',
     'require-atomic-updates': 'warn',
 
     // Style handled by prettier; only keep the rules prettier cannot express.
-    'no-console': 'off',   // this is a server and a set of CLI tools
+    'no-console': 'off', // this is a server and a set of CLI tools
 };
 
 module.exports = [
     {
-        ignores: [
-            '**/node_modules/**',
-            '**/build/**',
-            '**/.expo/**',
-            'website/assets/vendor/**',
-        ],
+        ignores: ['**/node_modules/**', '**/build/**', '**/.expo/**', 'website/assets/vendor/**'],
     },
 
     // ── Node: admin panel server, tools, tests ──────────────────────────────
@@ -124,11 +122,14 @@ module.exports = [
             ...commonRules,
             // JSX components are referenced by the transform, which the base
             // no-unused-vars rule cannot see without the React plugin.
-            'no-unused-vars': ['error', {
-                argsIgnorePattern: '^_',
-                varsIgnorePattern: '^(_|[A-Z])',
-                caughtErrorsIgnorePattern: '^_',
-            }],
+            'no-unused-vars': [
+                'error',
+                {
+                    argsIgnorePattern: '^_',
+                    varsIgnorePattern: '^(_|[A-Z])',
+                    caughtErrorsIgnorePattern: '^_',
+                },
+            ],
         },
     },
 
@@ -154,7 +155,7 @@ module.exports = [
                 requestAnimationFrame: 'readonly',
                 CustomEvent: 'readonly',
                 URLSearchParams: 'readonly',
-                mqtt: 'readonly',   // loaded from CDN
+                mqtt: 'readonly', // loaded from CDN
             },
         },
         rules: commonRules,

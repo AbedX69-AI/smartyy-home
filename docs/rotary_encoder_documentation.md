@@ -23,6 +23,7 @@ A comprehensive guide to understanding the interrupt-driven rotary encoder libra
 This library provides interrupt-driven rotary encoder support for ESP32 microcontrollers. Instead of constantly polling the encoder pins (which wastes CPU cycles and can miss fast rotations), it uses hardware interrupts to detect every state change instantly.
 
 **Key Features:**
+
 - Interrupt-driven rotation detection (no missed steps)
 - Software debouncing for both rotation and button
 - Half-step and full-step mode support
@@ -52,6 +53,7 @@ Physical Encoder:
 ### Quadrature Encoding
 
 The two output pins (CLK/A and DT/B) produce signals that are 90° out of phase. This is called "quadrature encoding" and allows detecting both:
+
 1. **Direction** - which signal leads tells you CW vs CCW
 2. **Position** - count the transitions to track position
 
@@ -75,8 +77,8 @@ When turning counter-clockwise, DT changes before CLK.
 
 At any moment, the two pins form a 2-bit number:
 
-| CLK | DT | State (binary) | Decimal |
-|-----|-----|----------------|---------|
+| CLK | DT  | State (binary) | Decimal |
+| --- | --- | -------------- | ------- |
 | 0   | 0   | 00             | 0       |
 | 0   | 1   | 01             | 1       |
 | 1   | 0   | 10             | 2       |
@@ -105,19 +107,19 @@ class RotaryEncoder {
 private:
     // Pin assignments
     gpio_num_t pinCLK, pinDT, pinSW;
-    
+
     // State tracking (volatile = can change in ISR)
     volatile int32_t position;      // The rotation count
     volatile uint8_t lastEncoded;   // Last CLK+DT state (2 bits)
-    
+
     // Button tracking
     bool lastButtonState;
     uint64_t lastButtonChangeTime;
-    
+
     // Debouncing
     uint64_t lastRotationTime;
     bool halfStepMode;
-    
+
     // ISR infrastructure
     static void isrHandler(void* arg);
     static RotaryEncoder* instance;
@@ -127,12 +129,12 @@ public:
     RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw, bool halfStep);
     ~RotaryEncoder();
     void init();
-    
+
     // Position API
     int32_t getPosition() const;
     void resetPosition();
     void setPosition(int32_t pos);
-    
+
     // Button API
     bool isButtonPressed() const;
     bool wasButtonPressed();
@@ -146,9 +148,9 @@ public:
 ### 1. Constructor
 
 ```cpp
-RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw, bool halfStep) 
+RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw, bool halfStep)
     : pinCLK(clk),           // Store pin A
-      pinDT(dt),             // Store pin B  
+      pinDT(dt),             // Store pin B
       pinSW(sw),             // Store button pin
       position(0),           // Start at position 0
       lastEncoded(0),        // Initial encoder state
@@ -206,6 +208,7 @@ The button doesn't need interrupts - it changes slowly (human speed) and we poll
 Before enabling interrupts, capture the current encoder state. This prevents false triggers on startup.
 
 The expression `(clk << 1) | dt` combines two 1-bit values into one 2-bit value:
+
 - If CLK=1, DT=0: `(1 << 1) | 0 = 10 binary = 2`
 - If CLK=0, DT=1: `(0 << 1) | 1 = 01 binary = 1`
 
@@ -253,6 +256,7 @@ This creates a 4-bit number encoding "where we were" and "where we are now":
 ```
 
 **Example:** If we were at CLK=1,DT=1 (state 11=3) and now CLK=1,DT=0 (state 10=2):
+
 - `sum = (0b11 << 2) | 0b10 = 0b1110 = 14 = 0x0E`
 
 ### Full-Step Mode (halfStepMode = false)
@@ -271,7 +275,7 @@ else if (sum == 0b1110 || sum == 0b0111 || sum == 0b0001 || sum == 0b1000) {
 **The transition table:**
 
 | Transition | Binary | Hex  | Direction |
-|------------|--------|------|-----------|
+| ---------- | ------ | ---- | --------- |
 | 11→01      | 1101   | 0x0D | CW        |
 | 01→00      | 0100   | 0x04 | CW        |
 | 00→10      | 0010   | 0x02 | CW        |
@@ -312,7 +316,7 @@ if (encoder->halfStepMode) {
     if (sum == 0x0B) {           // 10→11: CW final transition
         encoder->position++;
     }
-    else if (sum == 0x0E) {      // 11→10: CCW final transition  
+    else if (sum == 0x0E) {      // 11→10: CCW final transition
         encoder->position--;
     }
 }
@@ -364,6 +368,7 @@ volatile uint8_t lastEncoded;
 ```
 
 The `volatile` keyword tells the compiler: "This variable can change at any time, outside normal program flow." Without it, the compiler might:
+
 - Cache `position` in a register and never see ISR updates
 - Optimize away "redundant" reads of the variable
 
@@ -389,7 +394,7 @@ Returns the instantaneous button state. The button pulls the pin LOW when presse
 bool RotaryEncoder::wasButtonPressed() {
     bool currentState = isButtonPressed();
     uint64_t now = esp_timer_get_time();
-    
+
     // Ignore changes within 50ms of last change
     if (now - lastButtonChangeTime < 50000) {
         return false;
@@ -401,23 +406,25 @@ bool RotaryEncoder::wasButtonPressed() {
 ```cpp
     // Detect rising edge: was NOT pressed, now IS pressed
     bool pressed = (currentState && !lastButtonState);
-    
+
     // Update state tracking
     if (currentState != lastButtonState) {
         lastButtonState = currentState;
         lastButtonChangeTime = now;
     }
-    
+
     return pressed;
 }
 ```
 
 **Edge detection**: We only return `true` on the transition from "not pressed" to "pressed". This means:
+
 - Holding the button doesn't repeatedly return true
 - Releasing the button doesn't return true
 - Only the initial press triggers
 
 **State diagram:**
+
 ```
                     wasButtonPressed()
            returns false    │     returns TRUE
@@ -449,6 +456,7 @@ RotaryEncoder encoder(CLK, DT, SW, true);
 ```
 
 **How to know which to use:**
+
 1. Try full-step mode first
 2. If you get 2 counts per click, switch to half-step
 3. If you get 0.5 counts per click (skipped clicks), you might have a different encoder type
@@ -477,7 +485,8 @@ In `encoder.h`:
 
 **Cause**: Debounce time too long, or wrong transition values for your encoder.
 
-**Solution**: 
+**Solution**:
+
 1. Reduce `ROTATION_DEBOUNCE_US` from 1000 to 500 or lower
 2. Use the debug logging to identify your encoder's actual transition patterns
 
@@ -565,7 +574,7 @@ Hardware Interrupt (CLK or DT edge)
 This library uses a classic quadrature decoding approach with these key elements:
 
 1. **Hardware interrupts** catch every pin transition instantly
-2. **4-bit transition codes** encode "from state" and "to state" 
+2. **4-bit transition codes** encode "from state" and "to state"
 3. **Lookup tables** map transitions to direction
 4. **Software debouncing** filters electrical noise
 5. **Volatile variables** ensure ISR-to-mainloop communication
@@ -573,26 +582,16 @@ This library uses a classic quadrature decoding approach with these key elements
 
 The `halfStepMode` flag accommodates different encoder hardware by selecting which transitions increment the position counter.
 
-
-
-
-
-
-
-
-
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#######################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#####################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
-
-
-i want u to tell me what is ISR from 0 and the whole story simplified 
+i want u to tell me what is ISR from 0 and the whole story simplified
 and what is interrupt and polling idk anything about them
 and what is 'this' ,what does static means,whatis free function and static function and static variable
-please detailed and simplified 
-    instance = this;  // Store 'this' pointer for ISR access
+please detailed and simplified
+instance = this; // Store 'this' pointer for ISR access
 }
-```
+
+````
 
 **Why `instance = this`?**
 
@@ -608,7 +607,7 @@ what is ESP_ERR_INVALID_STATE and why did we ignore it and should we keep ignori
 ESP-IDF has a single ISR service that dispatches to individual handlers. It only needs to be installed once - subsequent calls return `ESP_ERR_INVALID_STATE` (which we ignore).
 
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
-what is isrHandler and 'this'??? 
+what is isrHandler and 'this'???
 what is this function do gpio_isr_handler_add?
 
 
@@ -617,21 +616,19 @@ what is this function do gpio_isr_handler_add?
     gpio_isr_handler_add(pinCLK, isrHandler, (void*)this);
     gpio_isr_handler_add(pinDT, isrHandler, (void*)this);
 }
-```
+````
+
 Now, whenever CLK or DT changes, `isrHandler` gets called with `this` as the argument.
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
-
 what is this line of code can u tell me each element of it??
-like what is << and what is | and -> 
+like what is << and what is | and ->
 and what does it do??
 uint8_t sum = (encoder->lastEncoded << 2) | encoded;
 
-
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-what is the 0b and for every 4 bit there is i think 2^4 which is 16 possibilty why do we have here only 8 
+what is the 0b and for every 4 bit there is i think 2^4 which is 16 possibilty why do we have here only 8
 and how to know when is there full/half step??
 what determines that?
 cuz i put the same code on on micro controlled and it was giving one step per click...and i tried another microcontroller it gave me 2 steps per click... meaning it might be amicrocontroller problem and not encoder problem how to know what is wrong /how to fix it /what is happening ..etc
@@ -647,10 +644,8 @@ else if (sum == 0b1110 || sum == 0b0111 || sum == 0b0001 || sum == 0b1000) {
 
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
 but with the code i provided u earlier it was giving me 1 step every other click or detent meaning when i detent it the first time nothing happens but the secound tim it tells me it had a step
-so i think there is something wrong again i want u to explain to me how things work comprehinsivly long detailed 
-
+so i think there is something wrong again i want u to explain to me how things work comprehinsivly long detailed
 
 ## Half-Step Mode (halfStepMode = true)
 
@@ -661,7 +656,7 @@ if (encoder->halfStepMode) {
     if (sum == 0x0B) {           // 10→11: CW final transition
         encoder->position++;
     }
-    else if (sum == 0x0E) {      // 11→10: CCW final transition  
+    else if (sum == 0x0E) {      // 11→10: CCW final transition
         encoder->position--;
     }
 }
@@ -669,17 +664,10 @@ if (encoder->halfStepMode) {
 
 This prevents double-counting - you get exactly 1 count per detent click.
 
-
-
-
-
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
 i think this should be 15 to 35 ms ... since its hard for humans to do even 10 clicks per secound which is 100ms so and its better to ignore lots of things but 15-35 is good right?
-tell me whats right and wrong about my theory 
-
-
+tell me whats right and wrong about my theory
 
 ```cpp
     uint64_t now = esp_timer_get_time();
@@ -691,20 +679,13 @@ tell me whats right and wrong about my theory
 
 **Software debouncing**: Mechanical contacts "bounce" - they don't transition cleanly from 0 to 1, they oscillate briefly. By ignoring interrupts within 1ms (1000 microseconds) of the last one, we filter out bounce.
 
-
-
-
-
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
 didnt understand what all this.... also explain to me what and how Debouncing
 also was the last question about the button or the rotation?
-cuz button is  around 10 clicks per sec but rotations are way more so i think it was a mistake of a theory 
+cuz button is around 10 clicks per sec but rotations are way more so i think it was a mistake of a theory
 
-i need explaination of what every line of this code does 
-
-
-
+i need explaination of what every line of this code does
 
 ## Button Debouncing
 
@@ -724,7 +705,7 @@ Returns the instantaneous button state. The button pulls the pin LOW when presse
 bool RotaryEncoder::wasButtonPressed() {
     bool currentState = isButtonPressed();
     uint64_t now = esp_timer_get_time();
-    
+
     // Ignore changes within 50ms of last change
     if (now - lastButtonChangeTime < 50000) {
         return false;
@@ -736,23 +717,25 @@ bool RotaryEncoder::wasButtonPressed() {
 ```cpp
     // Detect rising edge: was NOT pressed, now IS pressed
     bool pressed = (currentState && !lastButtonState);
-    
+
     // Update state tracking
     if (currentState != lastButtonState) {
         lastButtonState = currentState;
         lastButtonChangeTime = now;
     }
-    
+
     return pressed;
 }
 ```
 
 **Edge detection**: We only return `true` on the transition from "not pressed" to "pressed". This means:
+
 - Holding the button doesn't repeatedly return true
 - Releasing the button doesn't return true
 - Only the initial press triggers
 
 **State diagram:**
+
 ```
                     wasButtonPressed()
            returns false    │     returns TRUE
@@ -769,18 +752,7 @@ bool RotaryEncoder::wasButtonPressed() {
 
 ---
 
-
-
-
-
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
-
-
-
-
-
-
-
 
 wait so i manually after testing i should choose which i want to use?
 
@@ -799,21 +771,14 @@ RotaryEncoder encoder(CLK, DT, SW, true);
 ```
 
 **How to know which to use:**
+
 1. Try full-step mode first
 2. If you get 2 counts per click, switch to half-step
 3. If you get 0.5 counts per click (skipped clicks), you might have a different encoder type
 
-
-
 ####################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
-
-
 i love this tho i need further explainations and more of these in details
-
-
-
 
 ## Common Issues & Solutions
 
@@ -827,7 +792,8 @@ i love this tho i need further explainations and more of these in details
 
 **Cause**: Debounce time too long, or wrong transition values for your encoder.
 
-**Solution**: 
+**Solution**:
+
 1. Reduce `ROTATION_DEBOUNCE_US` from 1000 to 500 or lower
 2. Use the debug logging to identify your encoder's actual transition patterns
 
@@ -845,57 +811,7 @@ i love this tho i need further explainations and more of these in details
 
 ---
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#######################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#####################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
-
-
-
-
-
-
-
-
-
 
 This is a lot of great questions! Let me answer each one in detail with simple language and examples.
 
@@ -935,14 +851,15 @@ You don't waste time checking. The doorbell "interrupts" whatever you're doing.
 ### In Code Terms
 
 **Polling example:**
+
 ```cpp
 while(1) {
     // Check encoder EVERY loop iteration
     int clk = gpio_get_level(PIN_CLK);  // Are you there?
     int dt = gpio_get_level(PIN_DT);    // Are you there?
-    
+
     // Process...
-    
+
     vTaskDelay(10);  // Wait, then check again
 }
 ```
@@ -950,6 +867,7 @@ while(1) {
 Problem: If you turn the encoder VERY fast, and the delay is too long, you miss some turns!
 
 **Interrupt example:**
+
 ```cpp
 // This function runs AUTOMATICALLY when the pin changes
 void IRAM_ATTR isrHandler(void* arg) {
@@ -960,7 +878,7 @@ void IRAM_ATTR isrHandler(void* arg) {
 void app_main() {
     // Tell ESP32: "When CLK pin changes, call isrHandler"
     gpio_isr_handler_add(PIN_CLK, isrHandler, NULL);
-    
+
     while(1) {
         // Main loop can do other things
         // Encoder is handled automatically!
@@ -995,7 +913,7 @@ Think of it like pointing at yourself.
 ```cpp
 class Dog {
     string name;
-    
+
     void introduce() {
         // 'this' points to the dog object calling this function
         printf("My name is %s", this->name);
@@ -1023,7 +941,7 @@ A regular function inside a class can use `this`:
 ```cpp
 class Encoder {
     int position;
-    
+
     void increment() {
         this->position++;  // I can access MY position
         // or just:
@@ -1039,12 +957,12 @@ A **static function** belongs to the CLASS, not to any specific object. It has N
 ```cpp
 class Encoder {
     int position;  // Each encoder has its own position
-    
+
     // Regular function - has 'this', can access position
     void increment() {
         position++;  // Works! I know which encoder I am
     }
-    
+
     // Static function - NO 'this', belongs to the class itself
     static void staticFunction() {
         position++;  // ERROR! Which encoder's position? I don't know!
@@ -1053,7 +971,7 @@ class Encoder {
 };
 ```
 
-**Analogy**: 
+**Analogy**:
 
 - Regular function = "My name is Rex" (each dog knows its own name)
 - Static function = "Dogs have 4 legs" (true for ALL dogs, not about any specific dog)
@@ -1092,6 +1010,7 @@ Encoder enc2;  // enc2 has its own 'position'
 ```
 
 **Analogy**:
+
 - `position` = Each person has their own phone number
 - `totalEncoders` = There's ONE world population count shared by everyone
 
@@ -1102,15 +1021,16 @@ Now we can understand the problem!
 **The Problem:**
 
 ESP-IDF requires ISRs to be either:
+
 1. Free functions (not in any class), OR
 2. Static functions (no `this`)
- 
+
 But we NEED to access `position`, which belongs to a specific encoder object!
 
 ```cpp
 class RotaryEncoder {
     int position;  // We need to change THIS
-    
+
     // ISR MUST be static (ESP-IDF requirement)
     static void isrHandler(void* arg) {
         // PROBLEM: I'm static, I have no 'this'
@@ -1127,15 +1047,15 @@ Store `this` in a static variable that the ISR can access:
 ```cpp
 class RotaryEncoder {
     int position;
-    
+
     // Static variable - shared, accessible from static functions
     static RotaryEncoder* instance;
-    
+
     RotaryEncoder() {
         instance = this;  // Save "myself" in the shared variable
         // Now 'instance' points to this encoder object
     }
-    
+
     static void isrHandler(void* arg) {
         // I can't use 'this', but I CAN use 'instance'!
         instance->position++;  // Works! instance points to the encoder
@@ -1197,6 +1117,7 @@ Imagine a post office in a small town:
 **"Dispatch"** = to send something to the right place
 
 The ISR Service is like the post office:
+
 1. ALL interrupts go to the ISR service first
 2. The service looks at which pin caused it
 3. It "dispatches" (sends) it to the right handler function
@@ -1256,6 +1177,7 @@ We ignore `ESP_ERR_INVALID_STATE` because:
 ### Should we keep ignoring it?
 
 **Yes!** It's the correct approach. You only care about REAL failures, like:
+
 - `ESP_ERR_NO_MEM` - not enough memory
 - `ESP_ERR_NOT_FOUND` - hardware problem
 
@@ -1294,7 +1216,7 @@ void IRAM_ATTR isrHandler(void* arg) {
     // 'arg' contains what we passed: (void*)this
     // Convert it back to an encoder pointer:
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+
     // Now we can access the encoder!
     encoder->position++;
 }
@@ -1372,13 +1294,14 @@ After << 2:
 ```
 
 **Example:**
+
 ```
 lastEncoded = 3 (binary: 11)
 
 lastEncoded << 2:
   Step 1: Start with    0000 0011
   Step 2: Shift left 2: 0000 1100
-  
+
 Result: 12
 ```
 
@@ -1391,7 +1314,7 @@ Combines two numbers bit by bit. If EITHER bit is 1, result is 1.
 | 0000 0010  (2)
 -----------
   0000 1110  (14)
-  
+
 Bit by bit:
   1|0=1, 1|0=1, 0|1=1, 0|0=0
 ```
@@ -1405,6 +1328,7 @@ uint8_t sum = (encoder->lastEncoded << 2) | encoded;
 **Purpose:** Combine the OLD state and NEW state into one number.
 
 **Example:**
+
 ```
 lastEncoded = 3 (binary: 11) ← OLD state: CLK=1, DT=1
 encoded = 2 (binary: 10)     ← NEW state: CLK=1, DT=0
@@ -1443,6 +1367,7 @@ It's a prefix that means "this number is in binary."
 ```
 
 Prefixes:
+
 - `0b` = binary (base 2)
 - `0x` = hexadecimal (base 16)
 - No prefix = decimal (base 10)
@@ -1474,6 +1399,7 @@ State 11 can only go to → 01 or 10 (one bit changes)
 Also, "no change" transitions (00→00, 01→01, etc.) don't count as movement.
 
 So out of 16 combinations:
+
 - 4 are "no change" (ignored)
 - 4 are "impossible" (ignored)
 - 4 are clockwise
@@ -1488,6 +1414,7 @@ That's why we only check for 8 specific values!
 Different encoder models have different internal designs:
 
 **Full-step encoder:**
+
 ```
 One "click" (detent) = 4 state transitions
 
@@ -1500,6 +1427,7 @@ One "click" (detent) = 4 state transitions
 ```
 
 **Half-step encoder:**
+
 ```
 One "click" (detent) = 2 state transitions
 
@@ -1531,19 +1459,23 @@ ESP_EARLY_LOGI(TAG, "Transition: old=%d%d new=%d%d sum=0x%02X", ...);
 When you turn the encoder ONE click, see what transitions print:
 
 **Full-step encoder (one click):**
+
 ```
 Transition: old=11 new=01 sum=0x0D
 Transition: old=01 new=00 sum=0x04
 Transition: old=00 new=10 sum=0x02
 Transition: old=10 new=11 sum=0x0B
 ```
+
 (4 transitions per click)
 
 **Half-step encoder (one click):**
+
 ```
 Transition: old=11 new=01 sum=0x0D
 Transition: old=01 new=11 sum=0x07
 ```
+
 (2 transitions per click, and it bounces back!)
 
 ### How to fix it:
@@ -1552,9 +1484,9 @@ Transition: old=01 new=11 sum=0x07
 2. **Turn encoder ONE click slowly**
 3. **Count how many transitions print**
 4. **Set the mode accordingly:**
-   - 4 transitions per click → use `halfStepMode = false`
-   - 2 transitions per click → use `halfStepMode = true`
-   - Other patterns → you might need custom transition values
+    - 4 transitions per click → use `halfStepMode = false`
+    - 2 transitions per click → use `halfStepMode = true`
+    - Other patterns → you might need custom transition values
 
 ---
 
@@ -1565,6 +1497,7 @@ Transition: old=01 new=11 sum=0x07
 You said: "It gives me 1 step every OTHER click"
 
 This means:
+
 ```
 Click 1: Nothing happens
 Click 2: Position changes by 1
@@ -1626,21 +1559,21 @@ Add this debug code and watch what happens:
 ```cpp
 void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+
     uint8_t clk = gpio_get_level(encoder->pinCLK);
     uint8_t dt = gpio_get_level(encoder->pinDT);
     uint8_t encoded = (clk << 1) | dt;
     uint8_t sum = (encoder->lastEncoded << 2) | encoded;
-    
+
     // ALWAYS print, don't skip anything
-    ESP_EARLY_LOGI("ISR", "sum=0x%02X old=%d%d new=%d%d", 
+    ESP_EARLY_LOGI("ISR", "sum=0x%02X old=%d%d new=%d%d",
         sum,
-        (encoder->lastEncoded >> 1) & 1, 
+        (encoder->lastEncoded >> 1) & 1,
         encoder->lastEncoded & 1,
         clk, dt);
-    
+
     encoder->lastEncoded = encoded;
-    
+
     // Don't update position yet - just observe!
 }
 ```
@@ -1676,6 +1609,7 @@ For **ROTATION**, it's different:
 **Example: Spinning fast**
 
 If you spin and hit 20 clicks per second:
+
 - 20 clicks × 4 transitions = 80 transitions per second
 - 1 second ÷ 80 = 12.5ms between transitions
 
@@ -1686,6 +1620,7 @@ If debounce is 15ms, you'd MISS transitions!
 Encoder bounce is VERY short - typically 0.5ms to 2ms.
 
 So 1ms (1000 microseconds) is actually a good balance:
+
 - Long enough to filter bounce (which is < 1ms)
 - Short enough to catch fast spinning (12ms+ between real transitions)
 
@@ -1719,12 +1654,12 @@ When you press a button, the metal contacts don't connect cleanly. They "bounce"
 
 ```
 What you think happens:     What ACTUALLY happens:
-                            
+
      ┃                           ┃ ╭╮╭╮╭─
      ┃                           ┃ │││││
 ─────┛                      ─────┛ ╯╰╯╰╯
     Press                       Press
-    
+
 One clean                   Multiple rapid
 transition                  on/off/on/off
 ```
@@ -1736,12 +1671,14 @@ Without debouncing, one press might register as 5-10 presses!
 ```cpp
 bool RotaryEncoder::isButtonPressed() const {
 ```
+
 - `bool` = returns true or false
 - `const` = this function doesn't change anything in the object
 
 ```cpp
     return gpio_get_level(pinSW) == 0;
 ```
+
 - `gpio_get_level(pinSW)` = read the pin voltage (returns 0 or 1)
 - `== 0` = check if it equals zero
 - Button is "active LOW" = pressing it connects to ground (0V)
@@ -1750,10 +1687,10 @@ bool RotaryEncoder::isButtonPressed() const {
 
 ```
 Not pressed:           Pressed:
-                       
+
     3.3V                   3.3V
      │                      │
-     ├─── Pull-up          ├─── Pull-up  
+     ├─── Pull-up          ├─── Pull-up
      │    resistor         │    resistor
      │                      │
 Pin ─┤                 Pin ─┤
@@ -1771,11 +1708,13 @@ Pin reads: HIGH (1)    Pin reads: LOW (0)
 bool RotaryEncoder::wasButtonPressed() {
     bool currentState = isButtonPressed();
 ```
+
 - Get the current button state (true = pressed, false = not pressed)
 
 ```cpp
     uint64_t now = esp_timer_get_time();
 ```
+
 - Get current time in microseconds (very precise clock)
 - `uint64_t` = big number that can hold microseconds since boot
 
@@ -1784,6 +1723,7 @@ bool RotaryEncoder::wasButtonPressed() {
         return false;
     }
 ```
+
 - Calculate how long since the last state change
 - If less than 50,000 microseconds (50ms), ignore this check
 - This filters out the "bounce" - rapid fake changes
@@ -1791,14 +1731,15 @@ bool RotaryEncoder::wasButtonPressed() {
 ```cpp
     bool pressed = (currentState && !lastButtonState);
 ```
+
 This is the "edge detection" logic:
 
-| currentState | lastButtonState | !lastButtonState | && Result | Meaning |
-|--------------|-----------------|------------------|-----------|---------|
-| false | false | true | false | Not pressed, wasn't pressed |
-| false | true | false | false | Not pressed, WAS pressed (released) |
-| true | false | true | **true** | **Pressed NOW, wasn't before!** |
-| true | true | false | false | Still holding button |
+| currentState | lastButtonState | !lastButtonState | && Result | Meaning                             |
+| ------------ | --------------- | ---------------- | --------- | ----------------------------------- |
+| false        | false           | true             | false     | Not pressed, wasn't pressed         |
+| false        | true            | false            | false     | Not pressed, WAS pressed (released) |
+| true         | false           | true             | **true**  | **Pressed NOW, wasn't before!**     |
+| true         | true            | false            | false     | Still holding button                |
 
 Only returns `true` when: "Button is pressed AND it wasn't pressed before"
 
@@ -1808,6 +1749,7 @@ Only returns `true` when: "Button is pressed AND it wasn't pressed before"
         lastButtonChangeTime = now;
     }
 ```
+
 - If state changed (press OR release), update our tracking variables
 - Remember the new state
 - Remember WHEN it changed (for debounce timing)
@@ -1816,6 +1758,7 @@ Only returns `true` when: "Button is pressed AND it wasn't pressed before"
     return pressed;
 }
 ```
+
 - Return whether a NEW press just happened
 
 ### Visual Timeline:
@@ -1891,6 +1834,7 @@ Because the encoder doesn't tell us "I'm half-step." We can only see pin states.
 ### Problem: Counts by 2 or 4 per click
 
 **What you see:**
+
 ```
 Turn 1 click → Position jumps from 0 to 2 (or 4)
 ```
@@ -1914,6 +1858,7 @@ States: 00 → 01 → 11 → 10 → 00 → 01 → 11 → 10 → 00
 ### Problem: Erratic counting / missed steps
 
 **What you see:**
+
 ```
 Turn right → 1, 2, 3, 2, 4, 5, 4, 6  (jumps backward sometimes)
 or
@@ -1930,17 +1875,19 @@ Turn right → 1, _, 3, _, 5, _, 7    (skips numbers)
 
 ```cpp
 // Add this to see EVERY interrupt
-ESP_EARLY_LOGI("ISR", "CLK=%d DT=%d sum=0x%02X pos=%ld", 
+ESP_EARLY_LOGI("ISR", "CLK=%d DT=%d sum=0x%02X pos=%ld",
     clk, dt, sum, encoder->position);
 ```
 
 Watch the output:
+
 - If you see weird sums (like 0x00, 0x05, 0x0A, 0x0F), there's noise
 - If valid sums appear but position is wrong, transition values need adjusting
 
 ### Problem: Crashes when turning encoder
 
 **What you see:**
+
 ```
 Guru Meditation Error: Core 0 panic'ed (Cache disabled but cached memory region accessed)
 ```
@@ -1972,6 +1919,7 @@ ESP_EARLY_LOGI(TAG, "...");
 ### Problem: Button triggers multiple times
 
 **What you see:**
+
 ```
 Press button once → "PRESSED" prints 3 times
 ```
@@ -1994,6 +1942,7 @@ if (now - lastButtonChangeTime < 100000) {  // 100,000 microseconds = 100ms
 ### Problem: Position only changes every other click
 
 **What you see:**
+
 ```
 Click 1: Position stays at 0
 Click 2: Position becomes 1
@@ -2026,48 +1975,39 @@ if (encoder->halfStepMode) {
 
 ## Summary Table
 
-| Concept | Simple Explanation |
-|---------|-------------------|
-| Polling | Repeatedly checking "is it done yet?" |
-| Interrupt | Getting notified when something happens |
-| ISR | The function that runs when interrupt happens |
-| `this` | "Myself" - the current object |
-| Static function | Belongs to the class, not any object. No `this`. |
-| Static variable | Shared by all objects of the class |
-| `<<` | Shift bits left |
-| `\|` | Combine bits (OR) |
-| `->` | Access member through a pointer |
-| `0b` | Binary number prefix |
-| Debouncing | Ignoring rapid fake changes from mechanical bounce |
-| Half-step | Count at every detent (fewer transitions) |
-| Full-step | Count more transitions per detent |
+| Concept         | Simple Explanation                                 |
+| --------------- | -------------------------------------------------- |
+| Polling         | Repeatedly checking "is it done yet?"              |
+| Interrupt       | Getting notified when something happens            |
+| ISR             | The function that runs when interrupt happens      |
+| `this`          | "Myself" - the current object                      |
+| Static function | Belongs to the class, not any object. No `this`.   |
+| Static variable | Shared by all objects of the class                 |
+| `<<`            | Shift bits left                                    |
+| `\|`            | Combine bits (OR)                                  |
+| `->`            | Access member through a pointer                    |
+| `0b`            | Binary number prefix                               |
+| Debouncing      | Ignoring rapid fake changes from mechanical bounce |
+| Half-step       | Count at every detent (fewer transitions)          |
+| Full-step       | Count more transitions per detent                  |
 
 ---
 
 Do you want me to help you debug your specific encoder by looking at the transition patterns? We could modify the code to log everything and figure out exactly what values YOUR encoder produces!
 
-
-
-
-
-
-
-
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#######################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#####################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
-
-
-
 
 didnt understand this
 so .... if pinCLK changed from high to low or low to high .... the esp calls isrHandler and give it 'this' as an argument?.... but again in this situation what is this? the current position of pinCLK or what?
 
 gpio_isr_handler_add(pinCLK, isrHandler, (void*)this);
-│                    │       │           │
-│                    │       │           └─ Argument to pass to the handler
-│                    │       └─ The function to call
-│                    └─ Which pin to watch
+│ │ │ │
+│ │ │ └─ Argument to pass to the handler
+│ │ └─ The function to call
+│ └─ Which pin to watch
 └─ "Add a handler for GPIO interrupts"
-```
+
+````
 
 ### In plain English:
 
@@ -2088,18 +2028,12 @@ The handler function receives a generic pointer (`void*`). We pass `this` so the
 ```cpp
 // When CLK changes, ESP32 does this internally:
 isrHandler((void*)this);  // Calls your function with your argument
-```
-
-
-
+````
 
 this next function didnt understand the logic of it...we take the argumen as a pointer which is 'this' which i still dont know what was 'this'
-and then do whatttt in this line?     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
+and then do whatttt in this line? RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
 
-
-
-also explain deeply what is iram_attr 
-
+also explain deeply what is iram_attr
 
 ### Inside the handler:
 
@@ -2108,7 +2042,7 @@ void IRAM_ATTR isrHandler(void* arg) {
     // 'arg' contains what we passed: (void*)this
     // Convert it back to an encoder pointer:
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+
     // Now we can access the encoder!
     encoder->position++;
 }
@@ -2143,11 +2077,9 @@ void IRAM_ATTR isrHandler(void* arg) {
 
 ---
 
-
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
-what is _t i still dont understand 
+what is _t i still dont understand
 
 ### `uint8_t`
 
@@ -2155,47 +2087,27 @@ what is _t i still dont understand
 - `8` = 8 bits
 - `_t` = "type"
 
-
-explain this further  idk coding yet im trying to learn
+explain this further idk coding yet im trying to learn
 The `->` is used when you have a POINTER to an object:
-
-
-
 
 ### `<< 2` (Left Shift)
 
 This moves all the bits LEFT by 2 positions, filling with zeros.
 
-
 alright what are the other bit menipulation stuff?
-like rotate and stuff and  explain them to me
+like rotate and stuff and explain them to me
 
-
-also u said this is or| then what is this||??? what are the diffrence  and since we're  on this topic explain & and && and maybe if there are xor nand or whatever else there is
+also u said this is or| then what is this||??? what are the diffrence and since we're on this topic explain & and && and maybe if there are xor nand or whatever else there is
 
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
 
-
-
-
 u kept blaming the encoder .... but throgh all the process i didnt change the encoder ...
-so the story is like this... i put c6 s3 wroom and 32d boards they all worked fine one click one step ... then i put the c6 seeed and now every one click 2 steps so i asked claude in a different convo to fix it in the code and then it was giving 2 steps every other click meaning  the first click nothing the secound click 2 steps and lastly i told it to fix it again and gave me this code which is the code i provided u but now what it does is one step every other click but i didnt change the encoder hardware nor the connection so i think its a code problem and not encoder problem and what i cant understand yet how can the same code work on one micrcontroller and doesnt on anothe ... its weird also is the c6 seeed processor faster than the c6/32d/s3 wroom ???will that be a case or is it slower or what ???
-
+so the story is like this... i put c6 s3 wroom and 32d boards they all worked fine one click one step ... then i put the c6 seeed and now every one click 2 steps so i asked claude in a different convo to fix it in the code and then it was giving 2 steps every other click meaning the first click nothing the secound click 2 steps and lastly i told it to fix it again and gave me this code which is the code i provided u but now what it does is one step every other click but i didnt change the encoder hardware nor the connection so i think its a code problem and not encoder problem and what i cant understand yet how can the same code work on one micrcontroller and doesnt on anothe ... its weird also is the c6 seeed processor faster than the c6/32d/s3 wroom ???will that be a case or is it slower or what ???
 
 **You need to figure out YOUR encoder's actual pattern.**
 
-
-
-
-
-
-
-
-
-
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
 ###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$###############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#######################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#############################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$#####################################$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$$
-
 
 Let me answer each of your questions in detail!
 
@@ -2343,10 +2255,10 @@ Timeline:
     ▼               ▼
   Flash is        Interrupt happens!
   busy with       ISR tries to run...
-  WiFi stuff      
+  WiFi stuff
                   If ISR is in Flash: 💥 CRASH!
                   (Can't read from busy flash)
-                  
+
                   If ISR is in IRAM: ✓ Works!
                   (IRAM is always available)
 ```
@@ -2388,15 +2300,15 @@ It doesn't DO anything special - it's just part of the name, like how some peopl
 
 ### Common types:
 
-| Type | Meaning | Range |
-|------|---------|-------|
-| `uint8_t` | 8 bits, no negative | 0 to 255 |
-| `int8_t` | 8 bits, with negative | -128 to 127 |
-| `uint16_t` | 16 bits, no negative | 0 to 65,535 |
-| `int16_t` | 16 bits, with negative | -32,768 to 32,767 |
-| `uint32_t` | 32 bits, no negative | 0 to ~4 billion |
-| `int32_t` | 32 bits, with negative | ~-2 billion to ~2 billion |
-| `uint64_t` | 64 bits, no negative | 0 to HUGE |
+| Type       | Meaning                | Range                     |
+| ---------- | ---------------------- | ------------------------- |
+| `uint8_t`  | 8 bits, no negative    | 0 to 255                  |
+| `int8_t`   | 8 bits, with negative  | -128 to 127               |
+| `uint16_t` | 16 bits, no negative   | 0 to 65,535               |
+| `int16_t`  | 16 bits, with negative | -32,768 to 32,767         |
+| `uint32_t` | 32 bits, no negative   | 0 to ~4 billion           |
+| `int32_t`  | 32 bits, with negative | ~-2 billion to ~2 billion |
+| `uint64_t` | 64 bits, no negative   | 0 to HUGE                 |
 
 ---
 
@@ -2409,7 +2321,7 @@ It doesn't DO anything special - it's just part of the name, like how some peopl
 RotaryEncoder encoder;        // 'encoder' IS the object
 encoder.position = 5;         // Use DOT to access members
 
-// POINTER (address of a thing)  
+// POINTER (address of a thing)
 RotaryEncoder* ptr = &encoder; // 'ptr' holds the ADDRESS of encoder
 ptr->position = 5;             // Use ARROW to access members through pointer
 ```
@@ -2425,7 +2337,7 @@ Think of it like directions:
 DOT (.)                          ARROW (->)
 ─────────                        ───────────
 
-You have the object              You have a paper with 
+You have the object              You have a paper with
 directly in your hands           the address written on it
 
 encoder.position                 ptr->position
@@ -2660,17 +2572,17 @@ uint8_t bit2 = number & 0b0100;       // Extract bit 2
 
 ### Summary Table
 
-| Operator | Name | Works On | Example |
-|----------|------|----------|---------|
-| `&` | Bitwise AND | Each bit | `5 & 3 = 1` |
-| `\|` | Bitwise OR | Each bit | `5 \| 3 = 7` |
-| `^` | Bitwise XOR | Each bit | `5 ^ 3 = 6` |
-| `~` | Bitwise NOT | Each bit | `~5 = -6` (in signed) |
-| `<<` | Left shift | Whole number | `5 << 2 = 20` |
-| `>>` | Right shift | Whole number | `20 >> 2 = 5` |
-| `&&` | Logical AND | True/False | `true && false = false` |
-| `\|\|` | Logical OR | True/False | `true \|\| false = true` |
-| `!` | Logical NOT | True/False | `!true = false` |
+| Operator | Name        | Works On     | Example                  |
+| -------- | ----------- | ------------ | ------------------------ |
+| `&`      | Bitwise AND | Each bit     | `5 & 3 = 1`              |
+| `\|`     | Bitwise OR  | Each bit     | `5 \| 3 = 7`             |
+| `^`      | Bitwise XOR | Each bit     | `5 ^ 3 = 6`              |
+| `~`      | Bitwise NOT | Each bit     | `~5 = -6` (in signed)    |
+| `<<`     | Left shift  | Whole number | `5 << 2 = 20`            |
+| `>>`     | Right shift | Whole number | `20 >> 2 = 5`            |
+| `&&`     | Logical AND | True/False   | `true && false = false`  |
+| `\|\|`   | Logical OR  | True/False   | `true \|\| false = true` |
+| `!`      | Logical NOT | True/False   | `!true = false`          |
 
 ---
 
@@ -2727,13 +2639,13 @@ You turn encoder ONE click:
 Physical:  ──────┐     ┌─────────
                  │     │
                  └─────┘
-                 
+
 What ESP32 sees (slow, filtered):
 
 CLK:       ────┐       ┌─────────
                │       │
                └───────┘
-               
+
 DT:        ──────┐   ┌───────────
                  │   │
                  └───┘
@@ -2752,7 +2664,7 @@ Physical has BOUNCE that C6 sees:
 CLK:       ────┐ ┌┐┌┐   ┌─────────
                │ │││││  │
                └─┘└┘└───┘
-               
+
 DT:        ──────┐ ┌─┐   ┌───────
                  │ │ │   │
                  └─┘ └───┘
@@ -2787,34 +2699,34 @@ Here's a modified version to test:
 ```cpp
 void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+
     uint8_t clk = gpio_get_level(encoder->pinCLK);
     uint8_t dt = gpio_get_level(encoder->pinDT);
     uint8_t encoded = (clk << 1) | dt;
-    
+
     uint64_t now = esp_timer_get_time();
-    
+
     // INCREASE debounce for Seeed C6
     // Try 3000, 5000, or even 10000 microseconds
     if (now - encoder->lastRotationTime < 5000) {  // 5ms debounce
         return;
     }
     encoder->lastRotationTime = now;
-    
+
     uint8_t sum = (encoder->lastEncoded << 2) | encoded;
-    
+
     // For Seeed C6, use full-step mode (halfStepMode = false)
     // But count FEWER transitions
-    
+
     // Only count on ONE specific transition per direction
     // This is the most reliable approach
     if (sum == 0b1011) {  // 10→11 only
         encoder->position++;
     }
-    else if (sum == 0b0111) {  // 01→11 only  
+    else if (sum == 0b0111) {  // 01→11 only
         encoder->position--;
     }
-    
+
     encoder->lastEncoded = encoded;
 }
 ```
@@ -2822,6 +2734,7 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
 ### Why This Should Work
 
 Instead of counting multiple transitions, we count only ONE specific transition:
+
 - Clockwise: only when we go from state 10 to state 11
 - Counter-clockwise: only when we go from state 01 to state 11
 
@@ -2834,20 +2747,20 @@ This way, no matter how many bounce transitions happen, we only count once per d
 ```cpp
 void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
     RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+
     uint8_t clk = gpio_get_level(encoder->pinCLK);
     uint8_t dt = gpio_get_level(encoder->pinDT);
     uint8_t encoded = (clk << 1) | dt;
     uint8_t sum = (encoder->lastEncoded << 2) | encoded;
-    
+
     // ALWAYS log, no debounce, no counting
     // Just to SEE what transitions happen
-    ESP_EARLY_LOGI("ISR", "sum=0x%02X (%d%d->%d%d)", 
+    ESP_EARLY_LOGI("ISR", "sum=0x%02X (%d%d->%d%d)",
         sum,
-        (encoder->lastEncoded >> 1) & 1, 
+        (encoder->lastEncoded >> 1) & 1,
         encoder->lastEncoded & 1,
         clk, dt);
-    
+
     encoder->lastEncoded = encoded;
     // Don't update position - just observe
 }
@@ -2901,373 +2814,362 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
 ---
 
 Would you like me to create a test version of the code that:
+
 1. Logs ALL transitions so we can see exactly what your Seeed C6 is doing?
 2. Has adjustable debounce time you can easily change?
 3. Lets you pick which transitions to count?
 
+---
 
-
-
-
-
--------------------------------
-
-
-
------------------------------------
-
-
-
+---
 
 /**
- * =============================================================================
- * ROTARY ENCODER TEST APPLICATION
- * =============================================================================
- * 
- * This is a simple test program that demonstrates the RotaryEncoder library.
- * 
- * WHAT IT DOES:
- *     1. Creates an encoder object with pins from platformio.ini
- *     2. Initializes the encoder (sets up interrupts)
- *     3. Loops forever, printing position changes and handling button presses
- * 
- * =============================================================================
- * PIN CONFIGURATION:
- * =============================================================================
- * 
- * Pins are defined in platformio.ini using build_flags:
- * 
- *     build_flags = 
- *         -DENCODER_CLK=18    ← These become #define constants
- *         -DENCODER_DT=19
- *         -DENCODER_SW=5
- * 
- * The -D flag tells the compiler to define a preprocessor macro.
- * It's equivalent to writing:
- *     #define ENCODER_CLK 18
- *     #define ENCODER_DT 19
- *     #define ENCODER_SW 5
- * 
- * This lets us use different pins for different boards without
- * changing the source code - just change platformio.ini.
- * 
- * =============================================================================
- * HOW THE MAIN LOOP WORKS:
- * =============================================================================
- * 
- *     ┌─────────────────────────────────────────────────────────┐
- *     │                      MAIN LOOP                          │
- *     │                                                         │
- *     │  1. Read position (updated automatically by ISR)        │
- *     │                   │                                     │
- *     │                   ▼                                     │
- *     │  2. If position changed, print it                       │
- *     │                   │                                     │
- *     │                   ▼                                     │
- *     │  3. Check if button was pressed                         │
- *     │                   │                                     │
- *     │                   ▼                                     │
- *     │  4. If button pressed, reset position to 0              │
- *     │                   │                                     │
- *     │                   ▼                                     │
- *     │  5. Wait 50ms (saves CPU, doesn't miss anything         │
- *     │     because ISR handles rotation instantly)             │
- *     │                   │                                     │
- *     │                   ▼                                     │
- *     │  6. Go back to step 1                                   │
- *     │                                                         │
- *     └─────────────────────────────────────────────────────────┘
- * 
- * Meanwhile, in the background:
- * 
- *     ┌─────────────────────────────────────────────────────────┐
- *     │                    ISR (runs on any pin change)         │
- *     │                                                         │
- *     │  - Reads CLK and DT pins                                │
- *     │  - Calculates direction                                 │
- *     │  - Updates position variable                            │
- *     │  - Returns immediately (very fast)                      │
- *     │                                                         │
- *     └─────────────────────────────────────────────────────────┘
- * 
- * =============================================================================
- * EXPECTED OUTPUT:
- * =============================================================================
- * 
- *     I (297) ENCODER_TEST: === Rotary Encoder Test (Interrupt-Driven) ===
- *     I (302) RotaryEncoder: Initializing rotary encoder on CLK=18, DT=19, SW=5
- *     I (308) RotaryEncoder: Initial encoder state: CLK=1 DT=1 (0b11)
- *     I (314) RotaryEncoder: Encoder initialized successfully
- *     I (320) ENCODER_TEST: Ready! Turn the encoder and press the button
- *     I (326) ENCODER_TEST: Note: Position updates happen automatically via interrupts!
- *     
- *     (Turn encoder clockwise)
- *     I (1234) ENCODER_TEST: Position: 1 (delta: +1)
- *     I (1456) ENCODER_TEST: Position: 2 (delta: +1)
- *     I (1678) ENCODER_TEST: Position: 3 (delta: +1)
- *     
- *     (Turn encoder counter-clockwise)
- *     I (2345) ENCODER_TEST: Position: 2 (delta: -1)
- *     I (2567) ENCODER_TEST: Position: 1 (delta: -1)
- *     
- *     (Press button)
- *     I (3456) ENCODER_TEST: >>> Button PRESSED! Resetting position to 0 <<<
- * 
- * =============================================================================
- */
 
-/* 
- * -----------------------------------------------------------------------------
- * INCLUDES
- * -----------------------------------------------------------------------------
- */
+- =============================================================================
+- ROTARY ENCODER TEST APPLICATION
+- =============================================================================
+-
+- This is a simple test program that demonstrates the RotaryEncoder library.
+-
+- WHAT IT DOES:
+-     1. Creates an encoder object with pins from platformio.ini
+-     2. Initializes the encoder (sets up interrupts)
+-     3. Loops forever, printing position changes and handling button presses
+-
+- =============================================================================
+- PIN CONFIGURATION:
+- =============================================================================
+-
+- Pins are defined in platformio.ini using build_flags:
+-
+-     build_flags =
+-         -DENCODER_CLK=18    ← These become #define constants
+-         -DENCODER_DT=19
+-         -DENCODER_SW=5
+-
+- The -D flag tells the compiler to define a preprocessor macro.
+- It's equivalent to writing:
+-     #define ENCODER_CLK 18
+-     #define ENCODER_DT 19
+-     #define ENCODER_SW 5
+-
+- This lets us use different pins for different boards without
+- changing the source code - just change platformio.ini.
+-
+- =============================================================================
+- HOW THE MAIN LOOP WORKS:
+- =============================================================================
+-
+-     ┌─────────────────────────────────────────────────────────┐
+-     │                      MAIN LOOP                          │
+-     │                                                         │
+-     │  1. Read position (updated automatically by ISR)        │
+-     │                   │                                     │
+-     │                   ▼                                     │
+-     │  2. If position changed, print it                       │
+-     │                   │                                     │
+-     │                   ▼                                     │
+-     │  3. Check if button was pressed                         │
+-     │                   │                                     │
+-     │                   ▼                                     │
+-     │  4. If button pressed, reset position to 0              │
+-     │                   │                                     │
+-     │                   ▼                                     │
+-     │  5. Wait 50ms (saves CPU, doesn't miss anything         │
+-     │     because ISR handles rotation instantly)             │
+-     │                   │                                     │
+-     │                   ▼                                     │
+-     │  6. Go back to step 1                                   │
+-     │                                                         │
+-     └─────────────────────────────────────────────────────────┘
+-
+- Meanwhile, in the background:
+-
+-     ┌─────────────────────────────────────────────────────────┐
+-     │                    ISR (runs on any pin change)         │
+-     │                                                         │
+-     │  - Reads CLK and DT pins                                │
+-     │  - Calculates direction                                 │
+-     │  - Updates position variable                            │
+-     │  - Returns immediately (very fast)                      │
+-     │                                                         │
+-     └─────────────────────────────────────────────────────────┘
+-
+- =============================================================================
+- EXPECTED OUTPUT:
+- =============================================================================
+-
+-     I (297) ENCODER_TEST: === Rotary Encoder Test (Interrupt-Driven) ===
+-     I (302) RotaryEncoder: Initializing rotary encoder on CLK=18, DT=19, SW=5
+-     I (308) RotaryEncoder: Initial encoder state: CLK=1 DT=1 (0b11)
+-     I (314) RotaryEncoder: Encoder initialized successfully
+-     I (320) ENCODER_TEST: Ready! Turn the encoder and press the button
+-     I (326) ENCODER_TEST: Note: Position updates happen automatically via interrupts!
+-
+-     (Turn encoder clockwise)
+-     I (1234) ENCODER_TEST: Position: 1 (delta: +1)
+-     I (1456) ENCODER_TEST: Position: 2 (delta: +1)
+-     I (1678) ENCODER_TEST: Position: 3 (delta: +1)
+-
+-     (Turn encoder counter-clockwise)
+-     I (2345) ENCODER_TEST: Position: 2 (delta: -1)
+-     I (2567) ENCODER_TEST: Position: 1 (delta: -1)
+-
+-     (Press button)
+-     I (3456) ENCODER_TEST: >>> Button PRESSED! Resetting position to 0 <<<
+-
+- =============================================================================
+  */
 
-#include <stdio.h>                  // For printf (not used directly, but good to have)
+/*
 
-#include "freertos/FreeRTOS.h"      // FreeRTOS operating system
-#include "freertos/task.h"          // For vTaskDelay (sleep function)
+- ***
+- INCLUDES
+- ***
 
-#include "esp_log.h"                // ESP-IDF logging (ESP_LOGI, ESP_LOGE, etc.)
+*/
 
-#include "encoder.h"                // Our rotary encoder library
+#include <stdio.h> // For printf (not used directly, but good to have)
 
+#include "freertos/FreeRTOS.h" // FreeRTOS operating system
+#include "freertos/task.h" // For vTaskDelay (sleep function)
 
-/* 
- * -----------------------------------------------------------------------------
- * LOGGING TAG
- * -----------------------------------------------------------------------------
- * 
- * This string appears in log messages to identify which part of the
- * program the message came from.
- * 
- * 'static' means this variable is only visible in this file.
- * 'const' means the value cannot be changed after compilation.
- */
-static const char *TAG = "ENCODER_TEST";
+#include "esp_log.h" // ESP-IDF logging (ESP_LOGI, ESP_LOGE, etc.)
 
+#include "encoder.h" // Our rotary encoder library
+
+/*
+
+- ***
+- LOGGING TAG
+- ***
+-
+- This string appears in log messages to identify which part of the
+- program the message came from.
+-
+- 'static' means this variable is only visible in this file.
+- 'const' means the value cannot be changed after compilation.
+  */
+  static const char *TAG = "ENCODER_TEST";
 
 /**
- * =============================================================================
- * MAIN FUNCTION: app_main
- * =============================================================================
- * 
- * This is the entry point for ESP-IDF applications.
- * It's called automatically after the system boots and initializes.
- * 
- * WHY 'extern "C"'?
- * 
- * ESP-IDF is written in C, but we're writing C++ code.
- * C and C++ "mangle" function names differently during compilation.
- * 
- *     C:   app_main → app_main
- *     C++: app_main → _Z8app_mainv (or similar)
- * 
- * 'extern "C"' tells the C++ compiler: "Don't mangle this name,
- * use the C naming convention so the C bootloader can find it."
- * 
- * WHY void RETURN TYPE?
- * 
- * Unlike desktop C programs (which return int from main()),
- * ESP-IDF's app_main returns void. The return value isn't used
- * because there's no operating system to return to - the ESP32
- * just keeps running until power is removed.
- */
-extern "C" void app_main(void) {
-    
+
+- =============================================================================
+- MAIN FUNCTION: app_main
+- =============================================================================
+-
+- This is the entry point for ESP-IDF applications.
+- It's called automatically after the system boots and initializes.
+-
+- WHY 'extern "C"'?
+-
+- ESP-IDF is written in C, but we're writing C++ code.
+- C and C++ "mangle" function names differently during compilation.
+-
+-     C:   app_main → app_main
+-     C++: app_main → _Z8app_mainv (or similar)
+-
+- 'extern "C"' tells the C++ compiler: "Don't mangle this name,
+- use the C naming convention so the C bootloader can find it."
+-
+- WHY void RETURN TYPE?
+-
+- Unlike desktop C programs (which return int from main()),
+- ESP-IDF's app_main returns void. The return value isn't used
+- because there's no operating system to return to - the ESP32
+- just keeps running until power is removed.
+  */
+  extern "C" void app_main(void) {
+
     /*
-     * -------------------------------------------------------------------------
-     * STARTUP MESSAGE
-     * -------------------------------------------------------------------------
-     * 
-     * ESP_LOGI = "ESP Log Info" - prints an informational message.
-     * 
-     * The TAG parameter helps identify where the message came from
-     * when reading through logs.
-     */
-    ESP_LOGI(TAG, "=== Rotary Encoder Test (Interrupt-Driven) ===");
-    
-    
+    - ***
+    - STARTUP MESSAGE
+    - ***
+    -
+    - ESP_LOGI = "ESP Log Info" - prints an informational message.
+    -
+    - The TAG parameter helps identify where the message came from
+    - when reading through logs.
+      */
+      ESP_LOGI(TAG, "=== Rotary Encoder Test (Interrupt-Driven) ===");
+
     /*
-     * -------------------------------------------------------------------------
-     * CREATE ENCODER OBJECT
-     * -------------------------------------------------------------------------
-     * 
-     * ENCODER_CLK, ENCODER_DT, ENCODER_SW are defined in platformio.ini.
-     * They're passed as build_flags (-DENCODER_CLK=18, etc.)
-     * 
-     * (gpio_num_t) is a cast that converts the integer to the GPIO enum type.
-     * This is required because the RotaryEncoder constructor expects gpio_num_t,
-     * but our defines are plain integers.
-     * 
-     * This line creates the encoder object but doesn't configure hardware yet.
-     */
-    RotaryEncoder encoder(
-        (gpio_num_t)ENCODER_CLK,    // Channel A pin (CLK)
-        (gpio_num_t)ENCODER_DT,     // Channel B pin (DT)
-        (gpio_num_t)ENCODER_SW      // Button pin (SW)
-    );
-    
-    
+    - ***
+    - CREATE ENCODER OBJECT
+    - ***
+    -
+    - ENCODER_CLK, ENCODER_DT, ENCODER_SW are defined in platformio.ini.
+    - They're passed as build_flags (-DENCODER_CLK=18, etc.)
+    -
+    - (gpio_num_t) is a cast that converts the integer to the GPIO enum type.
+    - This is required because the RotaryEncoder constructor expects gpio_num_t,
+    - but our defines are plain integers.
+    -
+    - This line creates the encoder object but doesn't configure hardware yet.
+      */
+      RotaryEncoder encoder(
+      (gpio_num_t)ENCODER_CLK, // Channel A pin (CLK)
+      (gpio_num_t)ENCODER_DT, // Channel B pin (DT)
+      (gpio_num_t)ENCODER_SW // Button pin (SW)
+      );
+
     /*
-     * -------------------------------------------------------------------------
-     * INITIALIZE ENCODER
-     * -------------------------------------------------------------------------
-     * 
-     * This is where the magic happens:
-     *     - Configures GPIO pins
-     *     - Enables internal pull-up resistors
-     *     - Sets up interrupt handlers
-     *     - Reads initial encoder state
-     * 
-     * After this call, interrupts will automatically update the position
-     * whenever you turn the encoder.
-     */
-    encoder.init();
-    
-    
+    - ***
+    - INITIALIZE ENCODER
+    - ***
+    -
+    - This is where the magic happens:
+    -     - Configures GPIO pins
+    -     - Enables internal pull-up resistors
+    -     - Sets up interrupt handlers
+    -     - Reads initial encoder state
+    -
+    - After this call, interrupts will automatically update the position
+    - whenever you turn the encoder.
+      */
+      encoder.init();
+
     /*
-     * -------------------------------------------------------------------------
-     * READY MESSAGES
-     * -------------------------------------------------------------------------
-     */
+    - ***
+    - READY MESSAGES
+    - ***
+
+    */
     ESP_LOGI(TAG, "Ready! Turn the encoder and press the button");
     ESP_LOGI(TAG, "Note: Position updates happen automatically via interrupts!");
-    
-    
+
     /*
-     * -------------------------------------------------------------------------
-     * TRACKING VARIABLE
-     * -------------------------------------------------------------------------
-     * 
-     * We keep track of the last position we saw so we can detect changes.
-     * We only print when the position actually changes, not every loop.
-     */
-    int32_t lastPos = 0;
-    
-    
+    - ***
+    - TRACKING VARIABLE
+    - ***
+    -
+    - We keep track of the last position we saw so we can detect changes.
+    - We only print when the position actually changes, not every loop.
+      */
+      int32_t lastPos = 0;
+
     /*
-     * -------------------------------------------------------------------------
-     * MAIN LOOP
-     * -------------------------------------------------------------------------
-     * 
-     * while(1) means "loop forever".
-     * On embedded systems, we never exit the main loop - the program
-     * runs until power is removed.
-     * 
-     * Unlike polling (checking pins constantly), we just:
-     *     1. Read the position (which ISR updates automatically)
-     *     2. Check the button
-     *     3. Sleep for a while
-     * 
-     * This is very efficient because:
-     *     - We don't waste CPU cycles polling pins
-     *     - We never miss rotations (ISR catches them instantly)
-     *     - We can have a long delay without losing data
-     */
+    - ***
+    - MAIN LOOP
+    - ***
+    -
+    - while(1) means "loop forever".
+    - On embedded systems, we never exit the main loop - the program
+    - runs until power is removed.
+    -
+    - Unlike polling (checking pins constantly), we just:
+    -     1. Read the position (which ISR updates automatically)
+    -     2. Check the button
+    -     3. Sleep for a while
+    -
+    - This is very efficient because:
+    -     - We don't waste CPU cycles polling pins
+    -     - We never miss rotations (ISR catches them instantly)
+    -     - We can have a long delay without losing data
+
+    */
     while(1) {
-        
-        /*
-         * ---------------------------------------------------------------------
-         * READ CURRENT POSITION
-         * ---------------------------------------------------------------------
-         * 
-         * This just reads a variable - very fast!
-         * The actual rotation detection happened in the ISR.
-         * 
-         * The position is updated automatically whenever you turn the encoder,
-         * even while we're sleeping in vTaskDelay().
-         */
-        int32_t pos = encoder.getPosition();
-        
-        
-        /*
-         * ---------------------------------------------------------------------
-         * CHECK FOR POSITION CHANGE
-         * ---------------------------------------------------------------------
-         * 
-         * Only print if something changed. This keeps the log clean
-         * instead of printing "Position: 0" over and over.
-         */
-        if (pos != lastPos) {
-            /*
-             * Calculate how much it changed.
-             * 
-             * delta = new position - old position
-             *     Positive delta = turned clockwise
-             *     Negative delta = turned counter-clockwise
-             * 
-             * Usually delta is +1 or -1, but if you spin fast,
-             * multiple turns might happen between loop iterations.
-             */
-            int32_t delta = pos - lastPos;
-            
-            /*
-             * Print the new position and the change.
-             * 
-             * %ld = "long decimal" (for int32_t)
-             * %+ld = same, but always show the sign (+ or -)
-             */
-            ESP_LOGI(TAG, "Position: %ld (delta: %+ld)", pos, delta);
-            
-            /*
-             * Remember this position for next time.
-             */
-            lastPos = pos;
-        }
-        
-        
-        /*
-         * ---------------------------------------------------------------------
-         * CHECK FOR BUTTON PRESS
-         * ---------------------------------------------------------------------
-         * 
-         * wasButtonPressed() returns true ONCE per press.
-         * It handles debouncing internally.
-         */
-        if (encoder.wasButtonPressed()) {
-            /*
-             * Button was pressed! Reset the position to zero.
-             */
-            ESP_LOGI(TAG, ">>> Button PRESSED! Resetting position to 0 <<<");
-            encoder.resetPosition();
-            lastPos = 0;    // Also update our tracking variable
-        }
-        
-        
-        /*
-         * ---------------------------------------------------------------------
-         * SLEEP
-         * ---------------------------------------------------------------------
-         * 
-         * vTaskDelay() pauses this task, allowing other tasks to run
-         * and saving power.
-         * 
-         * pdMS_TO_TICKS() converts milliseconds to FreeRTOS "ticks".
-         * A tick is the basic unit of time in FreeRTOS.
-         * 
-         * 50ms delay is fine because:
-         *     - Interrupts catch all rotations (no polling needed)
-         *     - Button debouncing is 50ms anyway
-         *     - Fast enough for responsive UI
-         *     - Slow enough to save power
-         * 
-         * With polling, we'd need a 1-5ms delay to not miss fast turns.
-         * With interrupts, we can use 50-100ms and still catch everything!
-         */
-        vTaskDelay(pdMS_TO_TICKS(50));
+
+       /*
+        * ---------------------------------------------------------------------
+        * READ CURRENT POSITION
+        * ---------------------------------------------------------------------
+        *
+        * This just reads a variable - very fast!
+        * The actual rotation detection happened in the ISR.
+        *
+        * The position is updated automatically whenever you turn the encoder,
+        * even while we're sleeping in vTaskDelay().
+        */
+       int32_t pos = encoder.getPosition();
+
+
+       /*
+        * ---------------------------------------------------------------------
+        * CHECK FOR POSITION CHANGE
+        * ---------------------------------------------------------------------
+        *
+        * Only print if something changed. This keeps the log clean
+        * instead of printing "Position: 0" over and over.
+        */
+       if (pos != lastPos) {
+           /*
+            * Calculate how much it changed.
+            *
+            * delta = new position - old position
+            *     Positive delta = turned clockwise
+            *     Negative delta = turned counter-clockwise
+            *
+            * Usually delta is +1 or -1, but if you spin fast,
+            * multiple turns might happen between loop iterations.
+            */
+           int32_t delta = pos - lastPos;
+
+           /*
+            * Print the new position and the change.
+            *
+            * %ld = "long decimal" (for int32_t)
+            * %+ld = same, but always show the sign (+ or -)
+            */
+           ESP_LOGI(TAG, "Position: %ld (delta: %+ld)", pos, delta);
+
+           /*
+            * Remember this position for next time.
+            */
+           lastPos = pos;
+       }
+
+
+       /*
+        * ---------------------------------------------------------------------
+        * CHECK FOR BUTTON PRESS
+        * ---------------------------------------------------------------------
+        *
+        * wasButtonPressed() returns true ONCE per press.
+        * It handles debouncing internally.
+        */
+       if (encoder.wasButtonPressed()) {
+           /*
+            * Button was pressed! Reset the position to zero.
+            */
+           ESP_LOGI(TAG, ">>> Button PRESSED! Resetting position to 0 <<<");
+           encoder.resetPosition();
+           lastPos = 0;    // Also update our tracking variable
+       }
+
+
+       /*
+        * ---------------------------------------------------------------------
+        * SLEEP
+        * ---------------------------------------------------------------------
+        *
+        * vTaskDelay() pauses this task, allowing other tasks to run
+        * and saving power.
+        *
+        * pdMS_TO_TICKS() converts milliseconds to FreeRTOS "ticks".
+        * A tick is the basic unit of time in FreeRTOS.
+        *
+        * 50ms delay is fine because:
+        *     - Interrupts catch all rotations (no polling needed)
+        *     - Button debouncing is 50ms anyway
+        *     - Fast enough for responsive UI
+        *     - Slow enough to save power
+        *
+        * With polling, we'd need a 1-5ms delay to not miss fast turns.
+        * With interrupts, we can use 50-100ms and still catch everything!
+        */
+       vTaskDelay(pdMS_TO_TICKS(50));
+
     }
-    
+
     /*
-     * This line is never reached because while(1) never exits.
-     * But it's here to show the structure of the function.
-     */
-}
+    - This line is never reached because while(1) never exits.
+    - But it's here to show the structure of the function.
+      */
+      }
 
+---
 
-
-
-
-----------------------------------------------------------------------------------------------------
 #include "encoder.h"
 #include <esp_log.h>
 
@@ -3276,29 +3178,29 @@ static const char* TAG = "RotaryEncoder";
 // Static instance pointer for ISR callback
 RotaryEncoder* RotaryEncoder::instance = nullptr;
 
-RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw, bool halfStep) 
-    : pinCLK(clk), 
-      pinDT(dt), 
-      pinSW(sw), 
-      position(0), 
-      lastEncoded(0),
-      lastButtonState(false),
-      lastButtonChangeTime(0),
-      lastRotationTime(0),
-      halfStepMode(halfStep) 
+RotaryEncoder::RotaryEncoder(gpio_num_t clk, gpio_num_t dt, gpio_num_t sw, bool halfStep)
+: pinCLK(clk),
+pinDT(dt),
+pinSW(sw),
+position(0),
+lastEncoded(0),
+lastButtonState(false),
+lastButtonChangeTime(0),
+lastRotationTime(0),
+halfStepMode(halfStep)
 {
-    instance = this;
+instance = this;
 }
 
 RotaryEncoder::~RotaryEncoder() {
-    gpio_isr_handler_remove(pinCLK);
-    gpio_isr_handler_remove(pinDT);
-    instance = nullptr;
+gpio_isr_handler_remove(pinCLK);
+gpio_isr_handler_remove(pinDT);
+instance = nullptr;
 }
 
 void RotaryEncoder::init() {
-    ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d", pinCLK, pinDT, pinSW);
-    
+ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d", pinCLK, pinDT, pinSW);
+
     // Configure rotation pins with pull-ups
     gpio_config_t io_conf = {};
     io_conf.pin_bit_mask = (1ULL << pinCLK) | (1ULL << pinDT);
@@ -3307,58 +3209,59 @@ void RotaryEncoder::init() {
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
     io_conf.intr_type = GPIO_INTR_ANYEDGE;
     gpio_config(&io_conf);
-    
+
     // Configure button pin with pull-up
     io_conf.pin_bit_mask = (1ULL << pinSW);
     io_conf.intr_type = GPIO_INTR_DISABLE;
     gpio_config(&io_conf);
-    
+
     // Read initial state
     uint8_t clk = gpio_get_level(pinCLK);
     uint8_t dt = gpio_get_level(pinDT);
     lastEncoded = (clk << 1) | dt;
     lastButtonState = (gpio_get_level(pinSW) == 0);
-    
+
     ESP_LOGI(TAG, "Initial encoder state: CLK=%d DT=%d (0b%02b)", clk, dt, lastEncoded);
-    
+
     // Install ISR service
     esp_err_t err = gpio_install_isr_service(0);
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         ESP_LOGE(TAG, "Failed to install ISR service: %s", esp_err_to_name(err));
         return;
     }
-    
+
     // Attach interrupt handlers
     gpio_isr_handler_add(pinCLK, isrHandler, (void*)this);
     gpio_isr_handler_add(pinDT, isrHandler, (void*)this);
-    
+
     ESP_LOGI(TAG, "Encoder initialized successfully (halfStepMode=%s)", halfStepMode ? "true" : "false");
+
 }
 
 // ISR Handler - MUST be in IRAM
 void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
-    RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
-    
+RotaryEncoder* encoder = static_cast<RotaryEncoder*>(arg);
+
     uint8_t clk = gpio_get_level(encoder->pinCLK);
     uint8_t dt = gpio_get_level(encoder->pinDT);
     uint8_t encoded = (clk << 1) | dt;
-    
+
     // Debounce
     uint64_t now = esp_timer_get_time();
     if (now - encoder->lastRotationTime < 1000) {  // 1ms debounce
         return;
     }
     encoder->lastRotationTime = now;
-    
+
     uint8_t sum = (encoder->lastEncoded << 2) | encoded;
-    
+
     // Debug logging - comment out for production
     static const char* TAG = "ISR";
-    ESP_EARLY_LOGI(TAG, "Transition: old=%d%d new=%d%d sum=0x%02X", 
-        (encoder->lastEncoded >> 1) & 1, 
+    ESP_EARLY_LOGI(TAG, "Transition: old=%d%d new=%d%d sum=0x%02X",
+        (encoder->lastEncoded >> 1) & 1,
         encoder->lastEncoded & 1,
         clk, dt, sum);
-    
+
     if (encoder->halfStepMode) {
         // ==========================================
         // HALF-STEP MODE - For encoders with 2 transitions per detent
@@ -3375,7 +3278,7 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
         //
         // Solution: Count on EITHER final transition!
         // Only ONE will match per click, so no double-counting.
-        
+
         // Clockwise: count on 10→11 (0x0B) OR 01→00 (0x04)
         if (sum == 0x0B || sum == 0x04) {
             encoder->position++;
@@ -3384,7 +3287,7 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
         else if (sum == 0x0E || sum == 0x01) {
             encoder->position--;
         }
-    } 
+    }
     else {
         // ==========================================
         // FULL-STEP MODE - For encoders with 4 transitions per detent
@@ -3397,40 +3300,42 @@ void IRAM_ATTR RotaryEncoder::isrHandler(void* arg) {
             encoder->position--;
         }
     }
-    
+
     encoder->lastEncoded = encoded;
+
 }
 
 int32_t RotaryEncoder::getPosition() const {
-    return position;
+return position;
 }
 
 void RotaryEncoder::resetPosition() {
-    position = 0;
+position = 0;
 }
 
 void RotaryEncoder::setPosition(int32_t pos) {
-    position = pos;
+position = pos;
 }
 
 bool RotaryEncoder::isButtonPressed() const {
-    return gpio_get_level(pinSW) == 0;
+return gpio_get_level(pinSW) == 0;
 }
 
 bool RotaryEncoder::wasButtonPressed() {
-    bool currentState = isButtonPressed();
-    uint64_t now = esp_timer_get_time();
-    
+bool currentState = isButtonPressed();
+uint64_t now = esp_timer_get_time();
+
     if (now - lastButtonChangeTime < 50000) {  // 50ms debounce
         return false;
     }
-    
+
     bool pressed = (currentState && !lastButtonState);
-    
+
     if (currentState != lastButtonState) {
         lastButtonState = currentState;
         lastButtonChangeTime = now;
     }
-    
+
     return pressed;
+
 }

@@ -3,7 +3,7 @@
 Syntax/semantic-checks every `.cpp` in `components/` + `devices/` against the
 **real ESP-IDF headers** using the host `g++`. Catches missing includes, API
 drift against IDF, and project-level type errors — everything short of code
-generation and linking. It is *not* a substitute for `idf.py build`; use it
+generation and linking. It is _not_ a substitute for `idf.py build`; use it
 where the Xtensa/RISC-V toolchains can't be installed (sandboxes, quick CI
 lint stage).
 
@@ -21,10 +21,10 @@ Requires IDF submodules for headers only: `mbedtls`, `lwip`, `esp-mqtt`,
 ## Files
 
 - `check_all.sh` — iterates all sources, per-device target selection (esp32 / esp32s3)
-- `mkflags.sh`   — builds the `-isystem` include list for a given target
-- `sdkconfig.h`  — stub Kconfig values (host-check only, mirrors esp32 defaults)
-- `prelude.h`    — newlib symbols missing from glibc (`__assert_func`, iovec guard)
-- `shim/`        — replacement newlib headers (`sys/reent.h`, `machine/endian.h`, …)
+- `mkflags.sh` — builds the `-isystem` include list for a given target
+- `sdkconfig.h` — stub Kconfig values (host-check only, mirrors esp32 defaults)
+- `prelude.h` — newlib symbols missing from glibc (`__assert_func`, iovec guard)
+- `shim/` — replacement newlib headers (`sys/reent.h`, `machine/endian.h`, …)
 
 ## Known limits (expected FAILs)
 

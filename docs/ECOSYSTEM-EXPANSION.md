@@ -12,21 +12,21 @@ PCA9548A I2C mux — over ESP-NOW, ESP-MESH, Wi-Fi, BLE, Zigbee and LoRa (SX1262
 
 ## 1. Device lineup — have → next → futuristic
 
-| Device | Status | Built on (your components) |
-|--------|--------|----------------------------|
-| Smart Light (RGBW/CCT) | ✅ have | addressable + pwm_dimmer + mesh |
-| Garage / Door Controller | ✅ have | relay + reed + (add VL53L1X distance) |
-| **Environment + Presence Node** | next | mmWave (LD2410) + SHT40 + SCD41 + BH1750, deep-sleep |
-| **Smart Socket / Plug (metered)** | next | relay/SSR + INA226 energy metering ⚠️ mains → cert |
-| **Wall Touch Hub** | next | ILI9341 touch or GC9A01 round + LVGL + MAX98357 chimes + mesh controller |
-| **Scene Dial** (premium control) | next | encoder + round GC9A01 + addressable LED ring |
-| **E-ink Room Tag** | next | 2.13" tri-color e-paper, months on battery, deep sleep |
-| **Smart Thermostat / HVAC** | future | relay/SSR + temp + ST7789 + encoder |
-| **Video Doorbell / Cam node** | futuristic | ESP32-S3-CAM (OV2640/5640) + I2S mic + MAX98357 two-way audio + e-ink tag |
-| **Outdoor LoRa Node** | futuristic | SX1262 — gate, mailbox, soil/water, property-scale, Meshtastic-friendly |
-| **Multi-channel Power Panel** | futuristic | 8-ch relay board — whole-room / circuit control |
-| **Voice / Intercom Node** | futuristic | INMP441 I2S mic + PCM5102A/MAX98357 + on-device wake word (ESP-SR on S3) |
-| **IR/RF Blaster** | futuristic | bring legacy AC/TV/blinds into the mesh |
+| Device                            | Status     | Built on (your components)                                                |
+| --------------------------------- | ---------- | ------------------------------------------------------------------------- |
+| Smart Light (RGBW/CCT)            | ✅ have    | addressable + pwm_dimmer + mesh                                           |
+| Garage / Door Controller          | ✅ have    | relay + reed + (add VL53L1X distance)                                     |
+| **Environment + Presence Node**   | next       | mmWave (LD2410) + SHT40 + SCD41 + BH1750, deep-sleep                      |
+| **Smart Socket / Plug (metered)** | next       | relay/SSR + INA226 energy metering ⚠️ mains → cert                        |
+| **Wall Touch Hub**                | next       | ILI9341 touch or GC9A01 round + LVGL + MAX98357 chimes + mesh controller  |
+| **Scene Dial** (premium control)  | next       | encoder + round GC9A01 + addressable LED ring                             |
+| **E-ink Room Tag**                | next       | 2.13" tri-color e-paper, months on battery, deep sleep                    |
+| **Smart Thermostat / HVAC**       | future     | relay/SSR + temp + ST7789 + encoder                                       |
+| **Video Doorbell / Cam node**     | futuristic | ESP32-S3-CAM (OV2640/5640) + I2S mic + MAX98357 two-way audio + e-ink tag |
+| **Outdoor LoRa Node**             | futuristic | SX1262 — gate, mailbox, soil/water, property-scale, Meshtastic-friendly   |
+| **Multi-channel Power Panel**     | futuristic | 8-ch relay board — whole-room / circuit control                           |
+| **Voice / Intercom Node**         | futuristic | INMP441 I2S mic + PCM5102A/MAX98357 + on-device wake word (ESP-SR on S3)  |
+| **IR/RF Blaster**                 | futuristic | bring legacy AC/TV/blinds into the mesh                                   |
 
 > One firmware core + a `device_type`/`function_code` in the packet means every new device
 > is mostly "declare its capabilities + handlers" — the transport, pairing, OTA and mesh are
@@ -38,22 +38,22 @@ PCA9548A I2C mux — over ESP-NOW, ESP-MESH, Wi-Fi, BLE, Zigbee and LoRa (SX1262
 
 Grouped by the product they unlock. All are cheap, common, ESP-IDF-friendly parts.
 
-| Sensor | Bus | Unlocks |
-|--------|-----|---------|
-| LD2410 / LD2450 mmWave | UART | true presence (someone *still* in the room), zones |
-| SHT40 / SHT41 | I2C | temp + humidity (±0.2°C) |
-| BME688 | I2C | temp/humidity/pressure + gas + on-chip AI air-quality |
-| SCD41 | I2C | real NDIR CO₂ |
-| SGP40 | I2C | VOC index |
-| PMS5003 | UART | PM2.5 particulate (air purifier trigger) |
-| BH1750 / VEML7700 | I2C | ambient light, auto-dimming |
-| INA226 / INA219 | I2C | precise voltage/current/energy (metered plugs, solar) |
-| VL53L1X ToF | I2C | distance (garage car-position, gesture, level) |
-| INMP441 | I2S | MEMS mic for voice / sound events |
-| MPU6050 / LIS3DH | I2C | vibration/impact/tilt (door knock, washer done, security) |
-| RC522 / PN532 | SPI/I2C | RFID/NFC access control |
-| Water-leak / soil / rain | ADC/GPIO | leak alerts, garden automation |
-| OV2640 / OV5640 | DVP/CSI | doorbell, person detection |
+| Sensor                   | Bus      | Unlocks                                                   |
+| ------------------------ | -------- | --------------------------------------------------------- |
+| LD2410 / LD2450 mmWave   | UART     | true presence (someone _still_ in the room), zones        |
+| SHT40 / SHT41            | I2C      | temp + humidity (±0.2°C)                                  |
+| BME688                   | I2C      | temp/humidity/pressure + gas + on-chip AI air-quality     |
+| SCD41                    | I2C      | real NDIR CO₂                                             |
+| SGP40                    | I2C      | VOC index                                                 |
+| PMS5003                  | UART     | PM2.5 particulate (air purifier trigger)                  |
+| BH1750 / VEML7700        | I2C      | ambient light, auto-dimming                               |
+| INA226 / INA219          | I2C      | precise voltage/current/energy (metered plugs, solar)     |
+| VL53L1X ToF              | I2C      | distance (garage car-position, gesture, level)            |
+| INMP441                  | I2S      | MEMS mic for voice / sound events                         |
+| MPU6050 / LIS3DH         | I2C      | vibration/impact/tilt (door knock, washer done, security) |
+| RC522 / PN532            | SPI/I2C  | RFID/NFC access control                                   |
+| Water-leak / soil / rain | ADC/GPIO | leak alerts, garden automation                            |
+| OV2640 / OV5640          | DVP/CSI  | doorbell, person detection                                |
 
 A reusable **sensor abstraction** (`sensor_node` reads a list of registered sensors and
 publishes typed readings to the mesh) lets you add any of these without touching the
@@ -82,10 +82,10 @@ network layer.
 ## 4. The honest path to a big company (you asked, so no sugarcoating)
 
 The firmware is the **foundation**, not the moat. A multi-billion outcome is built on the
-layers *above* the device, and the space is crowded (Aqara, Sonoff/Shelly, Tuya, Hue, the
+layers _above_ the device, and the space is crowded (Aqara, Sonoff/Shelly, Tuya, Hue, the
 whole Matter field). What actually compounds into a large company:
 
-1. **Platform & app, not just devices.** The value is the *system* — one app, one account,
+1. **Platform & app, not just devices.** The value is the _system_ — one app, one account,
    automations across devices, "works with everything." Devices are the razor; the platform
    is the razor handle.
 2. **Recurring revenue.** Hardware margin alone rarely makes giants. Energy insights, camera
@@ -97,8 +97,8 @@ whole Matter field). What actually compounds into a large company:
 4. **Manufacturing & certification at scale.** Pre-certified modules, real PCBs/enclosures,
    FCC/CE/UL per region. This is capital- and time-heavy — it's the real gate, see
    `PRODUCTION-ROADMAP.md` and `SECURITY-HARDENING.md`.
-5. **A wedge competitors can't easily copy.** Yours is plausibly: *open + local + true mesh +
-   genuinely cross-assistant + maker-extensible*, then move up-market into energy & pro
+5. **A wedge competitors can't easily copy.** Yours is plausibly: _open + local + true mesh +
+   genuinely cross-assistant + maker-extensible_, then move up-market into energy & pro
    installs. Pick one beachhead device people love, win it, expand.
 
 Reality check: great firmware is necessary but not sufficient. Treat the device line below

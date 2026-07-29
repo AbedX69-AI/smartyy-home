@@ -29,14 +29,14 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        exclude: \.md$          # two trailing spaces are a Markdown line break
+        exclude: \.md$ # two trailing spaces are a Markdown line break
       - id: end-of-file-fixer
       - id: mixed-line-ending
         args: [--fix=lf]
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-json
-        exclude: \.vscode/.*    # VS Code settings allow comments
+        exclude: \.vscode/.* # VS Code settings allow comments
       - id: check-added-large-files
         # The repo previously carried 16 MB of zips. This is the guard that
         # stops that happening again.

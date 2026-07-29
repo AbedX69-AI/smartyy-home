@@ -15,8 +15,9 @@ def test_create_rejects_unowned_device(client, auth, device):
 def test_create_and_guest_command_flow(client, auth, claimed_device, dev_hdr):
     uid = claimed_device["uid"]
     # owner mints a code
-    r = client.post("/guests", json={"label": "Sitter", "device_uids": [uid], "hours": 2},
-                    headers=auth)
+    r = client.post(
+        "/guests", json={"label": "Sitter", "device_uids": [uid], "hours": 2}, headers=auth
+    )
     assert r.status_code == 201, r.text
     code = r.json()["code"]
     assert r.json()["device_uids"] == [uid]
@@ -58,6 +59,7 @@ def test_expired_grant_rejected(client, auth, claimed_device, engine):
     from sqlmodel import Session, select
 
     from app.models import GuestGrant
+
     uid = claimed_device["uid"]
     code = client.post("/guests", json={"device_uids": [uid]}, headers=auth).json()["code"]
     # force-expire it

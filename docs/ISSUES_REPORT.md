@@ -2,12 +2,12 @@
 
 ## Summary
 
-| Category | Total | Fixed | Open |
-|----------|-------|-------|------|
-| Critical (blocking) | 2 | 2 ✅ | 0 |
-| High (should fix) | 8 | 8 ✅ | 0 |
-| Medium (nice to fix) | 12 | 2 ✅ | 10 |
-| Low (minor) | 6 | 0 | 6 |
+| Category             | Total | Fixed | Open |
+| -------------------- | ----- | ----- | ---- |
+| Critical (blocking)  | 2     | 2 ✅  | 0    |
+| High (should fix)    | 8     | 8 ✅  | 0    |
+| Medium (nice to fix) | 12    | 2 ✅  | 10   |
+| Low (minor)          | 6     | 0     | 6    |
 
 **All critical and high priority issues have been resolved.** See `_archive/firmware_root/AUDIT_RESULTS.md` for verification details.
 
@@ -16,6 +16,7 @@
 ## CRITICAL ISSUES (Blocking)
 
 ### 1. ✅ FIXED — I2C API Incompatibility - SSD1306 + PCA9548A
+
 **Files:** `ssd1306.cpp`, `pca9548a.cpp`
 
 **Problem:** SSD1306 uses OLD I2C API (`i2c_driver_install`), PCA9548A uses NEW API (`i2c_new_master_bus`). They CANNOT share the same I2C bus.
@@ -27,6 +28,7 @@
 ---
 
 ### 2. ✅ FIXED — Mutex Deadlock Risk - Buzzer & Vibration
+
 **Files:** `buzzer.cpp`, `vibration.cpp`
 
 **Problem:** `killCurrentTask()` calls `vTaskDelete()` on a task that might be holding the mutex.
@@ -51,6 +53,7 @@ void Buzzer::killCurrentTask() {
 ## HIGH PRIORITY ISSUES
 
 ### 3. ✅ FIXED — Font Table Duplication (Flash Waste)
+
 **Files:** `ssd1306.cpp`, `gc9a01.cpp`, `ili9341.cpp`, `st7789.cpp`, `ssd1357.cpp`, `epaper.cpp`
 
 **Problem:** Identical `font5x7[]` array (475 bytes) duplicated in 6 files.
@@ -62,6 +65,7 @@ void Buzzer::killCurrentTask() {
 ---
 
 ### 4. ✅ FIXED — Gamma Table Duplication
+
 **Files:** `pwm_dimmer.cpp`, `mosfet_driver.cpp`
 
 **Problem:** Identical `gammaTable[101]` (202 bytes) duplicated in both files.
@@ -73,9 +77,11 @@ void Buzzer::killCurrentTask() {
 ---
 
 ### 5. ✅ FIXED — Inconsistent init() Return Types
+
 **Files:** Multiple
 
 All `init()` methods now return `bool`:
+
 - `encoder.h`: `bool init();`
 - `buzzer.h`: `bool init();`
 - `vibration.h`: `bool init();`
@@ -91,6 +97,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 6. ✅ FIXED — No Thread Safety in PCA9548A
+
 **File:** `pca9548a.cpp`
 
 **Problem:** No mutex protection for I2C operations.
@@ -100,6 +107,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 7. ✅ FIXED — No Thread Safety in RoomRegistry
+
 **File:** `room_registry.cpp`
 
 **Problem:** No mutex around `addDevice()`, `removeDevice()`, `save()` operations.
@@ -109,6 +117,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 8. ✅ FIXED — XPT2046 IRQ Pin Not Used
+
 **File:** `xpt2046.cpp`
 
 **Problem:** IRQ pin was configured but `isTouched()` used polling debug hack.
@@ -118,6 +127,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 9. ✅ FIXED — SSD1357 Display Offset Disabled
+
 **File:** `ssd1357.cpp`
 
 **Problem:** Display offset code was commented out; content appeared in wrong position on AliExpress modules.
@@ -127,6 +137,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 10. ✅ FIXED — Encoder Static Instance Pointer Unused
+
 **File:** `encoder.h`
 
 **Problem:** Unused `static RotaryEncoder* instance` declaration.
@@ -138,6 +149,7 @@ All `init()` methods now return `bool`:
 ## MEDIUM PRIORITY ISSUES
 
 ### 11. ✅ FIXED — MAX98357 Missing Error Check After Clock Reconfig
+
 **File:** `max98357.cpp`
 
 **Problem:** Channel was re-enabled even when clock reconfig failed.
@@ -147,6 +159,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 12. ✅ FIXED — Video Streamer Buffer Size
+
 **File:** `video_streamer.cpp`
 
 **Problem:** Buffer (128 bytes) could overflow with large content-length values.
@@ -156,6 +169,7 @@ All `init()` methods now return `bool`:
 ---
 
 ### 13. playMelody() / playPattern() Silent Failures
+
 **Files:** `buzzer.cpp`, `vibration.cpp`
 
 **Problem:** These methods log errors but return `void`.
@@ -167,9 +181,11 @@ All `init()` methods now return `bool`:
 ---
 
 ### 14. E-Paper Missing Delay After Master Activation
+
 **File:** `epaper.cpp` (line 344)
 
 **Problem:**
+
 ```cpp
 sendCommand(CMD_MASTER_ACTIVATION);
 waitBusy();  // Some datasheets recommend short delay BEFORE polling
@@ -182,9 +198,11 @@ waitBusy();  // Some datasheets recommend short delay BEFORE polling
 ---
 
 ### 15. main.cpp Uses Different Gamma Table
+
 **File:** `main.cpp` (line 83-90)
 
 **Problem:** Smart light builds gamma table at runtime:
+
 ```cpp
 static uint16_t gammaTable[256];
 static void buildGammaTable() {
@@ -205,27 +223,30 @@ While `pwm_dimmer.cpp` uses precomputed 0-100 table.
 ---
 
 ### 16. disableAll() Logic in PCA9548A
+
 **File:** `pca9548a.cpp` (line 162-174)
 
 **Problem:** Confusing early-return logic:
+
 ```cpp
 bool PCA9548A::disableAll() {
     if (!initialized && !devHandle) {
         // During init, devHandle exists but initialized is false
         // Allow this to proceed for init verification
     }  // ← Does nothing! Falls through anyway
-    
+
     if (writeRegister(0x00)) {
         // ...
     }
 }
 ```
 
-**Fix:** Clarify the logic - either return false or remove misleading comment. *(Fixed in provided version)*
+**Fix:** Clarify the logic - either return false or remove misleading comment. _(Fixed in provided version)_
 
 ---
 
 ### 17. LVGL Buffer Allocation Without Check
+
 **File:** Referenced in architecture (not in provided files)
 
 **Problem:** If PSRAM unavailable, `heap_caps_malloc(MALLOC_CAP_DMA)` returns NULL.
@@ -235,6 +256,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 18. MQTT Bridge State Re-publish
+
 **File:** Referenced in architecture
 
 **Problem:** After reconnect, doesn't re-publish current device states.
@@ -244,6 +266,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 19. Doorbell ESP-NOW Channel Synchronization
+
 **File:** Referenced in architecture
 
 **Problem:** Indoor/outdoor units must be on same WiFi channel for ESP-NOW.
@@ -253,6 +276,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 20. Motion Detector JPEG Approximation
+
 **File:** Referenced in architecture
 
 **Problem:** Uses crude RGB565 approximation for motion detection.
@@ -264,6 +288,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 21. Config Store - No Validation
+
 **File:** `config_store.cpp`
 
 **Problem:** Values read from NVS aren't validated for bounds.
@@ -275,6 +300,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 22. Scene Engine - No Undo
+
 **File:** `scene_engine.cpp`
 
 **Problem:** No way to restore previous state after scene activation.
@@ -286,6 +312,7 @@ bool PCA9548A::disableAll() {
 ## LOW PRIORITY ISSUES
 
 ### 23. Missing const Qualifiers on Getters
+
 **Files:** Various
 
 **Problem:** Getters like `getWidth()`, `getHeight()` should be `const`.
@@ -295,6 +322,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 24. Magic Numbers in Various Files
+
 **Files:** Various
 
 **Problem:** Hard-coded values like `100`, `50`, `1000` without named constants.
@@ -304,6 +332,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 25. Inconsistent Logging Levels
+
 **Files:** Various
 
 **Problem:** Some files use `ESP_LOGI` for debugging, others use `ESP_LOGD`.
@@ -313,6 +342,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 26. No Doxygen for Internal Functions
+
 **Files:** Various
 
 **Problem:** Private helper functions lack documentation.
@@ -322,6 +352,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 27. Unused Includes
+
 **Files:** Various
 
 **Problem:** Some files include headers they don't use.
@@ -331,6 +362,7 @@ bool PCA9548A::disableAll() {
 ---
 
 ### 28. CMakeLists.txt Missing Component Dependencies
+
 **File:** `CMakeLists.txt`
 
 **Problem:** May not explicitly list all required ESP-IDF components.
@@ -412,4 +444,4 @@ smart-home-esp32/
 
 ---
 
-*Report generated from review of 56 project files.*
+_Report generated from review of 56 project files._

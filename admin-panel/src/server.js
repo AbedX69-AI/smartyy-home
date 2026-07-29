@@ -12,7 +12,9 @@ const app = express();
  * (comma-separated). Without it we allow all origins for local dev, but warn
  * loudly in production so a deploy isn't accidentally left wide open. */
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
-    .split(',').map(s => s.trim()).filter(Boolean);
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
 if (ALLOWED_ORIGINS.length) {
     app.use(cors({ origin: ALLOWED_ORIGINS }));
 } else {

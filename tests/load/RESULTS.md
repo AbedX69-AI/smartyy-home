@@ -6,10 +6,10 @@ gevent doesn't run in this sandbox).
 
 ## cloud-backend (uvicorn, 1 worker, SQLite)
 
-| scenario | result |
-|---|---|
-| 30 users, 20 s | **331 req/s, 0 errors**, hot-path p95 ≤ 26 ms |
-| 80 users (staggered ramp), 14 s | **379 req/s, 0 errors**, p95 ≤ 204 ms |
+| scenario                                      | result                                                  |
+| --------------------------------------------- | ------------------------------------------------------- |
+| 30 users, 20 s                                | **331 req/s, 0 errors**, hot-path p95 ≤ 26 ms           |
+| 80 users (staggered ramp), 14 s               | **379 req/s, 0 errors**, p95 ≤ 204 ms                   |
 | 100 users, all connecting at the same instant | **BREAKS** — every register/provision times out (>10 s) |
 
 The breakage is the cold-start stampede only: bcrypt hashing (~100 ms CPU each)
@@ -23,9 +23,9 @@ Slow-by-design endpoints: register p50 ≈ 460 ms, provision p50 ≈ 145 ms
 
 ## admin-panel (node, better-sqlite3 WAL)
 
-| scenario | result |
-|---|---|
-| 30 users, 20 s | **234 req/s, 0 errors**, p95 ≤ 4 ms |
+| scenario       | result                               |
+| -------------- | ------------------------------------ |
+| 30 users, 20 s | **234 req/s, 0 errors**, p95 ≤ 4 ms  |
 | 80 users, 14 s | **479 req/s, 0 errors**, p95 ≤ 93 ms |
 
 No breakage found. Heartbeat upserts (the ESP32 phone-home path, via the mock

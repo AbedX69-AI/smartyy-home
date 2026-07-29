@@ -25,6 +25,7 @@ struct MessagePacket {
 ```
 
 **Field Notes:**
+
 - `magic[2]`: Always {0xAA, 0x55}. Transport layer may add its own framing.
 - `src_uid` & `dst_uid`: 2 bytes each. UIDs 0x0000 is reserved (broadcast). 0x0001–0xFFFF valid.
 - `device_type`: Enum value (0–255). See section 3.1.
@@ -34,6 +35,7 @@ struct MessagePacket {
 - `params[6]`: Device-specific payload. Compact encoding: brightness as 1 byte (0–100%), RGB as 3 bytes, color temp as 1 byte (0–100 = 2700K–6500K), etc.
 
 **Example: Turn on kitchen light at 65% brightness**
+
 ```
 src_uid:      0x0001  (Main Controller)
 dst_uid:      0x0042  (Kitchen Light)
@@ -81,6 +83,7 @@ struct AnnouncementPacket {
 ```
 
 **Field Notes:**
+
 - `uid`: 0x0000 means unassigned; device is in pairing mode.
 - `supported_transports`: Bitmask allows room controller to skip unsupported transports during fallback.
 - `capabilities`: Not a full enum; acts as a feature flag for advanced functions.
@@ -118,6 +121,7 @@ Every device in the ecosystem gets a **2-byte UID** (0x0001–0xFFFF; 0x0000 res
 - **Device:** Stores its own UID in NVS.
 
 **UID Assignment Strategy:**
+
 1. User manually assigns during pairing (e.g., "0x0042"), or
 2. System auto-assigns: 0x0001–0x00FF reserved for main controller, 0x0100–0xFFFF for other devices.
 3. UIDs MUST be globally unique within the ecosystem.
@@ -173,6 +177,7 @@ struct RoomControllerDeviceMap {
 ### 2.3 UID Resolution
 
 When a message arrives at any device:
+
 1. Parse `src_uid` from the packet.
 2. Look up in local device map (controller/room_controller have tables; regular device just checks if it's the recipient).
 3. If UID not found, request the main controller (or room controller if standalone) to resolve the UID.
@@ -210,6 +215,7 @@ enum DeviceType : uint8_t {
 Each device type has a set of function codes. Controllers know these and validate commands.
 
 **LIGHT (0x01)**
+
 ```cpp
 enum LightFunction : uint8_t {
   ON                = 0x01,
@@ -226,6 +232,7 @@ enum LightFunction : uint8_t {
 ```
 
 **SENSOR (0x02)**
+
 ```cpp
 enum SensorFunction : uint8_t {
   READ_TEMPERATURE  = 0x01,
@@ -241,6 +248,7 @@ enum SensorFunction : uint8_t {
 ```
 
 **SWITCH (0x03)**
+
 ```cpp
 enum SwitchFunction : uint8_t {
   ON                = 0x01,
@@ -253,6 +261,7 @@ enum SwitchFunction : uint8_t {
 ```
 
 **OUTLET (0x04)**
+
 ```cpp
 enum OutletFunction : uint8_t {
   ON                = 0x01,
@@ -266,6 +275,7 @@ enum OutletFunction : uint8_t {
 ```
 
 **THERMOSTAT (0x05)**
+
 ```cpp
 enum ThermostatFunction : uint8_t {
   SET_SETPOINT      = 0x01,  // param[0] = temp (17–30°C as offset from 17)
@@ -277,6 +287,7 @@ enum ThermostatFunction : uint8_t {
 ```
 
 **GARAGE_DOOR (0x06)**
+
 ```cpp
 enum GarageDoorFunction : uint8_t {
   OPEN              = 0x01,
@@ -289,6 +300,7 @@ enum GarageDoorFunction : uint8_t {
 ```
 
 **LOCK (0x07)**
+
 ```cpp
 enum LockFunction : uint8_t {
   LOCK              = 0x01,
@@ -302,6 +314,7 @@ enum LockFunction : uint8_t {
 **CAMERA (0x08)** — Similar pattern (ON, OFF, QUERY_STATE, etc.)
 
 **SPEAKER (0x09)**
+
 ```cpp
 enum SpeakerFunction : uint8_t {
   PLAY              = 0x01,  // param[0..3] = audio ID or URL index
@@ -313,6 +326,7 @@ enum SpeakerFunction : uint8_t {
 ```
 
 **BLINDS (0x0A)**
+
 ```cpp
 enum BlindsFunction : uint8_t {
   OPEN              = 0x01,
@@ -354,25 +368,25 @@ MessagePacket msg = {
 When a device needs to send a message to another device, it attempts transports in this order:
 
 1. **Use default transport** (from last successful communication) with 3-second timeout.
-   - If ACK received → success, done.
-   - If timeout → fallback to step 2.
+    - If ACK received → success, done.
+    - If timeout → fallback to step 2.
 
 2. **Try supported transports in priority order:**
-   - ESP-NOW (transport_id=0) — 3 sec timeout
-   - Bluetooth/BLE (transport_id=1) — 3 sec timeout
-   - WiFi (transport_id=2) — 3 sec timeout
-   - LoRa (transport_id=3) — 3 sec timeout
-   - Zigbee (transport_id=4) — 3 sec timeout
+    - ESP-NOW (transport_id=0) — 3 sec timeout
+    - Bluetooth/BLE (transport_id=1) — 3 sec timeout
+    - WiFi (transport_id=2) — 3 sec timeout
+    - LoRa (transport_id=3) — 3 sec timeout
+    - Zigbee (transport_id=4) — 3 sec timeout
 
 3. **Skip unsupported transports:**
-   - Check device's `supported_transports` bitmask (from announcement or cached registry).
-   - Only try transports with bit set.
+    - Check device's `supported_transports` bitmask (from announcement or cached registry).
+    - Only try transports with bit set.
 
 4. **Max 5 attempts total:**
-   - If all 5 supported transports fail, mark device as offline and notify.
+    - If all 5 supported transports fail, mark device as offline and notify.
 
 5. **Update default transport:**
-   - When a message succeeds via a transport, save that transport as the device's default.
+    - When a message succeeds via a transport, save that transport as the device's default.
 
 ### 4.2 Pseudocode
 
@@ -448,31 +462,38 @@ Goal: New device power-on → automatic discovery → user prompt → room assig
 ### 5.2 Step-by-Step Flow
 
 **Step 1: Device Powers Up**
+
 - Device sends **AnnouncementPacket** with `uid=0x0000` (unassigned), device_type set, `state_flags=PAIRING`.
 - Device listens on all transports simultaneously.
 
 **Step 2: Controller Detects**
+
 - Main Controller (or Room Controller if device is in-range) receives announcement.
 - Extracts device_type, supported_transports, fw_version.
 
 **Step 3: User Notification**
+
 - Controller notifies user UI: "New device found: LIGHT (v1.2). Is this your device?"
 - UI shows: Yes / No / Ignore.
 
 **Step 4a: User Confirms (Yes)**
+
 - UI shows: "Which room? [Dropdown of rooms or 'Create New Room']"
 - User selects room.
 
 **Step 4b: User Cancels (No/Ignore)**
+
 - Controller marks device as ignored.
 - Device continues announcing; user can redo later.
 
 **Step 5: Room Selected**
+
 - UI shows: "Assign a UID (or auto-assign): [0x0042] → [Device Name]"
 - User can type custom UID or accept auto-assignment.
 - User can name device: "Kitchen Light" or accept default.
 
 **Step 6: Pairing Command Sent**
+
 - Main Controller sends a **PAIR_DEVICE** message to device:
 
 ```cpp
@@ -490,19 +511,22 @@ struct PairDeviceCommand {
 ```
 
 **Step 7: Device Stores UID**
+
 - Device receives PAIR_DEVICE, validates device_type match.
 - Stores in NVS:
-  - `DEVICE_UID = new_uid`
-  - `ROOM_UID = room_uid`
-  - `DEVICE_NAME = user_name`
+    - `DEVICE_UID = new_uid`
+    - `ROOM_UID = room_uid`
+    - `DEVICE_NAME = user_name`
 - Device sends **ACK** back.
 
 **Step 8: Controller Stores Mapping**
+
 - Main Controller stores entry in device registry:
-  - `device_uid, room_uid, device_type, device_name, default_transport=last_used`
+    - `device_uid, room_uid, device_type, device_name, default_transport=last_used`
 - Controller notifies Room Controller (if not main) about new device.
 
 **Step 9: Device Changes State**
+
 - Device stops announcing (ends pairing mode).
 - Device starts **STATUS_HEARTBEAT** every 2 minutes.
 - Device is now ready for commands.
@@ -531,6 +555,7 @@ struct PairingCandidate {
 Every active device sends a **STATUS_HEARTBEAT** every 2 minutes, but with smart suppression:
 
 **Rule:** If the same status is sent **5 times in a row** (i.e., 10 minutes with no change), **STOP sending** until:
+
 - Status changes, OR
 - User interacts with device, OR
 - Controller sends "wake-up poll" (see section 6.3).
@@ -556,14 +581,14 @@ struct StatusHeartbeat {
 
 **Status Data Examples:**
 
-| Device Type | Status Data (bytes) |
-| --- | --- |
-| LIGHT | [is_on:1, brightness:1, rgb:3, color_temp:1] |
-| SENSOR | [temp_high:1, temp_low:1, humidity:1, motion:1, light_level:1] |
-| SWITCH | [is_on:1] |
-| OUTLET | [is_on:1, power_high:1, power_low:1] |
-| THERMOSTAT | [current_temp:1, setpoint:1, mode:1, humidity:1] |
-| LOCK | [is_locked:1, battery:1] |
+| Device Type | Status Data (bytes)                                            |
+| ----------- | -------------------------------------------------------------- |
+| LIGHT       | [is_on:1, brightness:1, rgb:3, color_temp:1]                   |
+| SENSOR      | [temp_high:1, temp_low:1, humidity:1, motion:1, light_level:1] |
+| SWITCH      | [is_on:1]                                                      |
+| OUTLET      | [is_on:1, power_high:1, power_low:1]                           |
+| THERMOSTAT  | [current_temp:1, setpoint:1, mode:1, humidity:1]               |
+| LOCK        | [is_locked:1, battery:1]                                       |
 
 ### 6.3 Duplicate Suppression Logic
 
@@ -619,6 +644,7 @@ void poll_all_devices_awake() {
 ```
 
 Devices receiving a WAKE_UP_POLL:
+
 - If suppressed, restart 2-minute heartbeat immediately.
 - Send an ACK to main controller.
 
@@ -655,11 +681,11 @@ struct RoomMode {
 
 Every room gets 3 built-in modes:
 
-| Mode ID | Mode Name | Behavior |
-| --- | --- | --- |
-| 0x0001 | Outside | All lights off except for exceptions; doors locked; thermostats in away mode |
-| 0x0002 | Sleep | Dim lights (10% or off); thermostats in night setpoint; doors locked |
-| 0x0003 | Home | Lights normal; thermostats in comfort setpoint; doors unlocked during day |
+| Mode ID | Mode Name | Behavior                                                                     |
+| ------- | --------- | ---------------------------------------------------------------------------- |
+| 0x0001  | Outside   | All lights off except for exceptions; doors locked; thermostats in away mode |
+| 0x0002  | Sleep     | Dim lights (10% or off); thermostats in night setpoint; doors locked         |
+| 0x0003  | Home      | Lights normal; thermostats in comfort setpoint; doors unlocked during day    |
 
 User can add custom modes (Movie Night, Dinner, etc.).
 
@@ -754,7 +780,6 @@ void record_room_mode(uint16_t room_uid, const char* mode_name) {
 }
 ```
 
-
 ## 8. Standalone Room Controller
 
 ### 8.1 Architecture
@@ -762,21 +787,22 @@ void record_room_mode(uint16_t room_uid, const char* mode_name) {
 A **Room Controller** is an ESP32 that manages a subset of devices (one room) without requiring a Main Controller.
 
 **Key Difference:**
+
 - **Main Controller:** Has a registry of all rooms and devices. Coordinates multi-room scenes, scheduling, global modes.
 - **Room Controller:** Manages only its room. All devices in the room are directly connected to it. Can work completely offline.
 
 ### 8.2 What's Different?
 
-| Feature | Main Controller | Room Controller |
-| --- | --- | --- |
-| Device Registry | Maps all devices globally (uid → room_uid) | Maps only local devices (uid → device_type) |
-| Room Modes | Can reference modes from multiple rooms | Manages modes for its own room only |
-| Scenes/Rules | Can span multiple rooms | Limited to room's devices |
-| Scheduling | Global scheduling engine | Local scheduling (optional) |
-| Networking | Always listening for remote devices | Listens only to local devices |
-| Fallback Chain | Tries all transports | Tries all transports |
-| Status Heartbeat | Aggregates status from all devices | Aggregates status from local devices only |
-| Connection to Main | Registers itself as a device (uid=room_controller_uid) | Optional; can function without |
+| Feature            | Main Controller                                        | Room Controller                             |
+| ------------------ | ------------------------------------------------------ | ------------------------------------------- |
+| Device Registry    | Maps all devices globally (uid → room_uid)             | Maps only local devices (uid → device_type) |
+| Room Modes         | Can reference modes from multiple rooms                | Manages modes for its own room only         |
+| Scenes/Rules       | Can span multiple rooms                                | Limited to room's devices                   |
+| Scheduling         | Global scheduling engine                               | Local scheduling (optional)                 |
+| Networking         | Always listening for remote devices                    | Listens only to local devices               |
+| Fallback Chain     | Tries all transports                                   | Tries all transports                        |
+| Status Heartbeat   | Aggregates status from all devices                     | Aggregates status from local devices only   |
+| Connection to Main | Registers itself as a device (uid=room_controller_uid) | Optional; can function without              |
 
 ### 8.3 Standalone Room Controller Boot Sequence
 
@@ -835,6 +861,7 @@ Main (0x0001) → Kitchen Light (0x0042):
 The **setup wizard runs on BOTH main and room controllers** — not just the main controller.
 
 **Room Controller first-boot wizard flow:**
+
 ```
 1. Power on → No WiFi configured → Start captive portal (see 8.7)
 2. User connects to AP, selects WiFi network, enters password
@@ -849,6 +876,7 @@ The **setup wizard runs on BOTH main and room controllers** — not just the mai
 
 **Main Controller first-boot wizard flow:**
 Same as above, but additionally:
+
 - After WiFi setup: "Scan for room controllers?" → discovers existing room controllers
 - For each room controller: pair it, pull its device list
 - User can also register devices directly to rooms from main controller
@@ -889,6 +917,7 @@ Controller boots unpaired → creates WiFi AP → user connects → captive port
 ```
 
 **Implementation:**
+
 - Use `esp_wifi_scan_start()` / `esp_wifi_scan_get_ap_records()` to list nearby APs
 - Show SSID + signal strength, sorted by signal
 - User picks from list (no typing SSID), only types password
@@ -901,6 +930,7 @@ Controller boots unpaired → creates WiFi AP → user connects → captive port
 ### 9.1 New Limits (ESP32-based)
 
 **Main Controller:**
+
 ```cpp
 #define MAX_DEVICES                 256   // From 16; 2-byte UID allows up to 65k
 #define MAX_ROOMS                   64    // From 8; support larger homes
@@ -914,6 +944,7 @@ Controller boots unpaired → creates WiFi AP → user connects → captive port
 ```
 
 **Room Controller:**
+
 ```cpp
 #define MAX_LOCAL_DEVICES           64    // Devices managed by this controller
 #define MAX_MODES_PER_ROOM          16
@@ -979,6 +1010,7 @@ TOTAL: ~330 KB (fits in ESP32's default NVS + SPIFFS, or use external 16MB SPI f
 ### 10.1 Mode Awareness in Scenes
 
 Scenes now respect room modes. A scene can be:
+
 - **Mode-agnostic:** Runs regardless of current mode (e.g., "Light sensor > 1000 lux → turn on AC").
 - **Mode-dependent:** Only runs in specific modes (e.g., "In Sleep mode, if motion detected → log event (don't turn on light)").
 
@@ -1044,6 +1076,7 @@ struct ScheduledTask {
 ```
 
 **Example:** User creates a scheduled task: "At 7:00 AM, turn on Bedroom Light at 50%."
+
 - If room is in "Sleep" mode and task runs, light turns ON (temporary override).
 - When user manually applies "Wake" mode, override is cleared (mode snap-back).
 - Or after `override_duration_ms`, override expires.
@@ -1134,13 +1167,14 @@ new_level = std::clamp(new_level, 0, 255);
 ```
 
 **Behavior:**
-| Rotation Speed | Interval | Multiplier | Step Size | 0→100% in |
-| --- | --- | --- | --- | --- |
-| Slow careful | >80ms | 1.0x | 5 | ~50 clicks |
-| Normal | 40-80ms | 1.5x | 7 | ~35 clicks |
-| Quick | 15-40ms | 3.0x | 15 | ~17 clicks |
-| Fast spin | 5-15ms | 6.0x | 30 | ~9 clicks |
-| Flick | <5ms | 10.0x | 50 | ~5 clicks |
+
+| Rotation Speed | Interval | Multiplier | Step Size | 0→100% in  |
+| -------------- | -------- | ---------- | --------- | ---------- |
+| Slow careful   | >80ms    | 1.0x       | 5         | ~50 clicks |
+| Normal         | 40-80ms  | 1.5x       | 7         | ~35 clicks |
+| Quick          | 15-40ms  | 3.0x       | 15        | ~17 clicks |
+| Fast spin      | 5-15ms   | 6.0x       | 30        | ~9 clicks  |
+| Flick          | <5ms     | 10.0x      | 50        | ~5 clicks  |
 
 ### 11.5 Smooth Transitions
 
@@ -1159,22 +1193,22 @@ if (step > 10) {
 
 This velocity logic isn't just for brightness. Same pattern applies to:
 
-| Context | Slow Turn | Fast Turn |
-| --- | --- | --- |
-| Light brightness | ±2% per click | ±20% per click |
-| Color temperature | ±100K per click | ±1000K per click |
-| Thermostat setpoint | ±0.5°C per click | ±3°C per click |
-| Blinds position | ±5% per click | ±25% per click |
-| Speaker volume | ±2% per click | ±15% per click |
-| Menu scrolling | 1 item per click | 5 items per click |
+| Context             | Slow Turn        | Fast Turn         |
+| ------------------- | ---------------- | ----------------- |
+| Light brightness    | ±2% per click    | ±20% per click    |
+| Color temperature   | ±100K per click  | ±1000K per click  |
+| Thermostat setpoint | ±0.5°C per click | ±3°C per click    |
+| Blinds position     | ±5% per click    | ±25% per click    |
+| Speaker volume      | ±2% per click    | ±15% per click    |
+| Menu scrolling      | 1 item per click | 5 items per click |
 
 ### 11.7 Files Changed
 
-| File | Changes |
-| --- | --- |
-| `components/hardware/encoder/encoder.h` | Add `_last_step_time_us`, `_step_interval_us` volatile fields. Add `getVelocityMultiplier()` method. |
-| `components/hardware/encoder/encoder.cpp` | Record timestamps in ISR on valid transitions. Implement velocity calculation. |
-| `devices/controller/main/main.cpp` | Replace fixed `* 5` with velocity-aware increment in `handleEncoders()`. Add fade for big jumps. |
+| File                                      | Changes                                                                                              |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `components/hardware/encoder/encoder.h`   | Add `_last_step_time_us`, `_step_interval_us` volatile fields. Add `getVelocityMultiplier()` method. |
+| `components/hardware/encoder/encoder.cpp` | Record timestamps in ISR on valid transitions. Implement velocity calculation.                       |
+| `devices/controller/main/main.cpp`        | Replace fixed `* 5` with velocity-aware increment in `handleEncoders()`. Add fade for big jumps.     |
 
 ---
 
@@ -1198,12 +1232,12 @@ User → "Alexa, turn on kitchen light"
 
 ### 11.3 Supported Platforms & Protocols
 
-| Platform | Protocol | How It Connects |
-| --- | --- | --- |
-| **Amazon Alexa** | MQTT + Alexa Smart Home Skill API | ESP32 connects to AWS IoT Core via MQTT. Alexa skill maps voice commands to MQTT topics. |
-| **Google Home** | MQTT + Google Smart Home Actions | Same MQTT broker, Google Actions fulfillment translates intents. |
-| **Apple HomeKit** | HAP (HomeKit Accessory Protocol) over WiFi | ESP32 runs HAP server directly (no cloud needed). Library: `esp-homekit-sdk`. Local-only — works without internet. |
-| **Home Assistant** | MQTT or REST API | Most flexible. MQTT auto-discovery or ESPHome-style integration. |
+| Platform           | Protocol                                   | How It Connects                                                                                                    |
+| ------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| **Amazon Alexa**   | MQTT + Alexa Smart Home Skill API          | ESP32 connects to AWS IoT Core via MQTT. Alexa skill maps voice commands to MQTT topics.                           |
+| **Google Home**    | MQTT + Google Smart Home Actions           | Same MQTT broker, Google Actions fulfillment translates intents.                                                   |
+| **Apple HomeKit**  | HAP (HomeKit Accessory Protocol) over WiFi | ESP32 runs HAP server directly (no cloud needed). Library: `esp-homekit-sdk`. Local-only — works without internet. |
+| **Home Assistant** | MQTT or REST API                           | Most flexible. MQTT auto-discovery or ESPHome-style integration.                                                   |
 
 ### 11.4 Architecture: MQTT Bridge on Controller
 
@@ -1234,17 +1268,20 @@ struct MQTTBridge {
 ### 11.5 MQTT Topic Mapping
 
 **Commands (voice assistant → our system):**
+
 ```
 Topic:   smarthome/0x0001/room/0x0100/device/0x0042/cmd
 Payload: {"function": "SET_BRIGHTNESS", "param": 65}
 ```
 
 Controller receives this → translates to internal MessagePacket:
+
 ```
 dst_uid=0x0042, device_type=LIGHT, function_code=SET_BRIGHTNESS, params=[65]
 ```
 
 **State updates (our system → voice assistant):**
+
 ```
 Topic:   smarthome/0x0001/room/0x0100/device/0x0042/state
 Payload: {"on": true, "brightness": 65}
@@ -1253,6 +1290,7 @@ Payload: {"on": true, "brightness": 65}
 Published whenever a device's status heartbeat reports a change.
 
 **Room modes (voice → mood):**
+
 ```
 Topic:   smarthome/0x0001/room/0x0100/mode/cmd
 Payload: {"mode": "SLEEP"}
@@ -1304,12 +1342,12 @@ User opens Apple Home app → "Add Accessory" → scans QR code or enters setup 
 
 ### 11.8 What Runs Where
 
-| Component | Main Controller | Room Controller (standalone) |
-| --- | --- | --- |
-| MQTT Bridge | Yes (all devices) | Yes (local devices only) |
-| HomeKit Bridge | Yes | Yes |
-| Alexa/Google integration | Via MQTT cloud | Via MQTT cloud |
-| Home Assistant | Via MQTT auto-discovery | Via MQTT auto-discovery |
+| Component                | Main Controller         | Room Controller (standalone) |
+| ------------------------ | ----------------------- | ---------------------------- |
+| MQTT Bridge              | Yes (all devices)       | Yes (local devices only)     |
+| HomeKit Bridge           | Yes                     | Yes                          |
+| Alexa/Google integration | Via MQTT cloud          | Via MQTT cloud               |
+| Home Assistant           | Via MQTT auto-discovery | Via MQTT auto-discovery      |
 
 ### 11.9 User Setup Flow
 
@@ -1339,108 +1377,111 @@ All C++ headers and source files that must be modified or created:
 
 ### Core Protocol
 
-| File | Changes |
-| --- | --- |
-| `include/protocol/message.h` | New MessagePacket struct (16 bytes); AnnouncementPacket, AckPacket, HeartbeatPacket. Remove old MsgType enums. Add new packet_type codes. |
-| `include/protocol/device_types.h` | New DeviceType enum (0x01–0x0D). New function code enums per device type. |
-| `include/protocol/uid_system.h` | UID resolution functions, UID lookup tables. |
+| File                              | Changes                                                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `include/protocol/message.h`      | New MessagePacket struct (16 bytes); AnnouncementPacket, AckPacket, HeartbeatPacket. Remove old MsgType enums. Add new packet_type codes. |
+| `include/protocol/device_types.h` | New DeviceType enum (0x01–0x0D). New function code enums per device type.                                                                 |
+| `include/protocol/uid_system.h`   | UID resolution functions, UID lookup tables.                                                                                              |
 
 ### Device Registry & Storage
 
-| File | Changes |
-| --- | --- |
-| `include/registry/device_registry.h` | Replace MAC-based registry with UID-based. New struct MainControllerDeviceMap. |
-| `include/registry/room_registry.h` | Expand MAX_DEVICES_PER_ROOM, MAX_ROOMS. Replace MAC arrays with UID arrays. |
-| `include/registry/nvs_storage.h` | NVS key naming: DEVICE_UID, ROOM_UID, DEVICE_NAME, DEFAULT_TRANSPORT. Helper functions for UID storage. |
+| File                                 | Changes                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `include/registry/device_registry.h` | Replace MAC-based registry with UID-based. New struct MainControllerDeviceMap.                          |
+| `include/registry/room_registry.h`   | Expand MAX_DEVICES_PER_ROOM, MAX_ROOMS. Replace MAC arrays with UID arrays.                             |
+| `include/registry/nvs_storage.h`     | NVS key naming: DEVICE_UID, ROOM_UID, DEVICE_NAME, DEFAULT_TRANSPORT. Helper functions for UID storage. |
 
 ### Transport Layer
 
-| File | Changes |
-| --- | --- |
-| `include/transport/transport_layer.h` | Add fallback chain logic. New struct DeviceTransportInfo. remove single-transport code. |
-| `include/transport/esp_now_transport.h` | Adapt to new packet format; ensure ACK matching by seq_id. |
-| `include/transport/ble_transport.h` | Adapt to new packet format. |
-| `include/transport/wifi_transport.h` | Adapt to new packet format. |
-| `include/transport/lora_transport.h` | Adapt to new packet format. |
-| `include/transport/zigbee_transport.h` | Adapt to new packet format. |
+| File                                    | Changes                                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `include/transport/transport_layer.h`   | Add fallback chain logic. New struct DeviceTransportInfo. remove single-transport code. |
+| `include/transport/esp_now_transport.h` | Adapt to new packet format; ensure ACK matching by seq_id.                              |
+| `include/transport/ble_transport.h`     | Adapt to new packet format.                                                             |
+| `include/transport/wifi_transport.h`    | Adapt to new packet format.                                                             |
+| `include/transport/lora_transport.h`    | Adapt to new packet format.                                                             |
+| `include/transport/zigbee_transport.h`  | Adapt to new packet format.                                                             |
 
 ### Auto-Discovery, Pairing & Setup
 
-| File | Changes |
-| --- | --- |
-| `include/pairing/discovery.h` | Rewrite for Apple-like flow. New PairingCandidate struct. Remove old 5-state pairing. |
-| `include/pairing/pairing_flow.h` | New PAIR_DEVICE command packet. UID assignment logic. |
-| `components/system/setup_wizard/setup_wizard.h` | Run on BOTH main + room controllers. Add WiFi network scan step. Add room naming for room controllers. |
+| File                                                    | Changes                                                                                                                                                                    |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `include/pairing/discovery.h`                           | Rewrite for Apple-like flow. New PairingCandidate struct. Remove old 5-state pairing.                                                                                      |
+| `include/pairing/pairing_flow.h`                        | New PAIR_DEVICE command packet. UID assignment logic.                                                                                                                      |
+| `components/system/setup_wizard/setup_wizard.h`         | Run on BOTH main + room controllers. Add WiFi network scan step. Add room naming for room controllers.                                                                     |
 | `components/system/provision_portal/provision_portal.h` | **Remove for devices** (auto_pair replaces it). **Keep as captive portal on controllers only** for WiFi setup with network scanner (esp_wifi_scan). No manual SSID typing. |
 
 ### Heartbeat & Status
 
-| File | Changes |
-| --- | --- |
-| `include/heartbeat/heartbeat.h` | New 2-minute heartbeat. StatusHeartbeat struct. Duplicate suppression logic. Wake-up poll. |
-| `include/heartbeat/status_tracker.h` | HeartbeatTracker struct with CRC-based duplicate detection. |
+| File                                 | Changes                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `include/heartbeat/heartbeat.h`      | New 2-minute heartbeat. StatusHeartbeat struct. Duplicate suppression logic. Wake-up poll. |
+| `include/heartbeat/status_tracker.h` | HeartbeatTracker struct with CRC-based duplicate detection.                                |
 
 ### Room Modes/Moods
 
-| File | Changes |
-| --- | --- |
-| `include/modes/room_modes.h` | New RoomMode struct. Predefined modes (Outside, Sleep, Home). Mode application logic. |
-| `include/modes/mode_overrides.h` | New ModeOverride struct. Override tracking and snap-back. |
+| File                             | Changes                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| `include/modes/room_modes.h`     | New RoomMode struct. Predefined modes (Outside, Sleep, Home). Mode application logic. |
+| `include/modes/mode_overrides.h` | New ModeOverride struct. Override tracking and snap-back.                             |
 
 ### Scenes & Scheduler
 
-| File | Changes |
-| --- | --- |
+| File                            | Changes                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------- |
 | `include/scenes/scene_engine.h` | Add mode_specific field. Allowed_modes list. Condition/action encoding updates. |
-| `include/scheduler/scheduler.h` | Add override_mode and override_duration_ms fields. Snap-back logic. |
+| `include/scheduler/scheduler.h` | Add override_mode and override_duration_ms fields. Snap-back logic.             |
 
 ### Room Controller
 
-| File | Changes |
-| --- | --- |
-| `include/room_controller/room_controller.h` | New RoomControllerMode enum (STANDALONE vs. PAIRED_TO_MAIN). Device list broadcasting. Remote command forwarding. |
-| `include/room_controller/device_list_announcement.h` | DeviceListAnnouncement struct and broadcast logic. |
+| File                                                 | Changes                                                                                                           |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `include/room_controller/room_controller.h`          | New RoomControllerMode enum (STANDALONE vs. PAIRED_TO_MAIN). Device list broadcasting. Remote command forwarding. |
+| `include/room_controller/device_list_announcement.h` | DeviceListAnnouncement struct and broadcast logic.                                                                |
 
 ### Main Refactoring
 
-| File | Changes |
-| --- | --- |
-| `src/main.cpp` | Update initialization to use new UID system, new heartbeat, new discovery. |
-| `src/config.h` | Update MAX_* limits as per section 9. |
-| `include/compat.h` | Deprecation layer for MAC-based code (if any legacy code remains). |
+| File               | Changes                                                                    |
+| ------------------ | -------------------------------------------------------------------------- |
+| `src/main.cpp`     | Update initialization to use new UID system, new heartbeat, new discovery. |
+| `src/config.h`     | Update MAX_* limits as per section 9.                                      |
+| `include/compat.h` | Deprecation layer for MAC-based code (if any legacy code remains).         |
 
 ### Testing & Logging
 
-| File | Changes |
-| --- | --- |
-| `include/logging/event_logger.h` | Update EventEntry to use UID instead of MAC. |
-| `include/notify/notification_queue.h` | Update to use UID. |
+| File                                  | Changes                                      |
+| ------------------------------------- | -------------------------------------------- |
+| `include/logging/event_logger.h`      | Update EventEntry to use UID instead of MAC. |
+| `include/notify/notification_queue.h` | Update to use UID.                           |
 
 ### Voice Assistant Integration
 
-| File | Changes |
-| --- | --- |
-| `include/bridge/mqtt_bridge.h` | **NEW.** MQTT client, topic mapping, auto-discovery publishing, command→UID translation. |
-| `include/bridge/homekit_bridge.h` | **NEW.** HAP server, device_type→HAP service mapping, setup code display. Uses `esp-homekit-sdk`. |
-| `include/bridge/voice_config.h` | **NEW.** User config: which platforms enabled, MQTT broker URL, HomeKit setup code. Stored in NVS. |
+| File                              | Changes                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `include/bridge/mqtt_bridge.h`    | **NEW.** MQTT client, topic mapping, auto-discovery publishing, command→UID translation.           |
+| `include/bridge/homekit_bridge.h` | **NEW.** HAP server, device_type→HAP service mapping, setup code display. Uses `esp-homekit-sdk`.  |
+| `include/bridge/voice_config.h`   | **NEW.** User config: which platforms enabled, MQTT broker URL, HomeKit setup code. Stored in NVS. |
 
 ---
 
 ## 14. Implementation Phases
 
 ### Phase 1: Foundation (Weeks 1–2)
+
 - [ ] Implement new packet format (MessagePacket, AckPacket, AnnouncementPacket).
 - [ ] Create UID system and resolution tables.
 - [ ] Adapt transport layer to new packet format.
 - [ ] Update all 5 transport implementations (ESP-NOW, BLE, WiFi, LoRa, Zigbee).
 
 ### Phase 2: Discovery & Pairing (Week 3)
+
 - [ ] Implement Apple-like auto-discovery flow.
 - [ ] New PAIR_DEVICE command and UID assignment.
 - [ ] Room selection in pairing UI.
 - [ ] Update device registry to store UID mappings.
 
 ### Phase 3: Heartbeat & Transport Fallback (Week 4)
+
 - [ ] Implement 2-minute status heartbeat.
 - [ ] Duplicate suppression logic (CRC-based).
 - [ ] Wake-up poll ("are you awake?").
@@ -1448,24 +1489,28 @@ All C++ headers and source files that must be modified or created:
 - [ ] Default transport learning.
 
 ### Phase 4: Room Modes (Week 5)
+
 - [ ] Implement RoomMode struct and storage.
 - [ ] Predefined modes (Outside, Sleep, Home).
 - [ ] Mode application and device state synchronization.
 - [ ] Override tracking and snap-back.
 
 ### Phase 5: Standalone Room Controller (Week 6)
+
 - [ ] Device list announcement and propagation.
 - [ ] Remote command forwarding logic.
 - [ ] Standalone vs. paired-to-main modes.
 - [ ] Local UI updates for room-only control.
 
 ### Phase 6: Scenes, Scheduler, Rules (Week 7)
+
 - [ ] Mode awareness in scene rules.
 - [ ] Override mechanism in scheduler.
 - [ ] Snap-back for scheduled tasks.
 - [ ] Testing of cross-component interactions.
 
 ### Phase 7: Testing & Polish (Week 8)
+
 - [ ] Integration testing across all components.
 - [ ] Memory profiling and optimization.
 - [ ] UI refinement for new paradigm.
@@ -1480,18 +1525,18 @@ All C++ headers and source files that must be modified or created:
 If you have existing devices with MAC-based registries:
 
 1. **Create a migration script** that:
-   - Reads old device MAC from NVS.
-   - Generates a new 2-byte UID (e.g., hash last 2 bytes of MAC).
-   - Stores UID in device's NVS.
-   - Updates main controller's registry: old_mac → new_uid.
+    - Reads old device MAC from NVS.
+    - Generates a new 2-byte UID (e.g., hash last 2 bytes of MAC).
+    - Stores UID in device's NVS.
+    - Updates main controller's registry: old_mac → new_uid.
 
 2. **Keep a legacy translation table** in main controller:
-   - `old_mac → uid` mapping.
-   - Deprecated after 1 month.
+    - `old_mac → uid` mapping.
+    - Deprecated after 1 month.
 
 3. **No network changes required:**
-   - New packet format is incompatible with old format anyway.
-   - Force a "factory reset + re-pairing" for all devices on major version bump.
+    - New packet format is incompatible with old format anyway.
+    - Force a "factory reset + re-pairing" for all devices on major version bump.
 
 ### 13.2 Deprecation Timeline
 
@@ -1508,6 +1553,7 @@ v2.5+:           Legacy layer removed; UID-only
 ### 14.1 UID Space
 
 With 2-byte UIDs (0x0001–0xFFFF = 65,535 valid UIDs):
+
 - Sufficient for large smart homes (256–512 devices).
 - If you need more: can extend to 4-byte UIDs (backward-incompatible).
 
@@ -1527,23 +1573,23 @@ With 2-byte UIDs (0x0001–0xFFFF = 65,535 valid UIDs):
 ## 17. Open Questions & Future Work
 
 1. **What happens if a device is discovered but user takes >1 hour to name it?**
-   - Current design: Pairing candidate expires after 30 minutes; device must re-announce.
-   - Alternative: Extend timeout, or allow editing pairing queue.
+    - Current design: Pairing candidate expires after 30 minutes; device must re-announce.
+    - Alternative: Extend timeout, or allow editing pairing queue.
 
 2. **Multi-home support (cottage + main house)?**
-   - Current design: One main controller per ecosystem.
-   - Future: Add "home_id" (2 bytes) to UID system for multi-home. Out of scope now.
+    - Current design: One main controller per ecosystem.
+    - Future: Add "home_id" (2 bytes) to UID system for multi-home. Out of scope now.
 
 3. **Batch commands (send same command to multiple devices)?**
-   - Current design: Send individual messages with fallback chain.
-   - Future: Add batch message type that lists [dst_uid_1, dst_uid_2, ...].
+    - Current design: Send individual messages with fallback chain.
+    - Future: Add batch message type that lists [dst_uid_1, dst_uid_2, ...].
 
 4. **Voice commands & NLP?**
-   - Covered in section 11 (Voice Assistant Integration). Alexa, Siri, Google Home, Home Assistant all supported via MQTT bridge + HomeKit.
+    - Covered in section 11 (Voice Assistant Integration). Alexa, Siri, Google Home, Home Assistant all supported via MQTT bridge + HomeKit.
 
 5. **Zigbee hub vs. direct Zigbee on ESP32?**
-   - Current design: Zigbee as one transport option.
-   - Unclear if ESP32 has native Zigbee stack; may need external coordinator module.
+    - Current design: Zigbee as one transport option.
+    - Unclear if ESP32 has native Zigbee stack; may need external coordinator module.
 
 ---
 
@@ -1637,8 +1683,8 @@ Before code implementation, verify:
 ---
 
 **Next Steps:**
+
 1. User reviews and approves (or suggests edits).
 2. Clarify any ambiguities (e.g., exact CRC algorithm for heartbeat dedup).
 3. Create detailed API documentation for each module.
 4. Begin Phase 1 implementation.
-

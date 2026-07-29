@@ -145,8 +145,9 @@ function initDb() {
             generated = true;
         }
         const hash = bcrypt.hashSync(adminPass, 10);
-        db.prepare('INSERT INTO admin_users (username,password,role,name,avatar_color) VALUES (?,?,?,?,?)')
-          .run(adminUser, hash, 'owner', adminUser, '#4f8cff');
+        db.prepare(
+            'INSERT INTO admin_users (username,password,role,name,avatar_color) VALUES (?,?,?,?,?)',
+        ).run(adminUser, hash, 'owner', adminUser, '#4f8cff');
 
         if (generated) {
             console.log(`\n  ⚠ Generated admin login — SAVE THIS NOW (shown once):`);
@@ -171,19 +172,89 @@ function seedDemoData(db) {
         ['maria.g@gmail.com', 'Maria Garcia', '+34911234567', 'Spain', 'Madrid', 'starter'],
         ['david.chen@qq.com', 'David Chen', '+8613912345678', 'China', 'Shanghai', 'enterprise'],
     ];
-    const insertCust = db.prepare("INSERT INTO customers (email,name,phone,country,city,plan,last_seen,status) VALUES (?,?,?,?,?,?,datetime('now'),?)");
+    const insertCust = db.prepare(
+        "INSERT INTO customers (email,name,phone,country,city,plan,last_seen,status) VALUES (?,?,?,?,?,?,datetime('now'),?)",
+    );
     for (const c of custs) insertCust.run(...c, 'active');
 
     // Installations
     const insts = [
-        [1, 'Villa', 'Al Barsha, Dubai', 'AA:BB:CC:DD:EE:01', '192.168.1.100', '2.1.0', 'VillaNet', 'homeassistant.local', 6, 1],
-        [1, 'Office', 'DIFC, Dubai', 'AA:BB:CC:DD:EE:02', '192.168.2.100', '2.1.0', 'OfficeNet', 'homeassistant.local', 3, 1],
-        [2, 'Home', '12 Baker St, London', 'AA:BB:CC:DD:EE:03', '192.168.0.50', '2.0.0', 'SarahWiFi', null, 4, 1],
-        [3, 'Apartment', 'Shibuya, Tokyo', 'AA:BB:CC:DD:EE:04', '10.0.0.1', '2.1.0', 'YukiHome', 'homeassistant.local', 5, 0],
-        [4, 'Piso', 'Calle Mayor, Madrid', 'AA:BB:CC:DD:EE:05', '192.168.1.1', '2.0.0', 'MariaNet', null, 3, 1],
-        [5, 'Smart Office', 'Pudong, Shanghai', 'AA:BB:CC:DD:EE:06', '172.16.0.10', '2.1.0', 'ChenCorp', 'mqtt.local', 8, 1],
+        [
+            1,
+            'Villa',
+            'Al Barsha, Dubai',
+            'AA:BB:CC:DD:EE:01',
+            '192.168.1.100',
+            '2.1.0',
+            'VillaNet',
+            'homeassistant.local',
+            6,
+            1,
+        ],
+        [
+            1,
+            'Office',
+            'DIFC, Dubai',
+            'AA:BB:CC:DD:EE:02',
+            '192.168.2.100',
+            '2.1.0',
+            'OfficeNet',
+            'homeassistant.local',
+            3,
+            1,
+        ],
+        [
+            2,
+            'Home',
+            '12 Baker St, London',
+            'AA:BB:CC:DD:EE:03',
+            '192.168.0.50',
+            '2.0.0',
+            'SarahWiFi',
+            null,
+            4,
+            1,
+        ],
+        [
+            3,
+            'Apartment',
+            'Shibuya, Tokyo',
+            'AA:BB:CC:DD:EE:04',
+            '10.0.0.1',
+            '2.1.0',
+            'YukiHome',
+            'homeassistant.local',
+            5,
+            0,
+        ],
+        [
+            4,
+            'Piso',
+            'Calle Mayor, Madrid',
+            'AA:BB:CC:DD:EE:05',
+            '192.168.1.1',
+            '2.0.0',
+            'MariaNet',
+            null,
+            3,
+            1,
+        ],
+        [
+            5,
+            'Smart Office',
+            'Pudong, Shanghai',
+            'AA:BB:CC:DD:EE:06',
+            '172.16.0.10',
+            '2.1.0',
+            'ChenCorp',
+            'mqtt.local',
+            8,
+            1,
+        ],
     ];
-    const insertInst = db.prepare("INSERT INTO installations (customer_id,name,address,controller_mac,controller_ip,fw_version,wifi_ssid,mqtt_host,device_count,online,last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now',?))");
+    const insertInst = db.prepare(
+        "INSERT INTO installations (customer_id,name,address,controller_mac,controller_ip,fw_version,wifi_ssid,mqtt_host,device_count,online,last_heartbeat) VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now',?))",
+    );
     for (let i = 0; i < insts.length; i++) {
         insertInst.run(...insts[i], `-${i * 3} minutes`);
     }
@@ -191,32 +262,85 @@ function seedDemoData(db) {
     // Devices
     const roles = ['controller', 'light', 'garage', 'socket', 'sensor', 'room_ctrl'];
     const boards = ['ESP32-S3', 'ESP32-C6', 'ESP32-WROOM', 'ESP32-C6', 'ESP32-C6', 'ESP32-S3'];
-    const insertDev = db.prepare("INSERT INTO devices (uid,installation_id,mac,name,role,fw_version,board_type,online,last_seen) VALUES (?,?,?,?,?,?,?,?,datetime('now',?))");
+    const insertDev = db.prepare(
+        "INSERT INTO devices (uid,installation_id,mac,name,role,fw_version,board_type,online,last_seen) VALUES (?,?,?,?,?,?,?,?,datetime('now',?))",
+    );
     for (let inst = 1; inst <= 6; inst++) {
         const count = insts[inst - 1][8];
         for (let d = 0; d < count; d++) {
             const role = roles[d % roles.length];
             const board = boards[d % boards.length];
-            const mac = `DE:VI:CE:${inst.toString().padStart(2,'0')}:${d.toString().padStart(2,'0')}:FF`;
+            const mac = `DE:VI:CE:${inst.toString().padStart(2, '0')}:${d.toString().padStart(2, '0')}:FF`;
             const name = role.charAt(0).toUpperCase() + role.slice(1).replace('_', ' ');
             const online = Math.random() > 0.2 ? 1 : 0;
             // uid mirrors the cloud backend's format so demo rows look like
             // synced ones rather than a second, differently-shaped identity.
             const uid = `smartyy-demo${inst.toString().padStart(2, '0')}${d.toString().padStart(2, '0')}`;
-            insertDev.run(uid, inst, mac, name, role, `2.${d % 2}.0`, board, online,
-                          `-${Math.floor(Math.random() * 60)} minutes`);
+            insertDev.run(
+                uid,
+                inst,
+                mac,
+                name,
+                role,
+                `2.${d % 2}.0`,
+                board,
+                online,
+                `-${Math.floor(Math.random() * 60)} minutes`,
+            );
         }
     }
 
     // Tickets
     const tickets = [
-        [4, 4, null, 'Devices going offline randomly', 'My sensor and light disconnect every few hours. Started after last firmware update.', 'open', 'high'],
-        [2, 3, null, 'Garage door not responding', 'The garage door stopped responding to app commands yesterday.', 'in_progress', 'critical'],
-        [1, 1, null, 'Request: Add scheduling feature', 'Would love to have time-based automation for lights.', 'open', 'low'],
-        [5, 6, null, 'MQTT connection drops', 'MQTT bridge loses connection to broker every 30 minutes.', 'resolved', 'normal'],
-        [3, 4, null, 'Display flickering on room controller', 'The GC9A01 display flickers when switching tabs.', 'open', 'normal'],
+        [
+            4,
+            4,
+            null,
+            'Devices going offline randomly',
+            'My sensor and light disconnect every few hours. Started after last firmware update.',
+            'open',
+            'high',
+        ],
+        [
+            2,
+            3,
+            null,
+            'Garage door not responding',
+            'The garage door stopped responding to app commands yesterday.',
+            'in_progress',
+            'critical',
+        ],
+        [
+            1,
+            1,
+            null,
+            'Request: Add scheduling feature',
+            'Would love to have time-based automation for lights.',
+            'open',
+            'low',
+        ],
+        [
+            5,
+            6,
+            null,
+            'MQTT connection drops',
+            'MQTT bridge loses connection to broker every 30 minutes.',
+            'resolved',
+            'normal',
+        ],
+        [
+            3,
+            4,
+            null,
+            'Display flickering on room controller',
+            'The GC9A01 display flickers when switching tabs.',
+            'open',
+            'normal',
+        ],
     ];
-    const insertTicket = db.prepare("INSERT INTO support_tickets (customer_id,installation_id,device_id,subject,description,status,priority,assigned_to,created_at) VALUES (?,?,?,?,?,?,?,1,datetime('now',?))");
+    const insertTicket = db.prepare(
+        "INSERT INTO support_tickets (customer_id,installation_id,device_id,subject,description,status,priority,assigned_to,created_at) VALUES (?,?,?,?,?,?,?,1,datetime('now',?))",
+    );
     for (let i = 0; i < tickets.length; i++) {
         insertTicket.run(...tickets[i], `-${i * 2} days`);
     }
@@ -229,7 +353,9 @@ function seedDemoData(db) {
         [1, 'ticket_assigned', 'ticket', 2, 'Assigned critical: Garage door'],
         [1, 'customer_added', 'customer', 4, 'Added Maria Garcia'],
     ];
-    const insertAct = db.prepare("INSERT INTO activity_log (admin_id,action,target_type,target_id,detail,created_at) VALUES (?,?,?,?,?,datetime('now',?))");
+    const insertAct = db.prepare(
+        "INSERT INTO activity_log (admin_id,action,target_type,target_id,detail,created_at) VALUES (?,?,?,?,?,datetime('now',?))",
+    );
     for (let i = 0; i < activities.length; i++) {
         insertAct.run(...activities[i], `-${i * 8} hours`);
     }
@@ -248,7 +374,9 @@ function seedDemoData(db) {
  */
 function runMaintenance() {
     const db = getDb();
-    db.prepare("UPDATE installations SET online=0 WHERE last_heartbeat < datetime('now', '-10 minutes') AND online=1").run();
+    db.prepare(
+        "UPDATE installations SET online=0 WHERE last_heartbeat < datetime('now', '-10 minutes') AND online=1",
+    ).run();
 }
 
 module.exports = { getDb, initDb, runMaintenance };

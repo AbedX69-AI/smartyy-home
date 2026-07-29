@@ -8,48 +8,42 @@ This isn’t my first day, but I’m trying to get organized and start documenti
 **What I tried before**
 I started with Arduino IDE because it felt beginner-friendly, but it became a pain to manage across multiple ESP32 variants. I have ~10 different boards, and switching + keeping things consistent was annoying.
 
-***My ESP32 variants (current collection):***
-@   ESP32-C6
-@   ESP32-P4 module (16MB, ESP32-P4NRW32)
-@   ESP32-S3-Zero
-@   ESP32-S3 Super Mini
-@   ESP32-D
-@   ESP32-S3 WROOM
-@   ESP-32E (relay board)
-@   ESP32-C6 LCD 1.47"
-@   ESP32-C6 Seeed Studio
-@   ESP32-S3 Seeed Studio (LoRa board + antennas)
+_**My ESP32 variants (current collection):**_
+@ ESP32-C6
+@ ESP32-P4 module (16MB, ESP32-P4NRW32)
+@ ESP32-S3-Zero
+@ ESP32-S3 Super Mini
+@ ESP32-D
+@ ESP32-S3 WROOM
+@ ESP-32E (relay board)
+@ ESP32-C6 LCD 1.47"
+@ ESP32-C6 Seeed Studio
+@ ESP32-S3 Seeed Studio (LoRa board + antennas)
 
 **Today’s goal**
 Before building “real” projects, I wanted a simple baseline test:
 blink the onboard LED on each board (just to confirm toolchain + flashing + pins are under control).
 
-***What worked so far***
+_**What worked so far**_
 I successfully blinked onboard LEDs on 3 boards:
+
 # ~~ESP32-D → LED on GPIO 2~~
+
 # ~~ESP32-S3 WROOM → LED on GPIO 2~~
+
 # ~~ESP32-S3 Seeed Studio → LED on GPIO 21~~
 
 **What didn’t work yet**
 Most of the other boards still aren’t blinking because I don’t know their correct onboard LED pin.
 
-***Plan for tomorrow***
+_**Plan for tomorrow**_
 Get 1–2 more boards blinking (especially the tiny ones).
 Figure out what pin the big ESP32-C6 LED is actually wired to.
 
 **Notes / mindset**
 Folder structure and project organization still needs work — but I want to first become confident in what I’m doing, not just copy-pasting whatever AI tells me.
 
-
-
-
-
-
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
-
-
-
-
 
 ### Dev Log — 21/01/2026 (Wed)
 
@@ -57,42 +51,37 @@ Folder structure and project organization still needs work — but I want to fir
 
 #### What I did
 
-* Improved my workstation setup:
+- Improved my workstation setup:
 
-  * I write code on the **main PC**.
-  * I copy the project to the **test PC** over the network.
-  * I build/run/flash from the **test PC** on real hardware.
-* Ran a quick validation test by changing the LED blink timing from **200ms** to **2000ms**.
-* Confirmed it works smoothly on **4 boards**:
+    - I write code on the **main PC**.
+    - I copy the project to the **test PC** over the network.
+    - I build/run/flash from the **test PC** on real hardware.
 
-  * **ESP32-D**
-  * **ESP32-S3 WROOM**
-  * **ESP32-C6 Seeed Studio**
-  * **ESP32-S3 Seeed Studio**
+- Ran a quick validation test by changing the LED blink timing from **200ms** to **2000ms**.
+- Confirmed it works smoothly on **4 boards**:
+
+    - **ESP32-D**
+    - **ESP32-S3 WROOM**
+    - **ESP32-C6 Seeed Studio**
+    - **ESP32-S3 Seeed Studio**
 
 #### Issues / notes
 
-* PlatformIO setup on the test PC was rough at first — it was downloading/loading a lot of stuff.
-* Later I want to optimize this so it starts/builds faster.
+- PlatformIO setup on the test PC was rough at first — it was downloading/loading a lot of stuff.
+- Later I want to optimize this so it starts/builds faster.
 
 #### Content / documentation
 
-* Filmed a short clip of the workflow.
-* Next step: edit the video and upload it to YouTube as part of my build/documentation series.
+- Filmed a short clip of the workflow.
+- Next step: edit the video and upload it to YouTube as part of my build/documentation series.
 
 #### Next milestone
 
-* Start working on my **first real component: a rotary encoder**.
-* I began creating the project/files for it today.
-* Goal: get the rotary encoder working across the same boards listed above.
-
-
-
+- Start working on my **first real component: a rotary encoder**.
+- I began creating the project/files for it today.
+- Goal: get the rotary encoder working across the same boards listed above.
 
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
-
-
-
 
 # Dev Log — Rotary Encoder Journey
 
@@ -106,13 +95,13 @@ Folder structure and project organization still needs work — but I want to fir
 
 ## The Boards I Tested
 
-| Board | Pins Used | Status |
-|-------|-----------|--------|
-| ESP32D (original) | CLK=18, DT=19, SW=5 | ✅ Works |
-| ESP32-S3 WROOM | CLK=18, DT=19, SW=5 | ✅ Works |
-| ESP32-S3 Seeed XIAO | CLK=1, DT=2, SW=3 | ✅ Works |
-| ESP32-C6 WROOM | CLK=18, DT=19, SW=5 | ✅ Works |
-| ESP32-C6 Seeed XIAO | CLK=0, DT=1, SW=2 | ✅ Works |
+| Board               | Pins Used           | Status   |
+| ------------------- | ------------------- | -------- |
+| ESP32D (original)   | CLK=18, DT=19, SW=5 | ✅ Works |
+| ESP32-S3 WROOM      | CLK=18, DT=19, SW=5 | ✅ Works |
+| ESP32-S3 Seeed XIAO | CLK=1, DT=2, SW=3   | ✅ Works |
+| ESP32-C6 WROOM      | CLK=18, DT=19, SW=5 | ✅ Works |
+| ESP32-C6 Seeed XIAO | CLK=0, DT=1, SW=2   | ✅ Works |
 
 ---
 
@@ -121,29 +110,35 @@ Folder structure and project organization still needs work — but I want to fir
 This wasn't just about getting the encoder working. AI explained a ton of fundamental concepts to me because I'm still learning C++ and embedded programming. Here's what I learned:
 
 ### Polling vs Interrupts
+
 - **Polling** = checking the pins over and over in a loop (bad - can miss fast turns)
 - **Interrupts** = hardware automatically calls your function when pins change (good - never miss anything)
 
 ### ISR (Interrupt Service Routine)
+
 - The function that runs automatically when an interrupt happens
 - Must be fast, no logging, no memory allocation
 - Must be in IRAM (Internal RAM) using `IRAM_ATTR` so it works even when Flash is busy
 
 ### The `this` Keyword
+
 - Points to "myself" - the current object
 - Like saying "my position" instead of "some encoder's position"
 
 ### Why ISR Must Be Static
+
 - ESP-IDF requires ISR handlers to be static or free functions
 - Static functions don't have `this`, so we pass it as an argument
 - Inside ISR: cast `void* arg` back to `RotaryEncoder*` to access the object
 
 ### The `volatile` Keyword
+
 - Tells compiler: "this variable can change at any time (from ISR)"
 - Without it, compiler might cache values and never see ISR updates
 - Any variable shared between ISR and main code needs `volatile`
 
 ### Bit Manipulation
+
 - `<<` = left shift (moves bits left, fills with zeros)
 - `>>` = right shift (moves bits right)
 - `|` = bitwise OR (combines bits)
@@ -153,11 +148,13 @@ This wasn't just about getting the encoder working. AI explained a ton of fundam
 - `0x0D` = hexadecimal number prefix
 
 ### Debouncing
+
 - Mechanical switches "bounce" - they don't transition cleanly
 - One press can look like 5-10 rapid on/off/on/off
 - Solution: ignore transitions that happen too quickly (1ms for rotation, 50ms for button)
 
 ### Quadrature Encoding (How Encoders Work)
+
 - Two pins (CLK and DT) produce signals 90° out of phase
 - Creates 4 possible states: 00, 01, 10, 11
 - Direction is determined by which path through the states
@@ -170,6 +167,7 @@ This wasn't just about getting the encoder working. AI explained a ton of fundam
 ### Problem 1: Different Boards = Different Counts Per Click
 
 **Symptom:** Same encoder, same code, but:
+
 - C6 Seeed: 2 counts per click
 - S3 WROOM, C6, 32d : 1 counts per click (nothing registered!)
 
@@ -226,6 +224,7 @@ I wasn't touching the button at all!
 **Actual Root Cause:** The pins on Seeed XIAO boards are labeled differently!
 
 The silkscreen labels (D0, D1, D2) are NOT the same as GPIO numbers:
+
 - D0 = GPIO 1
 - D1 = GPIO 2
 - D2 = GPIO 3
@@ -235,7 +234,7 @@ The silkscreen labels (D0, D1, D2) are NOT the same as GPIO numbers:
 ```ini
 [env:s3_seeed]
 board = seeed_xiao_esp32s3
-build_flags = 
+build_flags =
     -DENCODER_CLK=1   # GPIO D0
     -DENCODER_DT=2    # GPIO D1
     -DENCODER_SW=3    # GPIO D2
@@ -283,13 +282,14 @@ encoder->position = encoder->position + 1;
 AI had me add debug logging to see exactly what was happening:
 
 ```cpp
-ESP_EARLY_LOGI(TAG, "Transition: old=%d%d new=%d%d sum=0x%02X", 
-    (encoder->lastEncoded >> 1) & 1, 
+ESP_EARLY_LOGI(TAG, "Transition: old=%d%d new=%d%d sum=0x%02X",
+    (encoder->lastEncoded >> 1) & 1,
     encoder->lastEncoded & 1,
     clk, dt, sum);
 ```
 
 Then I tested each board:
+
 1. Flash the code
 2. Open serial monitor
 3. Turn encoder ONE click slowly
@@ -299,12 +299,14 @@ Then I tested each board:
 This revealed that different boards produce different sum values for the same physical action.
 
 **Example Output - C6 Seeed (one CW click):**
+
 ```
 I (266173) ISR: Transition: old=00 new=10 sum=0x02
 I (266193) ISR: Transition: old=10 new=11 sum=0x0B  ← triggers count
 ```
 
 **Example Output - S3 WROOM (one CW click):**
+
 ```
 I (166827) ISR: Transition: old=11 new=01 sum=0x0D
 I (166847) ISR: Transition: old=01 new=00 sum=0x04  ← triggers count
@@ -332,35 +334,35 @@ main/
 ```ini
 [env:esp32d]
 board = esp32dev
-build_flags = 
+build_flags =
     -DENCODER_CLK=18
     -DENCODER_DT=19
     -DENCODER_SW=5
 
 [env:s3_wroom]
 board = esp32-s3-devkitc-1
-build_flags = 
+build_flags =
     -DENCODER_CLK=18
     -DENCODER_DT=19
     -DENCODER_SW=5
 
 [env:s3_seeed]
 board = seeed_xiao_esp32s3
-build_flags = 
+build_flags =
     -DENCODER_CLK=1   # D0
     -DENCODER_DT=2    # D1
     -DENCODER_SW=3    # D2
 
 [env:c6]
 board = esp32-c6-devkitc-1
-build_flags = 
+build_flags =
     -DENCODER_CLK=18
     -DENCODER_DT=19
     -DENCODER_SW=5
 
 [env:c6_seeed]
 board = seeed_xiao_esp32c6
-build_flags = 
+build_flags =
     -DENCODER_CLK=0
     -DENCODER_DT=1
     -DENCODER_SW=2
@@ -393,28 +395,17 @@ build_flags =
 
 ## Files Produced
 
-| File | Description |
-|------|-------------|
-| `encoder.h` | Header with Doxygen docs + beginner explanations |
-| `encoder.cpp` | Implementation with full state machine documentation |
-| `main.cpp` | Test application with usage examples |
-| `CMakeLists.txt` | Build configuration with explanations |
-| `platformio.ini` | Multi-board pin configurations |
+| File             | Description                                          |
+| ---------------- | ---------------------------------------------------- |
+| `encoder.h`      | Header with Doxygen docs + beginner explanations     |
+| `encoder.cpp`    | Implementation with full state machine documentation |
+| `main.cpp`       | Test application with usage examples                 |
+| `CMakeLists.txt` | Build configuration with explanations                |
+| `platformio.ini` | Multi-board pin configurations                       |
 
 All files have **both** professional Doxygen-style documentation AND detailed beginner explanations stacked together.
 
-
-
-
-
-
-
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
-
-
-
-
-
 
 Dev Log — Button & Touch Sensor Components
 Date: 30/01/2026
@@ -454,15 +445,14 @@ No Debounce Needed for Touch
 Mechanical buttons bounce → need 50ms debounce
 Capacitive touch has no moving parts → chip filters internally
 
-
 Project Structure
 firmware/
 ├── components/
-│   ├── button/      ← Tactile + mechanical switches
-│   └── touch/       ← TTP223 + HTTM capacitive
+│ ├── button/ ← Tactile + mechanical switches
+│ └── touch/ ← TTP223 + HTTM capacitive
 └── testing/
-    ├── button-test/ ← All 5 boards configured
-    └── touch-test/  ← All 5 boards configured
+├── button-test/ ← All 5 boards configured
+└── touch-test/ ← All 5 boards configured
 
 Key Takeaways
 
@@ -472,17 +462,7 @@ Touch modules have hidden settings — jumpers/resistors change behavior
 TTP223 = HTTM — same chip, HTTM adds RGB LED
 No pull-up on touch — active output drives the line
 
-
-
-
-
-
-
-
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
-
-
-
 
 ## Dev Log — February + March Plan (updated) — 05.02.2026
 
@@ -492,13 +472,13 @@ No pull-up on touch — active output drives the line
 
 Targets:
 
-* **SSD1357Z** (0.6" 64×64 RGB display)
-* **MAX98357** (I2S audio amp)
-* **PCA9548A** (I2C multiplexer for multi displays)
-* **Relay + SSR**
-* **Vibration motors**
-* **Buzzer**
-* **MOSFET PWM dimming** (lights)
+- **SSD1357Z** (0.6" 64×64 RGB display)
+- **MAX98357** (I2S audio amp)
+- **PCA9548A** (I2C multiplexer for multi displays)
+- **Relay + SSR**
+- **Vibration motors**
+- **Buzzer**
+- **MOSFET PWM dimming** (lights)
 
 Goal: “works on ESP32D with a quick demo” for each.
 
@@ -510,9 +490,9 @@ Goal: “works on ESP32D with a quick demo” for each.
 
 What happens here:
 
-* Flash + test each driver on every board
-* Fix pin maps + board-specific issues
-* Record clean dev-log footage while doing it
+- Flash + test each driver on every board
+- Fix pin maps + board-specific issues
+- Record clean dev-log footage while doing it
 
 Deliverable: each component has a verified “works on all boards” test.
 
@@ -522,12 +502,13 @@ Deliverable: each component has a verified “works on all boards” test.
 
 **Study + API mindset.**
 
-* Read your own drivers like a library:
+- Read your own drivers like a library:
 
-  * what functions exist
-  * how they should be used
-  * what parameters/limits exist
-* Clean up naming / usage patterns so they feel consistent
+    - what functions exist
+    - how they should be used
+    - what parameters/limits exist
+
+- Clean up naming / usage patterns so they feel consistent
 
 Deliverable: you can use each driver confidently without guessing.
 
@@ -539,9 +520,9 @@ Deliverable: you can use each driver confidently without guessing.
 
 **Build the wired “everything” prototype (proof of concept).**
 
-* All components wired + running together
-* Not pretty, just functional and testable
-* Film key progress
+- All components wired + running together
+- Not pretty, just functional and testable
+- Film key progress
 
 Deliverable: one integrated wired prototype doing the full demo.
 
@@ -551,20 +532,20 @@ Deliverable: one integrated wired prototype doing the full demo.
 
 **Wireless phase + new drivers + filming**
 
-* Add wireless logic + architecture
-* Build drivers for:
+- Add wireless logic + architecture
+- Build drivers for:
 
-  * **Camera: OV26740**
-  * **Audio DAC: PCM5102A**
-* Study them like APIs again
-* Start assembling wireless prototypes + film
+    - **Camera: OV26740**
+    - **Audio DAC: PCM5102A**
+
+- Study them like APIs again
+- Start assembling wireless prototypes + film
 
 Deliverable: wireless prototype direction is real (not just theory), and the two new drivers are alive.
 
 ---
 
 Everything after that stays the same (enclosures month, then app/website POC).
-
 
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
 
@@ -574,11 +555,11 @@ Everything after that stays the same (enclosures month, then app/website POC).
 
 Created drivers for these components:
 
-* **SSD1357Z** (0.6" 64×64 RGB display)
-* **MAX98357** (I2S audio amp)
-* **Relay + SSR**
-* **Vibration motors**
-* **Buzzer**
+- **SSD1357Z** (0.6" 64×64 RGB display)
+- **MAX98357** (I2S audio amp)
+- **Relay + SSR**
+- **Vibration motors**
+- **Buzzer**
 
 I started from easiest → hardest: **Relay/SSR → Buzzer → Vibration motors → MAX98357 → SSD1357Z**.
 
@@ -588,43 +569,45 @@ I started from easiest → hardest: **Relay/SSR → Buzzer → Vibration motors 
 
 ### 1) Relay + SSR ✅
 
-* Driver was straightforward.
-* Testing on **ESP32D** went smoothly (no issues worth noting).
+- Driver was straightforward.
+- Testing on **ESP32D** went smoothly (no issues worth noting).
 
 ---
 
 ### 2) Buzzer ✅
 
-* Driver + testing went smoothly.
-* **Observation:** some frequencies are noticeably louder than others.
+- Driver + testing went smoothly.
+- **Observation:** some frequencies are noticeably louder than others.
 
-  * Around **2 kHz** sounds like a good “default loud” frequency.
-  * If I want “animated” tones/melodies, I can vary frequency but I’ll lose some volume on certain notes (acceptable tradeoff).
+    - Around **2 kHz** sounds like a good “default loud” frequency.
+    - If I want “animated” tones/melodies, I can vary frequency but I’ll lose some volume on certain notes (acceptable tradeoff).
 
 ---
 
 ### 3) Vibration motors ✅ (with tweak)
 
-* Driver worked, but my first tap/double/triple tap timings were too short:
+- Driver worked, but my first tap/double/triple tap timings were too short:
 
-  * I had taps set to **50ms** → motor sometimes didn’t even start.
-* **Fix:** changed tap duration to **100ms** and it became reliable.
-* **Guess:** the vibration module has capacitors that soak the initial current for a moment.
-* **Observation:** some PWM values feel “stronger/more intense” than others (not all PWM levels feel equal).
+    - I had taps set to **50ms** → motor sometimes didn’t even start.
+
+- **Fix:** changed tap duration to **100ms** and it became reliable.
+- **Guess:** the vibration module has capacitors that soak the initial current for a moment.
+- **Observation:** some PWM values feel “stronger/more intense” than others (not all PWM levels feel equal).
 
 ---
 
 ### 4) MAX98357 (I2S Audio Amp) ✅
 
-* Setup + flashing were smooth, no major problems.
-* **Observation:** in **TEST 5: “Twinkle Twinkle Little Star”**, some notes are *way* louder than others.
+- Setup + flashing were smooth, no major problems.
+- **Observation:** in **TEST 5: “Twinkle Twinkle Little Star”**, some notes are _way_ louder than others.
 
-  * Not sure yet if it’s:
+    - Not sure yet if it’s:
 
-    * speaker limitation,
-    * code/tone generation,
-    * or amp behavior.
-* For now, I’m accepting it as “good enough” and moving on.
+        - speaker limitation,
+        - code/tone generation,
+        - or amp behavior.
+
+- For now, I’m accepting it as “good enough” and moving on.
 
 ---
 
@@ -634,23 +617,26 @@ This one did not behave.
 
 What happened:
 
-* Wired it to the **correct pins** → **no sign of life**.
-* Lowered SPI clock from **10 MHz → 1 MHz** → still nothing.
-* Tried a few wiring changes → still nothing.
-* Took a break (PC off, gym, food, shower).
-* When I came back and powered up:
+- Wired it to the **correct pins** → **no sign of life**.
+- Lowered SPI clock from **10 MHz → 1 MHz** → still nothing.
+- Tried a few wiring changes → still nothing.
+- Took a break (PC off, gym, food, shower).
+- When I came back and powered up:
 
-  * the display **briefly showed something**,
-  * then went **black again** like it “died”.
-* To remove breadboard/contact issues:
+    - the display **briefly showed something**,
+    - then went **black again** like it “died”.
 
-  * I **soldered header pins** onto the display module.
-  * Still **no sign of life** after that.
-* I then verified wiring properly:
+- To remove breadboard/contact issues:
 
-  * Used a multimeter and continuity-tested every connection from **ESP32D pin → display pin**.
-  * Everything checked out.
-* **Status:** I don’t know yet if it’s a driver/init sequence problem, a reset/power issue, a bad module, or something subtle like CS/DC/RST behavior.
+    - I **soldered header pins** onto the display module.
+    - Still **no sign of life** after that.
+
+- I then verified wiring properly:
+
+    - Used a multimeter and continuity-tested every connection from **ESP32D pin → display pin**.
+    - Everything checked out.
+
+- **Status:** I don’t know yet if it’s a driver/init sequence problem, a reset/power issue, a bad module, or something subtle like CS/DC/RST behavior.
 
 ---
 
@@ -658,22 +644,14 @@ What happened:
 
 ### Hardware prep
 
-* Improve soldering.
-* Solder pins onto **all ESP boards** so I can plug them into a breadboard cleanly.
-* This will make **testing + filming** way easier.
+- Improve soldering.
+- Solder pins onto **all ESP boards** so I can plug them into a breadboard cleanly.
+- This will make **testing + filming** way easier.
 
 ### Drivers to build next (ESP32D testing)
 
-* **PCA9548A** (I2C multiplexer for multi displays)
-* **MOSFET PWM dimming** (lights)
-
-
-
-
-
-
-
-
+- **PCA9548A** (I2C multiplexer for multi displays)
+- **MOSFET PWM dimming** (lights)
 
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################
 
@@ -686,9 +664,9 @@ Everything I tested is now **fully video documented**, which I’m really happy 
 
 ✅ **Result:** the first **quarter (1/4)** is done:
 
-* component **drivers work**
-* everything is **documented on video**
-* the workflow is repeatable
+- component **drivers work**
+- everything is **documented on video**
+- the workflow is repeatable
 
 > **Note:** most of the “working footage” so far is on **ESP32-S3 WROOM**.
 
@@ -715,8 +693,8 @@ I switched to the other port (**OTG**) and kept going.
 
 ## Far-future components (if I get time)
 
-* **microSD** (read/write + file management)
-* **cameras** (capture/streaming)
+- **microSD** (read/write + file management)
+- **cameras** (capture/streaming)
 
 ---
 
@@ -724,23 +702,23 @@ I switched to the other port (**OTG**) and kept going.
 
 **SSD1357 is canceled and removed.**
 
-| #  | Component     | Location           | Status | Notes                     |
-| -- | ------------- | ------------------ | ------ | ------------------------- |
-| 1  | SSD1306       | `display/ssd1306/` | ✅      | 0.96" OLED mono           |
-| 2  | GC9A01        | `display/gc9a01/`  | ✅      | 1.28" round TFT           |
-| 3  | ST7789        | `display/st7789/`  | ✅      | 1.69" TFT                 |
-| 4  | ILI9341       | `display/ili9341/` | ✅      | 2.8" TFT + XPT2046 touch  |
-| 5  | E-paper       | `display/epaper/`  | ✅      | 2.13" tri-color e-ink     |
-| 6  | MAX98357      | `audio/max98357/`  | ✅      | I2S amp                   |
-| 7  | PCA9548A      | `i2c/pca9548a/`    | ✅      | I2C mux 1→8               |
-| 8  | Encoder       | `encoder/`         | ✅      | rotary + button           |
-| 9  | Button        | `button/`          | ✅      | debounced input           |
-| 10 | Touch         | `touch/`           | ✅      | TTP223 module             |
-| 11 | Buzzer        | `buzzer/`          | ✅      | tones + melodies          |
-| 12 | Vibration     | `vibration/`       | ✅      | haptic patterns           |
-| 13 | Relay         | `relay/`           | ✅      | relay / SSR control       |
-| 14 | PWM Dimmer    | `pwm_dimmer/`      | ✅      | dimming + gamma           |
-| 15 | MOSFET Driver | `mosfet_driver/`   | ✅      | power MOSFET + soft start |
+| #   | Component     | Location           | Status | Notes                     |
+| --- | ------------- | ------------------ | ------ | ------------------------- |
+| 1   | SSD1306       | `display/ssd1306/` | ✅     | 0.96" OLED mono           |
+| 2   | GC9A01        | `display/gc9a01/`  | ✅     | 1.28" round TFT           |
+| 3   | ST7789        | `display/st7789/`  | ✅     | 1.69" TFT                 |
+| 4   | ILI9341       | `display/ili9341/` | ✅     | 2.8" TFT + XPT2046 touch  |
+| 5   | E-paper       | `display/epaper/`  | ✅     | 2.13" tri-color e-ink     |
+| 6   | MAX98357      | `audio/max98357/`  | ✅     | I2S amp                   |
+| 7   | PCA9548A      | `i2c/pca9548a/`    | ✅     | I2C mux 1→8               |
+| 8   | Encoder       | `encoder/`         | ✅     | rotary + button           |
+| 9   | Button        | `button/`          | ✅     | debounced input           |
+| 10  | Touch         | `touch/`           | ✅     | TTP223 module             |
+| 11  | Buzzer        | `buzzer/`          | ✅     | tones + melodies          |
+| 12  | Vibration     | `vibration/`       | ✅     | haptic patterns           |
+| 13  | Relay         | `relay/`           | ✅     | relay / SSR control       |
+| 14  | PWM Dimmer    | `pwm_dimmer/`      | ✅     | dimming + gamma           |
+| 15  | MOSFET Driver | `mosfet_driver/`   | ✅     | power MOSFET + soft start |
 
 ---
 
@@ -748,8 +726,8 @@ I switched to the other port (**OTG**) and kept going.
 
 For each component:
 
-* [ ] wiring photo
-* [ ] video of it working *(mostly done already)*
+- [ ] wiring photo
+- [ ] video of it working _(mostly done already)_
 
 ---
 
@@ -759,13 +737,10 @@ For each component:
 
 Go through each driver like an API:
 
-* what functions exist
-* what parameters matter
-* what the “correct usage pattern” is
+- what functions exist
+- what parameters matter
+- what the “correct usage pattern” is
 
 Then I move into **combined testing** (multiple components together, reaction times, conflicts, real behavior).
-
-
-
 
 ##############################################################################################################################################################################################################################################################################################################################################################################################################################

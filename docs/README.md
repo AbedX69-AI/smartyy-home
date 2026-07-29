@@ -7,6 +7,7 @@ A complete smart home automation system built from scratch using ESP32 microcont
 Building a fully integrated smart home wireless ecosystem with centralized and distributed control interfaces, combining hardware and software to create a seamless automation experience.
 
 ### Software Components
+
 - **Web Interface** - React-based control dashboard(planned)
 - **Mobile App** - Native mobile control (planned)
 - **Voice Integration** - Siri/Alexa/Google Assistant support (planned)
@@ -14,19 +15,16 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 ### Hardware Devices
 
 **Controllers:**
+
 1. **Main Controller** - Central hub with a touch screens, multiple knobs/buttons/mini screens for whole-house control and device configuration
 2. **Room Sub-Controllers** - Compact per-room interfaces with same UI concept, scaled down for single-room control
 
-**Smart Devices:**
-3. **Smart Lights** - WiFi-controlled dimmable RGB lighting
-4. **Garage Door Controller** - Remote garage door operation with status monitoring
-5. **Smart Sockets** - Remote control outlets
-6. **Intercom/Doorbell Camera** - Video doorbell with two-way communication
-7. **Multi-Room Audio System** - Sonos-style distributed audio
+**Smart Devices:** 3. **Smart Lights** - WiFi-controlled dimmable RGB lighting 4. **Garage Door Controller** - Remote garage door operation with status monitoring 5. **Smart Sockets** - Remote control outlets 6. **Intercom/Doorbell Camera** - Video doorbell with two-way communication 7. **Multi-Room Audio System** - Sonos-style distributed audio
 
 ## Current Focus - Phase 1
 
 🎯 **Active Development:**
+
 - Room Sub-Controller (hardware + firmware)
 - Smart Lights
 - Garage Door Controller
@@ -38,24 +36,26 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 ## Current Status
 
 🟢 **Complete:**
+
 - ESP32 development environment (PlatformIO + VS Code)
 - Multi-machine workflow (main PC → GitHub → test PC)
 - Hardware components received (ESP32s, sensors, displays, LEDs, relays)
 - Basic ESP32 test (LED blink verified)
 
 🟡 **In Progress:**
-- Sub-controller 
+
+- Sub-controller
 - Communication protocol definition
 - Repository documentation
 - Smart Lights
 - Garage Door Controller
 - React web interface
 
-
 ⚪ **Planned:**
+
 - Main controller (after sub-controller works)
 - Smart sockets
-- Intercom/camera system  
+- Intercom/camera system
 - Audio system
 - Mobile app
 - Voice assistant integration
@@ -63,6 +63,7 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 ## Hardware Components
 
 ### Room Sub-Controller
+
 - ESP32
 - Rotary encoders with push buttons
 - Small OLED/LCD displays
@@ -70,6 +71,7 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 - Minimalist and Compact enclosure design
 
 ### Main Controller (Future)
+
 - ESP32
 - Touch screen display
 - Small OLED/LCD displays
@@ -78,12 +80,14 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 - Room assignment and management features
 
 ### Smart Lights
+
 - ESP32-C3 (compact form factor)
 - WS2812B addressable LED strips
 - Power supply circuits
 - Dimming and color control
 
 ### Garage Door Controller
+
 - ESP32
 - Relay module for motor control
 - Hall effect sensors for position detection
@@ -91,11 +95,13 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 - Manual override support
 
 ### Smart Sockets (Planned)
+
 - ESP32-C3
 - Relay for power switching
-- Power monitoring 
+- Power monitoring
 
 ### Intercom/Doorbell Camera (Planned)
+
 - ESP32
 - Video streaming capability
 - Two-way audio
@@ -103,6 +109,7 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 - Storage options
 
 ### Multi-Room Audio System (Planned)
+
 - ESP32 with I2S audio
 - Amplifier modules
 - Synchronized playback across rooms
@@ -111,6 +118,7 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 ## System Architecture
 
 **Communication Plan:**
+
 - WiFi network for all devices
 - Custom protocol for device-to-device messaging (MQTT/HTTP/WebSocket - TBD)
 - React web dashboard for control and monitoring
@@ -118,22 +126,25 @@ Building a fully integrated smart home wireless ecosystem with centralized and d
 - WebSocket for real-time updates
 
 **Controller Hierarchy:**
+
 - Main Controller: Whole-house view, configuration, device management
 - Sub-Controllers: Room-specific control, same codebase as main (scaled down)
 - Smart Devices: Receive commands, report status
 
-*[Architecture diagram coming soon]*
+_[Architecture diagram coming soon]_
 
 ## Development Setup
 
 ### Prerequisites
+
 - **PlatformIO** (VS Code extension)
 - **Node.js** and npm (for React web interface)
 - **Python 3.14.2**
 - **Git**
--**Esp32 drivers(CH340/CP2102)**
+  \-**Esp32 drivers(CH340/CP2102)**
 
 ### Hardware Setup
+
 - ESP32 development boards
 - USB cables for flashing
 - Breadboards for prototyping
@@ -159,17 +170,20 @@ npm start
 ## Tech Stack
 
 **Firmware:**
+
 - Framework: Arduino/ESP-IDF
 - Language: C++
 - IDE: VS Code + PlatformIO
 - Version Control: Git/GitHub
 
 **Web Interface:**
+
 - Framework: React
 - Language: JavaScript/TypeScript (TBD)
 - Build Tool: Vite/Create React App (TBD)
 
 **Communication:**
+
 - Protocols: WiFi, MQTT/HTTP/WebSocket (evaluating options)
 - APIs: REST for configuration, WebSocket for real-time
 
@@ -212,37 +226,39 @@ smart-home-ecosystem/
 ## Development Philosophy
 
 **Code Reusability:**
+
 - Main and sub-controllers share the same codebase/classes
 - Sub-controller is essentially main controller with fewer features enabled
 - Build modular, scalable components from the start
 
 **Iterative Development:**
+
 - Get sub-controller working first (proves the concept)
 - Scale up to main controller (add configuration features)
 - Add remaining devices once core system is stable
 
 **Learning-Focused:**
+
 - This is a portfolio project demonstrating embedded systems skills
 - Documentation is as important as working code
 
-
-
-
-
 **Development Environment:**
+
 - ESP32 PlatformIO setup requires specific USB drivers (CH340/CP2102)
 - Automated workflow between machines saves significant time
 - Git-based deployment allows code-on-main-PC, flash-on-test-PC workflow
 
 **Hardware:**
+
 - AliExpress components arrived in good condition
 - Multiple ESP32 variants needed for different use cases
 
-*(More to come as I build)*
+_(More to come as I build)_
 
 ## Roadmap
 
 **Phase 1** (Current - Q1 2025)
+
 - ✅ Development environment setup
 - ✅ Hardware procurement
 - 🔄 Sub-controller prototype
@@ -252,6 +268,7 @@ smart-home-ecosystem/
 - 🔄 React web interface MVP
 
 **Phase 2** (Future)
+
 - Smart sockets
 - Intercom/camera system
 - Audio system
@@ -259,6 +276,7 @@ smart-home-ecosystem/
 - Mobile app development
 
 **Phase 3** (Future)
+
 - Main controller development
 - Multi-room coordination
 - Configuration interface
@@ -267,12 +285,14 @@ smart-home-ecosystem/
 ## Why This Project?
 
 **Technical Goals:**
+
 - Learn embedded systems development (ESP32/C++)
 - Understand IoT communication protocols
 - Build real-time systems with hardware constraints
 - Practice full-stack development (firmware + web + mobile)
 
 **Portfolio Value:**
+
 - Demonstrates end-to-end system design
 - Shows ability to document technical work
 - Proves I can ship working hardware products
@@ -281,6 +301,7 @@ smart-home-ecosystem/
 ## Contributing
 
 This is a personal learning project, but feedback and suggestions are welcome. Feel free to:
+
 - Open issues for bugs or suggestions
 - Share ideas for improvements
 - Ask questions about the implementation

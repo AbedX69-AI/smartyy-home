@@ -6,6 +6,7 @@ pass, and the configuration each part needs.
 ## 1. Security hardening
 
 ### cloud-backend
+
 - **`/devices/provision` is now gated** behind an `X-Provision-Key` header
   (`SMARTYY_PROVISION_KEY`). Manufacturing/provisioning tooling must send it.
 - **OTA firmware upload requires an admin account.** `User.is_admin` was added;
@@ -26,6 +27,7 @@ SMARTYY_ACCESS_TOKEN_MINUTES=720
 ```
 
 ### admin-panel
+
 - **No hardcoded JWT fallback** — `JWT_SECRET` is required in production
   (`NODE_ENV=production`); the server refuses to start without it.
 - **No default `admin/admin123`** — credentials come from `ADMIN_USERNAME` /
@@ -42,11 +44,13 @@ It's wired into `MessageProtocol` send/receive, so ESP-NOW, LoRa and mesh all
 inherit it from one place.
 
 **Activation (per device):**
+
 ```cpp
 SecureChannel::instance().begin();          // after nvs_flash_init()
 uint8_t key[32] = { /* your shared network key */ };
 SecureChannel::instance().setKey(key);      // once; persisted to NVS
 ```
+
 Until a key is set it stays plaintext (backward-compatible) and logs a warning.
 Once keyed, unauthenticated/replayed frames are dropped fail-secure.
 
@@ -99,4 +103,5 @@ cd admin-panel && npm install && npm test && npm start
 # phone app
 cd phone-app && npm install && npx expo start
 ```
+
 Point the app's Settings → backend URL at your machine's LAN IP for a physical phone.

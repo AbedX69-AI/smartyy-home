@@ -117,31 +117,36 @@ function applyFleet(devices) {
  */
 function openOutageTicket(db, deviceId, device) {
     const open = db
-        .prepare("SELECT id FROM support_tickets WHERE device_id = ? AND status IN ('open','in_progress')")
+        .prepare(
+            "SELECT id FROM support_tickets WHERE device_id = ? AND status IN ('open','in_progress')",
+        )
         .get(deviceId);
     if (open) {
         return 0;
     }
 
-    const row = db
-        .prepare('SELECT installation_id FROM devices WHERE id = ?')
-        .get(deviceId);
+    const row = db.prepare('SELECT installation_id FROM devices WHERE id = ?').get(deviceId);
     const installationId = row ? row.installation_id : null;
     const customerId = installationId
-        ? (db.prepare('SELECT customer_id FROM installations WHERE id = ?').get(installationId) || {}).customer_id
+        ? (
+              db
+                  .prepare('SELECT customer_id FROM installations WHERE id = ?')
+                  .get(installationId) || {}
+          ).customer_id
         : null;
 
-    db.prepare(`
+    db.prepare(
+        `
         INSERT INTO support_tickets (customer_id, installation_id, device_id, subject, description, priority)
-        VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(
-          customerId ?? null,
-          installationId ?? null,
-          deviceId,
-          `Auto: ${device.name || device.uid} went offline`,
-          `Device ${device.uid} (${device.device_type}) stopped reporting to the cloud backend.`,
-          'high',
-      );
+        VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+        customerId ?? null,
+        installationId ?? null,
+        deviceId,
+        `Auto: ${device.name || device.uid} went offline`,
+        `Device ${device.uid} (${device.device_type}) stopped reporting to the cloud backend.`,
+        'high',
+    );
     return 1;
 }
 

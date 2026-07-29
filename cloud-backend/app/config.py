@@ -1,4 +1,5 @@
 """Configuration — read from environment with safe dev defaults."""
+
 import os
 from typing import ClassVar
 
@@ -12,10 +13,12 @@ class Settings:
     # CORS: comma-separated allowlist. Defaults to localhost dev origins only —
     # NOT "*", so a misconfigured prod deploy fails closed instead of open.
     CORS_ORIGINS: ClassVar[list[str]] = [
-        o.strip() for o in os.environ.get(
+        o.strip()
+        for o in os.environ.get(
             "SMARTYY_CORS_ORIGINS",
             "http://localhost:8081,http://localhost:19006,http://localhost:3000",
-        ).split(",") if o.strip()
+        ).split(",")
+        if o.strip()
     ]
     # Shared secret required to mint device identities (/devices/provision).
     # Manufacturing/provisioning tooling sends this; end users never see it.

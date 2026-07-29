@@ -4,6 +4,7 @@ locust/gevent won't run. Same traffic mix as the locustfiles.
     python3 loadgen.py cloud http://localhost:8000 --users 40 --seconds 20
     python3 loadgen.py admin http://localhost:3000 --users 30 --seconds 20
 """
+
 import argparse
 import asyncio
 import random
@@ -13,8 +14,8 @@ from collections import defaultdict
 
 import httpx
 
-STATS = defaultdict(list)     # name -> [latency_ms]
-ERRORS = defaultdict(int)     # name -> count
+STATS = defaultdict(list)  # name -> [latency_ms]
+ERRORS = defaultdict(int)  # name -> count
 STOP = False
 
 
@@ -49,38 +50,57 @@ def rand_email():
 async def cloud_app_user(base):
     await asyncio.sleep(random.uniform(0, 5))  # STAGGER: ramp like locust spawn-rate
     async with httpx.AsyncClient(base_url=base, timeout=10) as c:
-        r = await timed(c, "register", "POST", "/auth/register",
-                        json={"email": rand_email(), "password": "loadtest123"})
+        r = await timed(
+            c,
+            "register",
+            "POST",
+            "/auth/register",
+            json={"email": rand_email(), "password": "loadtest123"},
+        )
         if not r or r.status_code != 201:
             return
         auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
-        prov = await timed(c, "provision", "POST", "/devices/provision",
-                           json={"device_type": "sensor_node"})
+        prov = await timed(
+            c, "provision", "POST", "/devices/provision", json={"device_type": "sensor_node"}
+        )
         p = prov.json()
-        await timed(c, "claim", "POST", "/devices/claim",
-                    json={"claim_code": p["claim_code"]}, headers=auth)
+        await timed(
+            c, "claim", "POST", "/devices/claim", json={"claim_code": p["claim_code"]}, headers=auth
+        )
         uid = p["uid"]
         while not STOP:
             await timed(c, "list_devices", "GET", "/devices", headers=auth)
             await timed(c, "history", "GET", f"/devices/{uid}/telemetry?limit=50", headers=auth)
-            await timed(c, "command", "POST", f"/devices/{uid}/command",
-                        json={"cmd": "ON", "params": {}}, headers=auth)
+            await timed(
+                c,
+                "command",
+                "POST",
+                f"/devices/{uid}/command",
+                json={"cmd": "ON", "params": {}},
+                headers=auth,
+            )
             await asyncio.sleep(random.uniform(0.05, 0.3))
 
 
 async def cloud_device(base):
     await asyncio.sleep(random.uniform(0, 5))  # STAGGER
     async with httpx.AsyncClient(base_url=base, timeout=10) as c:
-        prov = await timed(c, "provision", "POST", "/devices/provision",
-                           json={"device_type": "smart_light"})
+        prov = await timed(
+            c, "provision", "POST", "/devices/provision", json={"device_type": "smart_light"}
+        )
         if not prov:
             return
         p = prov.json()
         hdr = {"X-Device-Uid": p["uid"], "X-Device-Key": p["device_key"]}
         while not STOP:
-            await timed(c, "telemetry", "POST", "/telemetry",
-                        json={"readings": {"temperature": random.uniform(18, 32)}},
-                        headers=hdr)
+            await timed(
+                c,
+                "telemetry",
+                "POST",
+                "/telemetry",
+                json={"readings": {"temperature": random.uniform(18, 32)}},
+                headers=hdr,
+            )
             await timed(c, "pending", "GET", f"/devices/{p['uid']}/pending", headers=hdr)
             await asyncio.sleep(random.uniform(0.05, 0.3))
 
@@ -91,8 +111,9 @@ async def cloud_device(base):
 async def admin_user(base):
     await asyncio.sleep(random.uniform(0, 5))  # STAGGER
     async with httpx.AsyncClient(base_url=base, timeout=10) as c:
-        r = await timed(c, "login", "POST", "/api/login",
-                        json={"username": "admin", "password": "admin123"})
+        r = await timed(
+            c, "login", "POST", "/api/login", json={"username": "admin", "password": "admin123"}
+        )
         if not r or r.status_code != 200:
             return
         auth = {"Authorization": f"Bearer {r.json()['token']}"}
@@ -115,8 +136,9 @@ async def admin_devices(base):
     """
     await asyncio.sleep(random.uniform(0, 5))  # STAGGER
     async with httpx.AsyncClient(base_url=base, timeout=10) as c:
-        r = await timed(c, "login", "POST", "/api/login",
-                        json={"username": "admin", "password": "admin123"})
+        r = await timed(
+            c, "login", "POST", "/api/login", json={"username": "admin", "password": "admin123"}
+        )
         if not r or r.status_code != 200:
             return
         auth = {"Authorization": f"Bearer {r.json()['token']}"}
@@ -137,11 +159,15 @@ async def main():
     args = ap.parse_args()
 
     if args.profile == "cloud":
-        tasks = [cloud_app_user(args.base) if i % 3 == 0 else cloud_device(args.base)
-                 for i in range(args.users)]
+        tasks = [
+            cloud_app_user(args.base) if i % 3 == 0 else cloud_device(args.base)
+            for i in range(args.users)
+        ]
     else:
-        tasks = [admin_user(args.base) if i % 3 == 0 else admin_devices(args.base)
-                 for i in range(args.users)]
+        tasks = [
+            admin_user(args.base) if i % 3 == 0 else admin_devices(args.base)
+            for i in range(args.users)
+        ]
 
     t0 = time.time()
     runners = [asyncio.create_task(t) for t in tasks]
@@ -158,8 +184,8 @@ async def main():
         n = len(lat)
         p50 = lat[n // 2] if n else 0
         p95 = lat[int(n * 0.95)] if n else 0
-        print(f"{name:<16}{n:>7}{n/dur:>8.1f}{p50:>8.1f}{p95:>8.1f}{lat[-1] if n else 0:>8.1f}")
-    print(f"TOTAL: {total} requests, {total/dur:.1f} req/s overall")
+        print(f"{name:<16}{n:>7}{n / dur:>8.1f}{p50:>8.1f}{p95:>8.1f}{lat[-1] if n else 0:>8.1f}")
+    print(f"TOTAL: {total} requests, {total / dur:.1f} req/s overall")
     if ERRORS:
         print("ERRORS:")
         for k, v in ERRORS.items():

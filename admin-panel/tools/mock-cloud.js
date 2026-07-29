@@ -21,8 +21,14 @@
 
 const http = require('node:http');
 
-const DEVICE_TYPES = ['controller', 'smart_light', 'garage_door', 'smart_socket',
-                      'sensor_node', 'room_controller'];
+const DEVICE_TYPES = [
+    'controller',
+    'smart_light',
+    'garage_door',
+    'smart_socket',
+    'sensor_node',
+    'room_controller',
+];
 
 /**
  * Build one device row as the cloud `/fleet` endpoint would return it.
@@ -110,7 +116,9 @@ function startMockCloud(opts = {}) {
             resolve({
                 url: `http://127.0.0.1:${port}`,
                 port,
-                setDevices: (next) => { devices = next; },
+                setDevices: (next) => {
+                    devices = next;
+                },
                 requests: () => requestCount,
                 close: () => new Promise((done) => server.close(done)),
             });

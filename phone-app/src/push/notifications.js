@@ -26,42 +26,42 @@ import * as Notifications from 'expo-notifications';
 import { getToken, registerPushToken } from '../api/client';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: false,
-    shouldSetBadge: false,
-  }),
+    handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+    }),
 });
 
 /** Ask permission + fetch the Expo push token (logged, not yet sent anywhere). */
 export async function registerForPush() {
-  try {
-    const { status } = await Notifications.requestPermissionsAsync();
-    if (status !== 'granted') return null;
-    // NOTE: getExpoPushTokenAsync needs an EAS projectId once FCM/APNs
-    // credentials exist. Until then this may throw on some platforms —
-    // that's the stub boundary.
-    const token = (await Notifications.getExpoPushTokenAsync()).data;
-    // Register the token server-side so the backend can push to this device.
-    // Only attempt when signed in (endpoint requires auth).
-    if (getToken()) {
-      try {
-        await registerPushToken(token, Platform.OS);
-      } catch (e) {
-        console.log('[push] token register failed (will retry next launch):', e.message);
-      }
+    try {
+        const { status } = await Notifications.requestPermissionsAsync();
+        if (status !== 'granted') return null;
+        // NOTE: getExpoPushTokenAsync needs an EAS projectId once FCM/APNs
+        // credentials exist. Until then this may throw on some platforms —
+        // that's the stub boundary.
+        const token = (await Notifications.getExpoPushTokenAsync()).data;
+        // Register the token server-side so the backend can push to this device.
+        // Only attempt when signed in (endpoint requires auth).
+        if (getToken()) {
+            try {
+                await registerPushToken(token, Platform.OS);
+            } catch (e) {
+                console.log('[push] token register failed (will retry next launch):', e.message);
+            }
+        }
+        return token;
+    } catch (e) {
+        console.log('[push] unavailable (needs EAS projectId + FCM/APNs creds):', e.message);
+        return null;
     }
-    return token;
-  } catch (e) {
-    console.log('[push] unavailable (needs EAS projectId + FCM/APNs creds):', e.message);
-    return null;
-  }
 }
 
 /** Fire a local notification immediately (works without any credentials). */
 export function localNotify(title, body) {
-  return Notifications.scheduleNotificationAsync({
-    content: { title, body },
-    trigger: null,
-  }).catch(() => {});
+    return Notifications.scheduleNotificationAsync({
+        content: { title, body },
+        trigger: null,
+    }).catch(() => {});
 }

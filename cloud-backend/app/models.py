@@ -1,4 +1,5 @@
 """Data models. SQLModel tables + lightweight request/response schemas."""
+
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr
@@ -16,13 +17,13 @@ class User(SQLModel, table=True):
 
 class Device(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
-    uid: str = Field(index=True, unique=True)          # stable device id (e.g. smartyy-xxxx)
-    device_type: str                                   # "sensor_node", "smart_light", ...
+    uid: str = Field(index=True, unique=True)  # stable device id (e.g. smartyy-xxxx)
+    device_type: str  # "sensor_node", "smart_light", ...
     name: str = "New Device"
     room: str = ""
     owner_id: int | None = Field(default=None, foreign_key="user.id", index=True)
-    claim_code: str = Field(index=True)                # printed on the device / QR for pairing
-    device_key: str                                    # secret the device uses to authenticate
+    claim_code: str = Field(index=True)  # printed on the device / QR for pairing
+    device_key: str  # secret the device uses to authenticate
     fw_version: str = "0.0.0"
     hw_revision: str = "A"
     online: bool = False
@@ -33,9 +34,9 @@ class Device(SQLModel, table=True):
 class GuestGrant(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     owner_id: int = Field(foreign_key="user.id", index=True)
-    code: str = Field(index=True, unique=True)         # the shareable access code
-    label: str = ""                                    # e.g. "Dog sitter"
-    device_uids: str = ""                              # comma-separated allowed uids
+    code: str = Field(index=True, unique=True)  # the shareable access code
+    label: str = ""  # e.g. "Dog sitter"
+    device_uids: str = ""  # comma-separated allowed uids
     expires_at: datetime
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -44,14 +45,14 @@ class PushToken(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     user_id: int = Field(foreign_key="user.id", index=True)
     expo_token: str = Field(index=True, unique=True)
-    platform: str = ""                                 # "ios" | "android"
+    platform: str = ""  # "ios" | "android"
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
 class Telemetry(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     device_uid: str = Field(index=True)
-    metric: str                                        # "temperature", "co2", "occupancy", ...
+    metric: str  # "temperature", "co2", "occupancy", ...
     value: float
     ts: datetime = Field(default_factory=datetime.utcnow, index=True)
 
@@ -61,7 +62,7 @@ class Firmware(SQLModel, table=True):
     device_type: str = Field(index=True)
     version: str
     filename: str
-    min_compatible: str = "0.0.0"                       # future-proofing: oldest interop version
+    min_compatible: str = "0.0.0"  # future-proofing: oldest interop version
     notes: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
@@ -85,7 +86,7 @@ class PushRegisterIn(BaseModel):
 class GuestCreate(BaseModel):
     label: str = ""
     device_uids: list[str]
-    hours: int = 24                                    # grant lifetime
+    hours: int = 24  # grant lifetime
 
 
 class GuestOut(BaseModel):
@@ -110,7 +111,7 @@ class ProvisionIn(BaseModel):
 class ProvisionOut(BaseModel):
     uid: str
     claim_code: str
-    device_key: str            # returned ONCE at manufacturing; flashed into the device
+    device_key: str  # returned ONCE at manufacturing; flashed into the device
 
 
 class ClaimIn(BaseModel):
@@ -135,12 +136,12 @@ class DevicePatch(BaseModel):
 
 
 class CommandIn(BaseModel):
-    cmd: str                   # e.g. "ON", "OFF", "SET_LEVEL"
+    cmd: str  # e.g. "ON", "OFF", "SET_LEVEL"
     params: dict = {}
 
 
 class TelemetryIn(BaseModel):
-    readings: dict             # {"temperature": 22.4, "co2": 610}
+    readings: dict  # {"temperature": 22.4, "co2": 610}
     fw_version: str | None = None
 
 

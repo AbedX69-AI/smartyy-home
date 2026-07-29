@@ -30,10 +30,9 @@ def test_ws_receives_command_queued_broadcast(client, auth, claimed_device):
 
 def test_ws_two_clients_both_get_broadcast(client, auth, claimed_device):
     uid = claimed_device["uid"]
-    with client.websocket_connect("/ws/app") as ws1, \
-         client.websocket_connect("/ws/app") as ws2:
-        ws1.receive_json()   # hello
-        ws2.receive_json()   # hello
+    with client.websocket_connect("/ws/app") as ws1, client.websocket_connect("/ws/app") as ws2:
+        ws1.receive_json()  # hello
+        ws2.receive_json()  # hello
         client.post(f"/devices/{uid}/command", json={"cmd": "OFF", "params": {}}, headers=auth)
         assert ws1.receive_json()["cmd"] == "OFF"
         assert ws2.receive_json()["cmd"] == "OFF"

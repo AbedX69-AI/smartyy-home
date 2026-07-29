@@ -18,21 +18,28 @@ def test_full_flow(client, engine):
     assert client.get("/auth/me", headers=auth).json()["email"] == "a@b.com"
 
     # provision a device (manufacturing), then claim it (user)
-    prov = client.post("/devices/provision", json={"device_type": "sensor_node"},
-                       headers={"X-Provision-Key": "test-provision-key"}).json()
+    prov = client.post(
+        "/devices/provision",
+        json={"device_type": "sensor_node"},
+        headers={"X-Provision-Key": "test-provision-key"},
+    ).json()
     uid, key, code = prov["uid"], prov["device_key"], prov["claim_code"]
 
-    claimed = client.post("/devices/claim",
-                          json={"claim_code": code, "name": "Living Room", "room": "Living"},
-                          headers=auth)
+    claimed = client.post(
+        "/devices/claim",
+        json={"claim_code": code, "name": "Living Room", "room": "Living"},
+        headers=auth,
+    )
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["name"] == "Living Room"
 
     # device pushes telemetry (device-auth headers)
     dev_hdr = {"X-Device-Uid": uid, "X-Device-Key": key}
-    t = client.post("/telemetry",
-                    json={"readings": {"temperature": 22.4, "co2": 610}, "fw_version": "1.2.0"},
-                    headers=dev_hdr)
+    t = client.post(
+        "/telemetry",
+        json={"readings": {"temperature": 22.4, "co2": 610}, "fw_version": "1.2.0"},
+        headers=dev_hdr,
+    )
     assert t.status_code == 200, t.text
 
     # app reads history
@@ -40,31 +47,38 @@ def test_full_flow(client, engine):
     assert any(h["metric"] == "temperature" and h["value"] == 22.4 for h in hist)
 
     # app queues a command; device pulls it
-    q = client.post(f"/devices/{uid}/command",
-                    json={"cmd": "ON", "params": {"level": 80}}, headers=auth)
+    q = client.post(
+        f"/devices/{uid}/command", json={"cmd": "ON", "params": {"level": 80}}, headers=auth
+    )
     assert q.json()["queued"] is True
     pulled = client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()
     assert pulled["commands"][0]["cmd"] == "ON"
     assert client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()["commands"] == []
 
     # bad device key rejected
-    bad = client.post("/telemetry", json={"readings": {"x": 1}},
-                      headers={"X-Device-Uid": uid, "X-Device-Key": "wrong"})
+    bad = client.post(
+        "/telemetry",
+        json={"readings": {"x": 1}},
+        headers={"X-Device-Uid": uid, "X-Device-Key": "wrong"},
+    )
     assert bad.status_code == 401
 
     # OTA: only admins may publish firmware — promote this user, then upload
     from sqlmodel import Session, select
 
     from app.models import User
+
     with Session(engine) as s:
         u = s.exec(select(User).where(User.email == "a@b.com")).first()
         u.is_admin = True
         s.add(u)
         s.commit()
-    up = client.post("/ota/sensor_node",
-                     data={"version": "1.2.0", "min_compatible": "1.0.0"},
-                     files={"file": ("fw.bin", FW, "application/octet-stream")},
-                     headers=auth)
+    up = client.post(
+        "/ota/sensor_node",
+        data={"version": "1.2.0", "min_compatible": "1.0.0"},
+        files={"file": ("fw.bin", FW, "application/octet-stream")},
+        headers=auth,
+    )
     assert up.status_code == 201, up.text
     man = client.get("/ota/sensor_node/manifest.json").json()
     assert man["version"] == "1.2.0" and man["file"].endswith(".bin")

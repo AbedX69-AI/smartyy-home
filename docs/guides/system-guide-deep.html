@@ -1,37 +1,55 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Home — System Layer Deep Dive</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { overflow: hidden; }
-    ::-webkit-scrollbar { width: 6px; }
-    ::-webkit-scrollbar-track { background: #161922; }
-    ::-webkit-scrollbar-thumb { background: #2a2e3f; border-radius: 3px; }
-    ::-webkit-scrollbar-thumb:hover { background: #3a3e4f; }
-  </style>
-</head>
-<body>
-  <div id="root"></div>
-  <script type="text/babel">
-const { useState, useEffect, useRef } = React;
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <title>Smart Home — System Layer Deep Dive</title>
+        <link
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+            rel="stylesheet"
+        />
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+        <style>
+            * {
+                margin: 0;
+                padding: 0;
+                box-sizing: border-box;
+            }
+            body {
+                overflow: hidden;
+            }
+            ::-webkit-scrollbar {
+                width: 6px;
+            }
+            ::-webkit-scrollbar-track {
+                background: #161922;
+            }
+            ::-webkit-scrollbar-thumb {
+                background: #2a2e3f;
+                border-radius: 3px;
+            }
+            ::-webkit-scrollbar-thumb:hover {
+                background: #3a3e4f;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="root"></div>
+        <script type="text/babel">
+            const { useState, useEffect, useRef } = React;
 
-const TOPICS = [
-  {
-    id: "architecture",
-    title: "Architecture Deep Dive",
-    icon: "🏗️",
-    subtitle: "Design patterns & cross-cutting concerns",
-    sections: [
-      {
-        heading: "Singleton Pattern & Deleted Copy/Assign",
-        body: `Every system component follows the singleton pattern. The class declares copy constructor and assignment operator as deleted to prevent accidental duplication:
+            const TOPICS = [
+                {
+                    id: 'architecture',
+                    title: 'Architecture Deep Dive',
+                    icon: '🏗️',
+                    subtitle: 'Design patterns & cross-cutting concerns',
+                    sections: [
+                        {
+                            heading: 'Singleton Pattern & Deleted Copy/Assign',
+                            body: `Every system component follows the singleton pattern. The class declares copy constructor and assignment operator as deleted to prevent accidental duplication:
 
 \`\`\`cpp
 class MessageProtocol {
@@ -47,10 +65,10 @@ class MessageProtocol {
 \`\`\`
 
 This guarantees exactly one instance exists. The static local variable (Meyer's singleton) is thread-safe on modern C++ compilers.`,
-      },
-      {
-        heading: "__attribute__((packed)) & Static Asserts",
-        body: `Critical structs use __attribute__((packed)) to ensure exact byte layout without compiler padding:
+                        },
+                        {
+                            heading: '__attribute__((packed)) & Static Asserts',
+                            body: `Critical structs use __attribute__((packed)) to ensure exact byte layout without compiler padding:
 
 \`\`\`cpp
 struct __attribute__((packed)) MessagePacket {
@@ -69,10 +87,10 @@ static_assert(sizeof(MessagePacket) == 32, "MessagePacket must be 32 bytes");
 \`\`\`
 
 The static_assert fires at compile time if the struct size changes—prevents silent layout corruption.`,
-      },
-      {
-        heading: "FreeRTOS Mutexes & Mutable Const Methods",
-        body: `Multi-threaded access requires SemaphoreHandle_t for synchronization. Many const methods use mutable keyword to lock internally:
+                        },
+                        {
+                            heading: 'FreeRTOS Mutexes & Mutable Const Methods',
+                            body: `Multi-threaded access requires SemaphoreHandle_t for synchronization. Many const methods use mutable keyword to lock internally:
 
 \`\`\`cpp
 class DeviceRegistry {
@@ -88,10 +106,10 @@ class DeviceRegistry {
 \`\`\`
 
 The mutable keyword allows const methods to modify _lock even though the public interface is read-only. This is the correct pattern on FreeRTOS.`,
-      },
-      {
-        heading: "Error Handling: esp_err_t & No Exceptions",
-        body: `ESP-IDF uses esp_err_t return codes, not exceptions. Every API returns an error code:
+                        },
+                        {
+                            heading: 'Error Handling: esp_err_t & No Exceptions',
+                            body: `ESP-IDF uses esp_err_t return codes, not exceptions. Every API returns an error code:
 
 \`\`\`cpp
 esp_err_t err = nvs_open("smarthome", NVS_READWRITE, &handle);
@@ -102,22 +120,22 @@ if (err != ESP_OK) {
 \`\`\`
 
 No exceptions means no unwinding, smaller binary, no overhead. Developers must check return values everywhere. This is discipline.`,
-      },
-      {
-        heading: "Component Dependency Graph",
-        body: `MessageProtocol is the lowest layer (depends on nobody). DeviceRegistry depends on MessageProtocol. RoomRegistry depends on both. SceneEngine depends on DeviceRegistry + MessageProtocol. AutoPair depends on MessageProtocol + ConfigStore. This forms a DAG (directed acyclic graph)—initialize bottom-up: MessageProtocol first, then DeviceRegistry, then RoomRegistry, then higher-level components.`,
-      },
-    ],
-  },
-  {
-    id: "message-protocol-deep",
-    title: "Message Protocol — Code Walkthrough",
-    icon: "📬",
-    subtitle: "Every struct, enum, and function",
-    sections: [
-      {
-        heading: "MessagePacket Structure — Byte by Byte",
-        body: `The 32-byte packet is exactly:
+                        },
+                        {
+                            heading: 'Component Dependency Graph',
+                            body: `MessageProtocol is the lowest layer (depends on nobody). DeviceRegistry depends on MessageProtocol. RoomRegistry depends on both. SceneEngine depends on DeviceRegistry + MessageProtocol. AutoPair depends on MessageProtocol + ConfigStore. This forms a DAG (directed acyclic graph)—initialize bottom-up: MessageProtocol first, then DeviceRegistry, then RoomRegistry, then higher-level components.`,
+                        },
+                    ],
+                },
+                {
+                    id: 'message-protocol-deep',
+                    title: 'Message Protocol — Code Walkthrough',
+                    icon: '📬',
+                    subtitle: 'Every struct, enum, and function',
+                    sections: [
+                        {
+                            heading: 'MessagePacket Structure — Byte by Byte',
+                            body: `The 32-byte packet is exactly:
 
 Bytes 0-3: magic = 0x534D4D53 (SMMS)—proves packet is ours, not noise
 Byte 4: msg_type (MsgType enum) — 0x01 COMMAND, 0x02 QUERY, 0x03 STATE, 0x04 ACK
@@ -128,10 +146,10 @@ Bytes 14-19: dst_mac[6] — destination (or broadcast if all zeros)
 Byte 20: payload_len — 0-10 (how many bytes in payload are valid)
 Byte 21: status/flags — for ACK type: AckStatus::OK(0x00), FAIL(0x01), UNKNOWN_CMD(0x02), BUSY(0x03), NOT_SUPPORTED(0x04)
 Bytes 22-31: payload[10] — raw data (temperature as float, brightness as uint8_t, etc.)`,
-      },
-      {
-        heading: "MsgType & CmdId Enums",
-        body: `MsgType is 4 values:
+                        },
+                        {
+                            heading: 'MsgType & CmdId Enums',
+                            body: `MsgType is 4 values:
   0x00 reserved (invalid)
   0x01 COMMAND (directive to change state)
   0x02 QUERY (request for information)
@@ -149,10 +167,10 @@ CmdId uses ranges for organization:
   0xF0-0xFF: Custom/Future expansion
 
 Gaps within ranges allow adding commands without shifting existing IDs.`,
-      },
-      {
-        heading: "AckStatus Enum & Auto-ACK Pattern",
-        body: `When a device receives a COMMAND or QUERY, it auto-sends an ACK:
+                        },
+                        {
+                            heading: 'AckStatus Enum & Auto-ACK Pattern',
+                            body: `When a device receives a COMMAND or QUERY, it auto-sends an ACK:
 
   0x00 OK — command succeeded
   0x01 FAIL — command failed (device error)
@@ -171,10 +189,10 @@ AckStatus onCommand(const MessagePacket& pkt) {
   return AckStatus::UNKNOWN_CMD;  // auto-sends ACK
 }
 \`\`\``,
-      },
-      {
-        heading: "Callback Types & Handler Registration",
-        body: `Four callback types handle messages:
+                        },
+                        {
+                            heading: 'Callback Types & Handler Registration',
+                            body: `Four callback types handle messages:
 
 MsgCommandHandler(CmdId cmd, const uint8_t* payload, uint8_t len, const uint8_t src[6]) → AckStatus
   Receives COMMAND, must return AckStatus. Auto-sends ACK.
@@ -187,10 +205,10 @@ MsgStateHandler(const uint8_t* payload, uint8_t len, const uint8_t src[6])
 
 MsgAckHandler(AckStatus status, uint16_t seq_num, const uint8_t src[6])
   Receives ACK to a prior command. Match seq_num to know which command succeeded/failed.`,
-      },
-      {
-        heading: "Transport Registration & Broadcast/Unicast",
-        body: `MessageProtocol doesn't know WiFi/ESP-NOW/LoRa. You register send functions:
+                        },
+                        {
+                            heading: 'Transport Registration & Broadcast/Unicast',
+                            body: `MessageProtocol doesn't know WiFi/ESP-NOW/LoRa. You register send functions:
 
 \`\`\`cpp
 typedef void (*BroadcastFunc)(const uint8_t* data, uint8_t len);
@@ -205,18 +223,18 @@ Internally: uint8_t _seq_counter (uint16_t, wraps at 65536). Every send incremen
   3. Stores seq_number for timeout matching
 
 Nullable unicast_fn allows broadcast-only transports (ESP-NOW in broadcast mode).`,
-      },
-    ],
-  },
-  {
-    id: "device-registry-deep",
-    title: "Device Registry — Code Walkthrough",
-    icon: "📡",
-    subtitle: "Discovery, heartbeats, and device table",
-    sections: [
-      {
-        heading: "AnnouncementPacket & Magic Numbers",
-        body: `Announcement packets use a DIFFERENT magic than MessageProtocol:
+                        },
+                    ],
+                },
+                {
+                    id: 'device-registry-deep',
+                    title: 'Device Registry — Code Walkthrough',
+                    icon: '📡',
+                    subtitle: 'Discovery, heartbeats, and device table',
+                    sections: [
+                        {
+                            heading: 'AnnouncementPacket & Magic Numbers',
+                            body: `Announcement packets use a DIFFERENT magic than MessageProtocol:
 
 MessageProtocol magic: 0x534D4D53 (SMMS—SmartMsg)
 AnnouncementPacket magic: 0x534D4854 (SMHT—SmartHome Thing)
@@ -231,10 +249,10 @@ else discard();
 \`\`\`
 
 AnnouncementPacket (32 bytes): magic + mac[6] + role + name[16] + fw_version + transports + state_flags.`,
-      },
-      {
-        heading: "DeviceRole Enum & State Flags Bitmask",
-        body: `DeviceRole is a simple enum:
+                        },
+                        {
+                            heading: 'DeviceRole Enum & State Flags Bitmask',
+                            body: `DeviceRole is a simple enum:
   0x00 UNKNOWN
   0x01 CONTROLLER — main hub
   0x02 LIGHT — dimmable/color
@@ -255,10 +273,10 @@ State flags are a bitmask (uint8_t):
   0x10 ERROR — internal error flag set
 
 Combined: state_flags = ONLINE | CONFIGURED | LOW_BATTERY = 0x01 | 0x02 | 0x08 = 0x0B`,
-      },
-      {
-        heading: "DeviceIdentity vs DeviceEntry",
-        body: `DeviceIdentity is WHAT YOU SET about yourself:
+                        },
+                        {
+                            heading: 'DeviceIdentity vs DeviceEntry',
+                            body: `DeviceIdentity is WHAT YOU SET about yourself:
   mac[6] — your hardware address
   role — what you are (LIGHT, SENSOR, etc.)
   name[16] — human name
@@ -271,10 +289,10 @@ DeviceEntry is WHAT THE REGISTRY TRACKS about OTHER devices:
   state_flags — computed from last announcement
 
 When you call setSelf(identity), registry copies to a local DeviceEntry and broadcasts it periodically. When you receive an announcement, you create/update a DeviceEntry for that device.`,
-      },
-      {
-        heading: "FreeRTOS Timers: Heartbeat & Stale Detection",
-        body: `Two FreeRTOS timers manage discovery:
+                        },
+                        {
+                            heading: 'FreeRTOS Timers: Heartbeat & Stale Detection',
+                            body: `Two FreeRTOS timers manage discovery:
 
 _heartbeat_timer: fires every 5 seconds (default), calls sendHeartbeat()
   Broadcasts your identity as AnnouncementPacket over all transports.
@@ -291,10 +309,10 @@ You can customize timing:
 \`\`\`cpp
 registry.begin(heartbeat_ms, stale_timeout_ms);  // default: 5000, 30000
 \`\`\``,
-      },
-      {
-        heading: "processAnnouncement() & fw_version Packing",
-        body: `When an announcement arrives:
+                        },
+                        {
+                            heading: 'processAnnouncement() & fw_version Packing',
+                            body: `When an announcement arrives:
 
 \`\`\`cpp
 void processAnnouncement(const uint8_t* packet) {
@@ -323,18 +341,18 @@ void processAnnouncement(const uint8_t* packet) {
   fireCallback(RegistryEvent::DEVICE_JOINED, slot);
 }
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "config-store-deep",
-    title: "Config Store — Code Walkthrough",
-    icon: "🗄️",
-    subtitle: "NVS internals and type system",
-    sections: [
-      {
-        heading: "NVS Handle & Namespace",
-        body: `ConfigStore wraps ESP-IDF's NVS API:
+                        },
+                    ],
+                },
+                {
+                    id: 'config-store-deep',
+                    title: 'Config Store — Code Walkthrough',
+                    icon: '🗄️',
+                    subtitle: 'NVS internals and type system',
+                    sections: [
+                        {
+                            heading: 'NVS Handle & Namespace',
+                            body: `ConfigStore wraps ESP-IDF's NVS API:
 
 \`\`\`cpp
 nvs_handle_t _handle;
@@ -347,10 +365,10 @@ esp_err_t ConfigStore::begin() {
 \`\`\`
 
 nvs_open creates/opens a namespace called "smarthome" (15 char max). All your keys live in this namespace. Other components can have their own (e.g., "wifi", "mqtt"). Each namespace is isolated.`,
-      },
-      {
-        heading: "Standard ConfigKeys & Type Mapping",
-        body: `Predefined constexpr keys (all 15 chars or less):
+                        },
+                        {
+                            heading: 'Standard ConfigKeys & Type Mapping',
+                            body: `Predefined constexpr keys (all 15 chars or less):
 
 \`\`\`cpp
 namespace ConfigKeys {
@@ -366,10 +384,10 @@ namespace ConfigKeys {
 \`\`\`
 
 NVS types: integers (8/16/32/64-bit), strings, blobs. No native float support.`,
-      },
-      {
-        heading: "Float Bitcast Trick",
-        body: `NVS has no float type. ConfigStore stores floats as uint32_t using bitcast:
+                        },
+                        {
+                            heading: 'Float Bitcast Trick',
+                            body: `NVS has no float type. ConfigStore stores floats as uint32_t using bitcast:
 
 \`\`\`cpp
 float brightness = 0.75f;
@@ -385,10 +403,10 @@ memcpy(&brightness, &bits_read, sizeof(float));  // bitcast back
 \`\`\`
 
 The bits are identical—same IEEE 754 representation, just interpreted differently.`,
-      },
-      {
-        heading: "6-Byte MAC Blobs & commit()",
-        body: `MAC addresses (6 bytes) are stored as blobs:
+                        },
+                        {
+                            heading: '6-Byte MAC Blobs & commit()',
+                            body: `MAC addresses (6 bytes) are stored as blobs:
 
 \`\`\`cpp
 uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
@@ -402,10 +420,10 @@ nvs_get_blob(_handle, "pair_mac_1", mac_read, &len);
 \`\`\`
 
 nvs_commit() is critical—writes buffered changes to SPI flash. Without it, data is lost on reboot.`,
-      },
-      {
-        heading: "eraseAll() & Change Callbacks",
-        body: `Factory reset:
+                        },
+                        {
+                            heading: 'eraseAll() & Change Callbacks',
+                            body: `Factory reset:
 
 \`\`\`cpp
 nvs_erase_all(_handle);
@@ -428,18 +446,18 @@ if (_change_cb) _change_cb("dev_name");  // notify listeners
 \`\`\`
 
 Allows other components to react to config changes (e.g., if name changes, re-announce).`,
-      },
-    ],
-  },
-  {
-    id: "room-registry-deep",
-    title: "Room Registry — Code Walkthrough",
-    icon: "🏠",
-    subtitle: "Rooms, assignments, and room-wide commands",
-    sections: [
-      {
-        heading: "RoomSlot Structure & Memory Layout",
-        body: `Each room is a fixed struct (max 8 rooms):
+                        },
+                    ],
+                },
+                {
+                    id: 'room-registry-deep',
+                    title: 'Room Registry — Code Walkthrough',
+                    icon: '🏠',
+                    subtitle: 'Rooms, assignments, and room-wide commands',
+                    sections: [
+                        {
+                            heading: 'RoomSlot Structure & Memory Layout',
+                            body: `Each room is a fixed struct (max 8 rooms):
 
 \`\`\`cpp
 struct RoomSlot {
@@ -453,10 +471,11 @@ RoomSlot _rooms[8];  // exactly 8 rooms, no dynamic allocation
 \`\`\`
 
 Total per room: ~60 bytes. 8 rooms = ~480 bytes—negligible RAM.`,
-      },
-      {
-        heading: "Dependencies: device_registry.h, message_protocol.h, config_store.h",
-        body: `RoomRegistry needs three things:
+                        },
+                        {
+                            heading:
+                                'Dependencies: device_registry.h, message_protocol.h, config_store.h',
+                            body: `RoomRegistry needs three things:
 
 DeviceRegistry::instance() — to look up device online status and role
 MessageProtocol::instance() — to send room-wide commands
@@ -469,10 +488,10 @@ Initialize order matters:
 4. RoomRegistry::begin() — loads from NVS
 
 This ensures dependencies are ready before each component starts.`,
-      },
-      {
-        heading: "assignDevice() & Auto-Move Logic",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'assignDevice() & Auto-Move Logic',
+                            body: `\`\`\`cpp
 esp_err_t assignDevice(int room_id, const uint8_t mac[6]) {
   if (room_id < 0 || room_id >= 8) return ESP_ERR_INVALID_ARG;
   if (!_rooms[room_id].active) return ESP_ERR_INVALID_ARG;
@@ -508,10 +527,10 @@ esp_err_t assignDevice(int room_id, const uint8_t mac[6]) {
   return ESP_OK;
 }
 \`\`\``,
-      },
-      {
-        heading: "RoomDeviceInfo & sendToRoom()",
-        body: `When querying devices in a room:
+                        },
+                        {
+                            heading: 'RoomDeviceInfo & sendToRoom()',
+                            body: `When querying devices in a room:
 
 \`\`\`cpp
 struct RoomDeviceInfo {
@@ -536,10 +555,10 @@ void sendToRoom(int room_id, CmdId cmd) {
   }
 }
 \`\`\``,
-      },
-      {
-        heading: "save() / load(): NVS Blob Serialization",
-        body: `Rooms are persisted as a single NVS blob:
+                        },
+                        {
+                            heading: 'save() / load(): NVS Blob Serialization',
+                            body: `Rooms are persisted as a single NVS blob:
 
 \`\`\`cpp
 esp_err_t save() {
@@ -568,18 +587,18 @@ esp_err_t load() {
   return ESP_OK;
 }
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "scene-engine-deep",
-    title: "Scene Engine — Code Walkthrough",
-    icon: "⚙️",
-    subtitle: "Conditions, actions, and edge detection",
-    sections: [
-      {
-        heading: "Condition & Action Struct Factories",
-        body: `Condition struct holds evaluation logic:
+                        },
+                    ],
+                },
+                {
+                    id: 'scene-engine-deep',
+                    title: 'Scene Engine — Code Walkthrough',
+                    icon: '⚙️',
+                    subtitle: 'Conditions, actions, and edge detection',
+                    sections: [
+                        {
+                            heading: 'Condition & Action Struct Factories',
+                            body: `Condition struct holds evaluation logic:
 
 \`\`\`cpp
 enum class ConditionType {
@@ -610,10 +629,10 @@ struct Action {
   static Action cmdOn(DeviceRole r) { return {CMD_ON, r, 0}; }
 };
 \`\`\``,
-      },
-      {
-        heading: "SceneRule & One-Shot Edge Detection",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'SceneRule & One-Shot Edge Detection',
+                            body: `\`\`\`cpp
 struct SceneRule {
   bool active;
   bool fired;        // one-shot flag: has this rule fired?
@@ -647,10 +666,10 @@ One-shot prevents spam: if temp > 30 THEN fan on without one-shot fires EVERY ev
 - Condition becomes true again → fires once again
 
 Only fires on FALSE→TRUE transitions.`,
-      },
-      {
-        heading: "evaluate() Logic — Stateless Evaluation",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'evaluate() Logic — Stateless Evaluation',
+                            body: `\`\`\`cpp
 void evaluate(float temp, float humidity, bool light_on) {
   DeviceRegistry& reg = DeviceRegistry::instance();
 
@@ -686,10 +705,10 @@ void evaluate(float temp, float humidity, bool light_on) {
   }
 }
 \`\`\``,
-      },
-      {
-        heading: "executeAction() & Lazy Device Lookup",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'executeAction() & Lazy Device Lookup',
+                            body: `\`\`\`cpp
 void executeAction(const Action& act) {
   MessageProtocol& msg = MessageProtocol::instance();
   DeviceRegistry& reg = DeviceRegistry::instance();
@@ -716,18 +735,18 @@ void executeAction(const Action& act) {
 \`\`\`
 
 Lazy lookup means if your light goes offline/online, rules still work—they look up the MAC fresh each time.`,
-      },
-    ],
-  },
-  {
-    id: "scheduler-deep",
-    title: "Scheduler — Code Walkthrough",
-    icon: "⏱️",
-    subtitle: "Time tracking and the soft clock",
-    sections: [
-      {
-        heading: "ScheduledTask Union-Like Fields",
-        body: `Tasks have 3 types, each with different fields. Using a union-like pattern:
+                        },
+                    ],
+                },
+                {
+                    id: 'scheduler-deep',
+                    title: 'Scheduler — Code Walkthrough',
+                    icon: '⏱️',
+                    subtitle: 'Time tracking and the soft clock',
+                    sections: [
+                        {
+                            heading: 'ScheduledTask Union-Like Fields',
+                            body: `Tasks have 3 types, each with different fields. Using a union-like pattern:
 
 \`\`\`cpp
 enum TaskType { INTERVAL, TIME_OF_DAY, ONE_SHOT };
@@ -750,10 +769,10 @@ struct ScheduledTask {
   uint64_t fire_at_us;  // absolute esp_timer time
 };
 \`\`\``,
-      },
-      {
-        heading: "INTERVAL: Count-Based Firing",
-        body: `Fire when elapsed time >= interval:
+                        },
+                        {
+                            heading: 'INTERVAL: Count-Based Firing',
+                            body: `Fire when elapsed time >= interval:
 
 \`\`\`cpp
 // Add task
@@ -778,10 +797,10 @@ void updateIntervalTask(ScheduledTask& task) {
 \`\`\`
 
 No clock needed. Works at boot, before NTP.`,
-      },
-      {
-        heading: "TIME_OF_DAY: Clock-Based Firing",
-        body: `Fire at specific HH:MM daily. Requires clock to be set:
+                        },
+                        {
+                            heading: 'TIME_OF_DAY: Clock-Based Firing',
+                            body: `Fire at specific HH:MM daily. Requires clock to be set:
 
 \`\`\`cpp
 scheduler.addTimeOfDayTask(22, 0, []() {
@@ -811,10 +830,10 @@ void updateTimeOfDayTask(ScheduledTask& task) {
   }
 }
 \`\`\``,
-      },
-      {
-        heading: "ONE_SHOT: Absolute Timestamp Firing",
-        body: `Fire once at absolute time, then auto-remove:
+                        },
+                        {
+                            heading: 'ONE_SHOT: Absolute Timestamp Firing',
+                            body: `Fire once at absolute time, then auto-remove:
 
 \`\`\`cpp
 // Timer: "in 10 minutes, turn off socket"
@@ -836,10 +855,10 @@ void updateOneShotTask(ScheduledTask& task) {
 \`\`\`
 
 One-shot tasks disappear after firing. Great for kitchen timers.`,
-      },
-      {
-        heading: "Soft Clock: setTime() & elapsed tracking",
-        body: `No battery-backed RTC needed. When setTime() is called (e.g., from NTP):
+                        },
+                        {
+                            heading: 'Soft Clock: setTime() & elapsed tracking',
+                            body: `No battery-backed RTC needed. When setTime() is called (e.g., from NTP):
 
 \`\`\`cpp
 uint64_t _time_base_us;      // esp_timer value at setTime()
@@ -864,18 +883,18 @@ uint8_t getCurrentHour() {
 \`\`\`
 
 Works perfectly until reboot. On reboot, start fresh.`,
-      },
-    ],
-  },
-  {
-    id: "auto-pair-deep",
-    title: "Auto Pair — Code Walkthrough",
-    icon: "🔗",
-    subtitle: "Pairing state machine and NVS persistence",
-    sections: [
-      {
-        heading: "PairState Machine & Transitions",
-        body: `Four-state machine:
+                        },
+                    ],
+                },
+                {
+                    id: 'auto-pair-deep',
+                    title: 'Auto Pair — Code Walkthrough',
+                    icon: '🔗',
+                    subtitle: 'Pairing state machine and NVS persistence',
+                    sections: [
+                        {
+                            heading: 'PairState Machine & Transitions',
+                            body: `Four-state machine:
 
 \`\`\`cpp
 enum class PairState {
@@ -887,10 +906,10 @@ enum class PairState {
 \`\`\`
 
 Flow: UNPAIRED → broadcast PAIR_REQUEST → REQUESTING → wait for PAIR_ACCEPT → PAIRED (or PAIR_REJECT → REQUESTING → retry).`,
-      },
-      {
-        heading: "PairRequestInfo & PairLED Enum",
-        body: `When you initiate pairing:
+                        },
+                        {
+                            heading: 'PairRequestInfo & PairLED Enum',
+                            body: `When you initiate pairing:
 
 \`\`\`cpp
 struct PairRequestInfo {
@@ -910,10 +929,10 @@ enum class PairLED {
   TRIPLE_BLINK,  // rejection, will retry
 };
 \`\`\``,
-      },
-      {
-        heading: "Device Mode & Controller Mode",
-        body: `Two usage patterns:
+                        },
+                        {
+                            heading: 'Device Mode & Controller Mode',
+                            body: `Two usage patterns:
 
 **Device mode** (most devices):
 \`\`\`cpp
@@ -932,10 +951,10 @@ pair.acceptDevice(mac);  // approve device by MAC
 // or
 pair.rejectDevice(mac);  // deny device
 \`\`\``,
-      },
-      {
-        heading: "Dual NVS Persistence: Controller MAC & Pairing List",
-        body: `Device stores 1 MAC (its controller):
+                        },
+                        {
+                            heading: 'Dual NVS Persistence: Controller MAC & Pairing List',
+                            body: `Device stores 1 MAC (its controller):
 
 \`\`\`cpp
 void loadPairing() {
@@ -975,10 +994,10 @@ void savePairedDevices() {
   cfg.setBlob("paired_list", buffer, 8 * 32);
 }
 \`\`\``,
-      },
-      {
-        heading: "update() Function & State Machine",
-        body: `Called every few seconds from main loop:
+                        },
+                        {
+                            heading: 'update() Function & State Machine',
+                            body: `Called every few seconds from main loop:
 
 \`\`\`cpp
 void update() {
@@ -1016,18 +1035,18 @@ void update() {
   }
 }
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "setup-wizard-deep",
-    title: "Setup Wizard — Code Walkthrough",
-    icon: "🪄",
-    subtitle: "LVGL screens and first-boot detection",
-    sections: [
-      {
-        heading: "WizardStep Enum & LVGL Screen Management",
-        body: `Six wizard steps:
+                        },
+                    ],
+                },
+                {
+                    id: 'setup-wizard-deep',
+                    title: 'Setup Wizard — Code Walkthrough',
+                    icon: '🪄',
+                    subtitle: 'LVGL screens and first-boot detection',
+                    sections: [
+                        {
+                            heading: 'WizardStep Enum & LVGL Screen Management',
+                            body: `Six wizard steps:
 
 \`\`\`cpp
 enum class WizardStep {
@@ -1068,10 +1087,10 @@ class SetupWizard {
 \`\`\`
 
 SetupWizard takes over the display. LVGL callbacks are static, forwarded to singleton instance().`,
-      },
-      {
-        heading: "DeviceNameEntry & RoomEntry Structures",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'DeviceNameEntry & RoomEntry Structures',
+                            body: `\`\`\`cpp
 struct DeviceNameEntry {
   uint8_t mac[6];
   char name[16];
@@ -1093,10 +1112,10 @@ RoomEntry _rooms[MAX_WIZARD_ROOMS];
 uint8_t _device_count = 0;
 uint8_t _room_count = 0;
 \`\`\``,
-      },
-      {
-        heading: "Static Callbacks & Instance Forwarding",
-        body: `LVGL requires static callbacks. SetupWizard forwards to instance():
+                        },
+                        {
+                            heading: 'Static Callbacks & Instance Forwarding',
+                            body: `LVGL requires static callbacks. SetupWizard forwards to instance():
 
 \`\`\`cpp
 class SetupWizard {
@@ -1124,10 +1143,10 @@ private:
   }
 };
 \`\`\``,
-      },
-      {
-        heading: "finishSetup(): Persistence & Callback",
-        body: `When user taps Finish:
+                        },
+                        {
+                            heading: 'finishSetup(): Persistence & Callback',
+                            body: `When user taps Finish:
 
 \`\`\`cpp
 void finishSetup() {
@@ -1169,18 +1188,18 @@ void finishSetup() {
 typedef void (*WizardDoneCb)();
 void setDoneCallback(WizardDoneCb cb) { _done_cb = cb; }
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "provision-portal-deep",
-    title: "Provision Portal — Code Walkthrough",
-    icon: "📶",
-    subtitle: "Captive portal and blocking provisioning",
-    sections: [
-      {
-        heading: "Minimal Class API & Blocking begin()",
-        body: `ProvisionPortal is the lightest system component:
+                        },
+                    ],
+                },
+                {
+                    id: 'provision-portal-deep',
+                    title: 'Provision Portal — Code Walkthrough',
+                    icon: '📶',
+                    subtitle: 'Captive portal and blocking provisioning',
+                    sections: [
+                        {
+                            heading: 'Minimal Class API & Blocking begin()',
+                            body: `ProvisionPortal is the lightest system component:
 
 \`\`\`cpp
 class ProvisionPortal {
@@ -1202,10 +1221,10 @@ public:
 ProvisionPortal& portal = ProvisionPortal::instance();
 portal.begin();  // BLOCKS until user submits form!
 \`\`\``,
-      },
-      {
-        heading: "AP Creation & Default Credentials",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'AP Creation & Default Credentials',
+                            body: `\`\`\`cpp
 void startAP() {
   // Get device MAC last 4 bytes (hex)
   uint8_t mac[6];
@@ -1229,10 +1248,10 @@ void startAP() {
   esp_wifi_start();
 }
 \`\`\``,
-      },
-      {
-        heading: "Three HTTP Handlers",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'Three HTTP Handlers',
+                            body: `\`\`\`cpp
 // 1. Root: serve config form
 esp_err_t handleRoot(httpd_req_t *req) {
   const char html[] = R"html(
@@ -1283,10 +1302,10 @@ esp_err_t handleCaptiveRedirect(httpd_req_t *req) {
   return ESP_OK;
 }
 \`\`\``,
-      },
-      {
-        heading: "Blocking begin() & Captive Portal Trick",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'Blocking begin() & Captive Portal Trick',
+                            body: `\`\`\`cpp
 void begin() {
   startAP();
   startHTTPServer();
@@ -1310,18 +1329,18 @@ void begin() {
 // Our HTTP server catches ALL and returns 302 redirect
 // to 192.168.4.1. Phone's WiFi settings auto-open browser.
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "event-logger-deep",
-    title: "Event Logger — Code Walkthrough",
-    icon: "📊",
-    subtitle: "Ring buffer internals and JSON export",
-    sections: [
-      {
-        heading: "Ring Buffer Structure & Memory Layout",
-        body: `Fixed ring buffer (no heap allocation):
+                        },
+                    ],
+                },
+                {
+                    id: 'event-logger-deep',
+                    title: 'Event Logger — Code Walkthrough',
+                    icon: '📊',
+                    subtitle: 'Ring buffer internals and JSON export',
+                    sections: [
+                        {
+                            heading: 'Ring Buffer Structure & Memory Layout',
+                            body: `Fixed ring buffer (no heap allocation):
 
 \`\`\`cpp
 const uint8_t RING_SIZE = 64;
@@ -1341,10 +1360,10 @@ uint64_t _total_count = 0;    // total writes (wraps)
 \`\`\`
 
 Memory: 64 entries × ~64 bytes = ~4 KB. Tiny.`,
-      },
-      {
-        heading: "log() With Format Checking",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'log() With Format Checking',
+                            body: `\`\`\`cpp
 void log(uint8_t severity, uint8_t category,
          const uint8_t src_mac[6],
          const char* fmt, ...)
@@ -1374,10 +1393,10 @@ void log(uint8_t severity, uint8_t category,
 // "parameter 4 is a printf format string, arguments start at 5"
 // Enables compile-time format string checking!
 \`\`\``,
-      },
-      {
-        heading: "addEntry() With Wrapping & Query Methods",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'addEntry() With Wrapping & Query Methods',
+                            body: `\`\`\`cpp
 void addEntry(const EventEntry& e) {
   _ring[_head] = e;
   _head = (_head + 1) % RING_SIZE;
@@ -1410,10 +1429,10 @@ uint8_t getByCategory(uint8_t cat, EventEntry* out,
   return found;
 }
 \`\`\``,
-      },
-      {
-        heading: "toJSON() & Web API Export",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'toJSON() & Web API Export',
+                            body: `\`\`\`cpp
 void toJSON(char* buffer, size_t buf_len) {
   // Build JSON array
   snprintf(buffer, buf_len, "[");
@@ -1454,10 +1473,10 @@ esp_err_t handleLogsAPI(httpd_req_t* req) {
   return ESP_OK;
 }
 \`\`\``,
-      },
-      {
-        heading: "RAM-Only: Flash Cycles & Ephemeral Design",
-        body: `EventLogger is never persisted to NVS. Why?
+                        },
+                        {
+                            heading: 'RAM-Only: Flash Cycles & Ephemeral Design',
+                            body: `EventLogger is never persisted to NVS. Why?
 
 1. Flash wear: Every write wears flash. Logging 100s/day exhausts flash in months.
 2. Logs are ephemeral: They're debugging aids, not critical data. Losing them on reboot is fine.
@@ -1465,18 +1484,18 @@ esp_err_t handleLogsAPI(httpd_req_t* req) {
 4. History API: Web dashboard periodically exports JSON while device runs, storing history server-side.
 
 If you need persistent logs, implement a web API endpoint that POSTs logs to a server while the device runs.`,
-      },
-    ],
-  },
-  {
-    id: "notify-deep",
-    title: "Notify — Code Walkthrough",
-    icon: "🔊",
-    subtitle: "LVGL banners and SSE web push",
-    sections: [
-      {
-        heading: "Dual Output: LVGL Banner + SSE Callback",
-        body: `Notify outputs to two targets:
+                        },
+                    ],
+                },
+                {
+                    id: 'notify-deep',
+                    title: 'Notify — Code Walkthrough',
+                    icon: '🔊',
+                    subtitle: 'LVGL banners and SSE web push',
+                    sections: [
+                        {
+                            heading: 'Dual Output: LVGL Banner + SSE Callback',
+                            body: `Notify outputs to two targets:
 
 1. Display (LVGL banner widget) — visible only on touchscreen devices
 2. Web subscribers (SSE callback) — sent to all browser tabs
@@ -1517,10 +1536,10 @@ public:
   }
 };
 \`\`\``,
-      },
-      {
-        heading: "Queue & History Ring Buffers",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'Queue & History Ring Buffers',
+                            body: `\`\`\`cpp
 const uint8_t QUEUE_SIZE = 8;
 const uint8_t HISTORY_SIZE = 16;
 
@@ -1538,10 +1557,10 @@ void queueNotification(Notification n) {
   _history_head = (_history_head + 1) % HISTORY_SIZE;
 }
 \`\`\``,
-      },
-      {
-        heading: "LVGL Banner Creation & Lifetime",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'LVGL Banner Creation & Lifetime',
+                            body: `\`\`\`cpp
 void displayBanner(const Notification& n) {
   // Destroy old banner
   if (_banner) {
@@ -1590,10 +1609,10 @@ void update() {
   }
 }
 \`\`\``,
-      },
-      {
-        heading: "Web Push via SSE Callback",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'Web Push via SSE Callback',
+                            body: `\`\`\`cpp
 void show(NotifyType type, const char* msg) {
   // Queue for display
   queueNotification({type, msg, 4000});
@@ -1627,18 +1646,18 @@ esp_err_t handleSSE(httpd_req_t* req) {
   return ESP_OK;
 }
 \`\`\``,
-      },
-    ],
-  },
-  {
-    id: "sleep-manager-deep",
-    title: "Sleep Manager — Code Walkthrough",
-    icon: "🔋",
-    subtitle: "Deep sleep, RTC memory, and wake sources",
-    sections: [
-      {
-        heading: "Lightest Component: No Mutex, No Timer, No FreeRTOS",
-        body: `SleepManager is purely functional—just methods, no state. Called from app_main():
+                        },
+                    ],
+                },
+                {
+                    id: 'sleep-manager-deep',
+                    title: 'Sleep Manager — Code Walkthrough',
+                    icon: '🔋',
+                    subtitle: 'Deep sleep, RTC memory, and wake sources',
+                    sections: [
+                        {
+                            heading: 'Lightest Component: No Mutex, No Timer, No FreeRTOS',
+                            body: `SleepManager is purely functional—just methods, no state. Called from app_main():
 
 \`\`\`cpp
 class SleepManager {
@@ -1659,10 +1678,10 @@ class SleepManager {
 \`\`\`
 
 Why so minimal? Sleep management is one-way—once you sleep, you reboot. No background tasks needed.`,
-      },
-      {
-        heading: "WakeReason Enum & RTC_DATA_ATTR",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'WakeReason Enum & RTC_DATA_ATTR',
+                            body: `\`\`\`cpp
 enum class WakeReason {
   FIRST_BOOT,      // never slept before
   TIMER,           // woke from timer
@@ -1702,10 +1721,10 @@ void incrementBootCount() {
 \`\`\`
 
 RTC_DATA_ATTR allocates in the tiny RTC SRAM (~8 KB), which survives deep sleep.`,
-      },
-      {
-        heading: "Timer & GPIO Wake Sources",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'Timer & GPIO Wake Sources',
+                            body: `\`\`\`cpp
 void enableTimerWake(uint32_t seconds) {
   uint64_t microseconds = seconds * 1000000ULL;
   esp_sleep_enable_timer_wakeup(microseconds);
@@ -1737,10 +1756,10 @@ enableTimerWake(30);          // wake in 30 seconds
 enableGPIOWake(0);            // OR on button press
 // Device wakes if EITHER happens first
 \`\`\``,
-      },
-      {
-        heading: "sleepFor() & Pre-Sleep Callback",
-        body: `\`\`\`cpp
+                        },
+                        {
+                            heading: 'sleepFor() & Pre-Sleep Callback',
+                            body: `\`\`\`cpp
 typedef void (*PreSleepCb)();
 
 class SleepManager {
@@ -1792,10 +1811,10 @@ void app_main() {
 
 // On wake, app_main() runs again from top
 \`\`\``,
-      },
-      {
-        heading: "Light Sleep Disadvantage: Why Deep Sleep Only",
-        body: `Light sleep exists but is NOT used in this system. Why?
+                        },
+                        {
+                            heading: 'Light Sleep Disadvantage: Why Deep Sleep Only',
+                            body: `Light sleep exists but is NOT used in this system. Why?
 
 **Light Sleep:**
 - CPU pauses, RAM stays powered
@@ -1815,468 +1834,1569 @@ The system uses only deep sleep because:
 4. RTC memory survives boot count, last reading timestamp, etc.
 
 If you needed sub-second responsiveness, light sleep + multiple wake sources would be needed. But most battery sensors are coarse-grained (read every 30s), so deep sleep is optimal.`,
-      },
-    ],
-  },
-];
+                        },
+                    ],
+                },
+            ];
 
-const QUIZZES = {
-  architecture: [
-    { q: "What does the deleted copy/assign operator prevent?", options: ["Compilation errors", "Accidental duplication of singleton instances", "Memory leaks", "Function overloading"], answer: 1, explain: "Declaring copy constructor and assignment operator as deleted makes it a compile error if someone tries to copy the singleton, enforcing the singleton pattern." },
-    { q: "What is the purpose of static_assert in MessagePacket?", options: ["Check sizeof at runtime", "Prevent invalid data at compile time", "Verify packet payload", "Enable encryption"], answer: 1, explain: "static_assert(sizeof(MessagePacket)==32) fires at compile time if struct size changes due to accidental padding, catching layout bugs before they break the system." },
-    { q: "Why does ConfigStore use the mutable keyword on const methods?", options: ["It's a typo", "To allow const methods to lock/unlock the mutex", "To hide internal state", "To skip synchronization"], answer: 1, explain: "mutable SemaphoreHandle_t allows const methods like findByMac() to acquire the lock internally. Public interface is const (read-only), internal locking is hidden." },
-    { q: "What error handling pattern does ESP-IDF use instead of exceptions?", options: ["Return codes (esp_err_t)", "Errno globals", "Signal handlers", "Longjmp"], answer: 0, explain: "ESP-IDF uses esp_err_t return values. No exceptions means no unwinding, smaller binary, predictable on embedded systems. Developers must check every return value." },
-  ],
-  "message-protocol-deep": [
-    { q: "What does the magic number 0x534D4D53 in MessagePacket represent?", options: ["Encryption key", "Protocol version", "SMMS (SmartMsg)—proves packet is from our system", "Random noise filter"], answer: 2, explain: "0x534D4D53 is 'SMMS' in ASCII. First 4 bytes of every message. Receiver checks this to reject random wireless noise." },
-    { q: "How many command IDs are reserved in the 0xF0-0xFF range?", options: ["0 (reserved, never used)", "1 (F0 only)", "16 (F0-FF for custom expansion)", "unlimited"], answer: 2, explain: "0xF0-0xFF is reserved for future custom commands. Organizing by ranges (0x00, 0x10, 0x20, etc.) allows adding new commands without renumbering old ones." },
-    { q: "What happens when a device receives a COMMAND and the handler returns AckStatus::BUSY?", options: ["Device reboots", "Auto-sends ACK with BUSY status", "Command is queued for later", "Device goes offline"], answer: 1, explain: "All AckStatus values (OK, FAIL, UNKNOWN_CMD, BUSY, NOT_SUPPORTED) auto-send an ACK packet back. The sender matches seq_num to know which command got which response." },
-    { q: "What does 'transport agnostic' mean for MessageProtocol?", options: ["It works over all transports equally", "It doesn't know or care HOW packets travel—same 32 bytes work over ESP-NOW, WiFi, LoRa, BLE", "It automatically picks the best transport", "It requires WiFi"], answer: 1, explain: "The protocol doesn't hardcode ESP-NOW or WiFi. You register send functions for whichever transports you have. Same packet goes out all of them." },
-    { q: "What happens when you call sendCommand() with multiple registered transports?", options: ["It picks one at random", "It sends on all of them simultaneously for redundancy", "It fails with an error", "It queues them"], answer: 1, explain: "Broadcasting on all transports simultaneously increases reliability—if one transport fails, another might succeed. Redundancy is cheap." },
-  ],
-  "device-registry-deep": [
-    { q: "Why does AnnouncementPacket use a DIFFERENT magic (0x534D4854) than MessageProtocol (0x534D4D53)?", options: ["Accidental bug", "To distinguish packet types—announcements vs messages", "For encryption", "No reason, they're the same"], answer: 1, explain: "Different magics let the receiver quickly identify packet type: 0x534D4D53='SMMS' (messages), 0x534D4854='SMHT' (announcements). No need to parse further." },
-    { q: "What does the state_flags bitmask 0x0B represent?", options: ["Only ONLINE", "ONLINE | CONFIGURED | LOW_BATTERY (0x01|0x02|0x08)", "Only ERROR", "UNKNOWN"], answer: 1, explain: "0x01=ONLINE, 0x02=CONFIGURED, 0x08=LOW_BATTERY. OR them together: 0x01|0x02|0x08=0x0B. Bitmasks let you pack multiple bools into one byte." },
-    { q: "How many FreeRTOS timers does DeviceRegistry use and for what?", options: ["None (uses tasks)", "1 (heartbeat only)", "2 (_heartbeat_timer broadcasts every 5s, _stale_timer checks every 1s)", "3 or more"], answer: 2, explain: "_heartbeat_timer broadcasts your identity periodically. _stale_timer watches for devices that haven't announced in 30s and marks them OFFLINE, firing DEVICE_LEFT callbacks." },
-    { q: "How is fw_version packed into 16 bits from major.minor?", options: ["major * minor", "(major << 8) | minor, e.g., v1.2 = 0x0102", "Stored separately as bytes", "Not packed, takes 32 bits"], answer: 1, explain: "fw_version = (major << 8) | minor. v1.2 becomes 0x0102. Unpacking: major = (fw>>8), minor = (fw&0xFF). Saves space in 32-byte packet." },
-  ],
-  "config-store-deep": [
-    { q: "What does nvs_commit() do?", options: ["Opens a new NVS session", "Flushes RAM buffer to SPI flash—critical!", "Encrypts data", "Closes the namespace"], answer: 1, explain: "Without nvs_commit(), changes stay in RAM. On reboot, they're lost. commit() writes to flash so data survives power cycles." },
-    { q: "Why does ConfigStore bitcast floats to uint32_t?", options: ["Floats are too slow", "NVS has no native float type", "To compress data", "Security reason"], answer: 1, explain: "ESP-IDF's NVS supports int8/16/32/64, strings, blobs—but not floats. memcpy bitcast converts float ↔ uint32_t using the same bit pattern." },
-    { q: "What is the max length of an NVS key?", options: ["8 characters", "15 characters", "32 characters", "unlimited"], answer: 1, explain: "NVS key limit is 15 characters. That's why keys are short: 'dev_name', 'pair_mac_1', etc. Design constraint of the ESP-IDF NVS API." },
-    { q: "What happens when you call eraseAll() without commit()?", options: ["Nothing, data stays", "Data is erased but only in RAM—lost on reboot", "Data is erased from flash immediately", "Error returned"], answer: 1, explain: "eraseAll() removes keys from the RAM buffer. commit() writes that removal to flash. Without commit(), reboot restores old data from flash!" },
-  ],
-  "room-registry-deep": [
-    { q: "Why does assignDevice() auto-move a device from old room to new room?", options: ["Prevents duplicates—device can't be in 2 rooms", "Saves on NVS space", "User convenience", "Required by FreeRTOS"], answer: 0, explain: "A device's location should be unambiguous. Moving it from Kitchen to Garage removes it from Kitchen to prevent conflict." },
-    { q: "What does RoomDeviceInfo's nullable entry pointer mean?", options: ["Device is broken", "Device is offline (not in DeviceRegistry yet)", "Room is empty", "Memory allocation failed"], answer: 1, explain: "RoomDeviceInfo.entry = NULL means the device's MAC is assigned to a room, but it hasn't announced yet (not seen by DeviceRegistry), so it's offline." },
-    { q: "How are room assignments persisted across reboots?", options: ["They aren't, you reconfigure on each boot", "Serialized as a single NVS blob containing all 8 RoomSlots", "Stored in flash individually", "EEPROM only"], answer: 1, explain: "save() packs all 8 RoomSlots into one binary blob and stores in NVS. load() deserializes on startup. Prevents 8 separate NVS keys." },
-  ],
-  "scene-engine-deep": [
-    { q: "What's the difference between 'always fire' and 'one-shot' rules?", options: ["One-shot is always better", "Always-fire: fires every eval while condition true. One-shot: fires only on FALSE→TRUE edge.", "Same thing, different name", "Always-fire uses more battery"], answer: 1, explain: "Without one-shot, 'temp>30 then fan on' sends ON every evaluation. With one-shot, only sends once when temp crosses 30, then resets when temp drops below 30." },
-    { q: "How many rules can SceneEngine hold?", options: ["4", "8", "16", "unlimited"], answer: 2, explain: "MAX_RULES = 16. Fixed array in RAM (no malloc). Grows dynamically would be risky on embedded—fixed limits are safer." },
-    { q: "What does 'lazy device lookup' in executeAction() mean?", options: ["Lookup is slow", "Device is looked up at rule-fire time, not at rule-creation time", "Device lookup is disabled", "Cached from boot"], answer: 1, explain: "When rule fires, executeAction() calls reg.findByRole() fresh. If device was offline at rule creation but came online later, lazy lookup finds it now." },
-  ],
-  "scheduler-deep": [
-    { q: "Which task type needs NTP or manual clock set to work?", options: ["INTERVAL", "TIME_OF_DAY", "ONE_SHOT", "All equally"], answer: 1, explain: "INTERVAL counts elapsed time (no clock needed). ONE_SHOT uses elapsed time from now. TIME_OF_DAY needs actual hour:minute from a clock source (NTP or setTime())." },
-    { q: "What happens to a ONE_SHOT task after it fires?", options: ["It repeats forever", "It auto-removes itself from the task list", "It pauses indefinitely", "Device reboots"], answer: 1, explain: "One-shot tasks fire once (when now >= fire_at_us) then call removeTask(). Like a kitchen timer—rings once, done." },
-    { q: "How does the 'soft clock' work without battery-backed RTC?", options: ["It reads from internet every second", "Stores esp_timer snapshot at setTime(), calculates current = base + elapsed", "Doesn't work", "Uses WiFi NTP"], answer: 1, explain: "setTime() records esp_timer microseconds + actual time. getCurrentTime() = base_time + (now_esp_timer - base_esp_timer) / 1_000_000. Works until next reboot." },
-  ],
-  "auto-pair-deep": [
-    { q: "What's the complete pairing state sequence?", options: ["PAIRED → UNPAIRED", "UNPAIRED → REQUESTING → WAITING → PAIRED (or loop back)", "REQUESTING → PAIRED only", "LINEAR flow with no branching"], answer: 1, explain: "UNPAIRED → REQUESTING (broadcast) → WAITING → PAIRED (or REJECTED, then loop). Can timeout in WAITING and retry." },
-    { q: "Where is the paired controller's MAC stored on a device?", options: ["Only RAM, lost on reboot", "NVS flash, survives reboot—loadPairing() checks at boot", "In the controller only", "SD card"], answer: 1, explain: "Saved as NVS blob 'controller_mac'. On next boot, device checks NVS first—if paired MAC exists, skip the whole broadcast cycle." },
-    { q: "What does PairLED::FAST_BLINK indicate?", options: ["Paired successfully", "Device actively broadcasting pair requests", "Error/rejection", "Low battery"], answer: 1, explain: "LED states: OFF=idle, FAST_BLINK=requesting, SLOW_BLINK=waiting, SOLID_ON=paired, TRIPLE_BLINK=rejected (will retry)." },
-  ],
-  "setup-wizard-deep": [
-    { q: "When does the Setup Wizard run?", options: ["Every boot", "Only if CONFIGURED=false in NVS (first boot)", "When WiFi fails", "Never, it's optional"], answer: 1, explain: "At boot, check NVS key 'configured'. If false/missing, run wizard. After finish, set configured=true—wizard never runs again unless factory reset." },
-    { q: "What does finishSetup() do with collected data?", options: ["Displays it only", "Writes to NVS, creates rooms, sets CONFIGURED=true, calls done callback", "Deletes it", "Sends to cloud"], answer: 1, explain: "Persists everything to NVS and RoomRegistry, then calls the done callback. Callback builds normal UI (non-wizard), wizard screen is destroyed." },
-    { q: "Which devices can use the Setup Wizard?", options: ["All devices", "Only touchscreen controllers (have LVGL display)", "Only sensors", "Only WiFi devices"], answer: 1, explain: "Wizard needs LVGL on a display (like ILI9341 on a controller). Devices without screens use Provision Portal instead." },
-  ],
-  "provision-portal-deep": [
-    { q: "How does begin() work in ProvisionPortal?", options: ["Returns immediately", "Blocks until user submits config form, then returns", "Runs forever", "Non-blocking, separate thread"], answer: 1, explain: "begin() creates AP + HTTP server, then blocks in a loop: while(!_configured) vTaskDelay(). Only returns when HTTP handler sets _configured=true." },
-    { q: "What's the captive portal trick?", options: ["Hacking WiFi", "Intercepting phone connectivity-check URLs and redirecting to 192.168.4.1", "Using Bluetooth", "DNS spoofing only"], answer: 1, explain: "Phones ping captive.apple.com, connectivitycheck.gstatic.com, etc. to detect internet. Your HTTP server intercepts ALL requests and returns 302 redirect. Phone auto-opens config page." },
-    { q: "What IP address does the AP serve config from?", options: ["192.168.1.1", "192.168.4.1 (default for ESP32 AP mode)", "10.0.0.1", "127.0.0.1"], answer: 1, explain: "192.168.4.1 is the default IP for soft-AP on ESP32. Hardcoded in WiFi driver, configurable but not usually changed." },
-  ],
-  "event-logger-deep": [
-    { q: "What data structure does EventLogger use?", options: ["Linked list", "Ring buffer (fixed 64 entries, circular)", "Heap array", "Flash-based"], answer: 1, explain: "Fixed-size ring buffer: _ring[64]. When full, oldest entry overwrites. No dynamic allocation, no fragmentation—safe for embedded." },
-    { q: "What are the 5 severity levels?", options: ["LOW/MED/HIGH", "DEBUG/INFO/WARN/ERROR/ALERT", "1/2/3/4/5", "TRACE/DEBUG/INFO/WARN/ERROR"], answer: 1, explain: "DEBUG (0, noisy), INFO (1, normal), WARN (2, unusual), ERROR (3, failed), ALERT (4, needs immediate attention)." },
-    { q: "Why not persist logs to NVS flash?", options: ["No space", "Flash wear: every write wears flash. Logs are ephemeral. Better to export to server via web API.", "Too slow", "Unnecessary encryption"], answer: 1, explain: "Flash has limited write cycles (~100k). Logging 100s/day would exhaust flash in weeks. Logs are debugging aids, not critical. Export via web API while device runs." },
-  ],
-  notify: [
-    { q: "How does Notify differ from EventLogger?", options: ["They're identical", "Logger = silent history, Notify = visible banner + web push", "Logger is faster", "Notify stores to disk"], answer: 1, explain: "Logger silently records to ring buffer (diary). Notify shows LVGL banners on screen (if available) and sends SSE to web browsers (if callback set)." },
-    { q: "How long does a notification banner display by default?", options: ["1 second", "4 seconds (configurable)", "10 seconds", "Until manually dismissed"], answer: 1, explain: "Default duration is 4000 ms. setDisplayDuration() changes it. After timeout, banner auto-dismisses and next queued notification displays." },
-    { q: "What technology delivers notifications to web dashboard?", options: ["WebSocket", "SSE (Server-Sent Events)—one-way server→browser push", "Long polling", "Email"], answer: 1, explain: "SSE is lighter than WebSocket (one-way only). Server sends JSON events to subscribed browsers. Browser reconnects if connection drops." },
-  ],
-  "sleep-manager-deep": [
-    { q: "What happens when esp_deep_sleep_start() is called?", options: ["Returns after sleep", "Never returns—full shutdown, full reboot on wake", "Pauses CPU briefly", "Puts WiFi to sleep only"], answer: 1, explain: "Deep sleep is one-way: everything turns off except RTC. On wake (timer/GPIO), full reboot—app_main() runs from scratch. That's why RTC memory is needed for boot count." },
-    { q: "How much power does deep sleep use vs active?", options: ["2x less", "10x less", "~100x less", "~10,000x less (~100mA → ~10µA)"], answer: 3, explain: "Active ≈100mA, deep sleep ≈10µA. That's 10,000x reduction. With 30s sleep cycle: wake 300ms (busy), sleep 30s. Only 1% duty cycle = months of battery." },
-    { q: "What survives deep sleep?", options: ["All RAM", "RTC memory only (declared with RTC_DATA_ATTR)", "WiFi connection", "Variable state from app_main()"], answer: 1, explain: "RTC_DATA_ATTR variables survive deep sleep. Regular RAM, WiFi, tasks—all gone. Use RTC for boot count, last reading timestamp, etc." },
-    { q: "What's typical sensor duty cycle with 30s sleep?", options: ["50% awake", "10% awake", "~1% (300ms wake / 30000ms cycle)", "0.01%"], answer: 2, explain: "Wake: read sensor + send (~300ms). Sleep: 30s. 300/30000 = 0.01 = 1% awake. Massive battery savings for periodic sensors." },
-  ],
-};
+            const QUIZZES = {
+                architecture: [
+                    {
+                        q: 'What does the deleted copy/assign operator prevent?',
+                        options: [
+                            'Compilation errors',
+                            'Accidental duplication of singleton instances',
+                            'Memory leaks',
+                            'Function overloading',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Declaring copy constructor and assignment operator as deleted makes it a compile error if someone tries to copy the singleton, enforcing the singleton pattern.',
+                    },
+                    {
+                        q: 'What is the purpose of static_assert in MessagePacket?',
+                        options: [
+                            'Check sizeof at runtime',
+                            'Prevent invalid data at compile time',
+                            'Verify packet payload',
+                            'Enable encryption',
+                        ],
+                        answer: 1,
+                        explain:
+                            'static_assert(sizeof(MessagePacket)==32) fires at compile time if struct size changes due to accidental padding, catching layout bugs before they break the system.',
+                    },
+                    {
+                        q: 'Why does ConfigStore use the mutable keyword on const methods?',
+                        options: [
+                            "It's a typo",
+                            'To allow const methods to lock/unlock the mutex',
+                            'To hide internal state',
+                            'To skip synchronization',
+                        ],
+                        answer: 1,
+                        explain:
+                            'mutable SemaphoreHandle_t allows const methods like findByMac() to acquire the lock internally. Public interface is const (read-only), internal locking is hidden.',
+                    },
+                    {
+                        q: 'What error handling pattern does ESP-IDF use instead of exceptions?',
+                        options: [
+                            'Return codes (esp_err_t)',
+                            'Errno globals',
+                            'Signal handlers',
+                            'Longjmp',
+                        ],
+                        answer: 0,
+                        explain:
+                            'ESP-IDF uses esp_err_t return values. No exceptions means no unwinding, smaller binary, predictable on embedded systems. Developers must check every return value.',
+                    },
+                ],
+                'message-protocol-deep': [
+                    {
+                        q: 'What does the magic number 0x534D4D53 in MessagePacket represent?',
+                        options: [
+                            'Encryption key',
+                            'Protocol version',
+                            'SMMS (SmartMsg)—proves packet is from our system',
+                            'Random noise filter',
+                        ],
+                        answer: 2,
+                        explain:
+                            "0x534D4D53 is 'SMMS' in ASCII. First 4 bytes of every message. Receiver checks this to reject random wireless noise.",
+                    },
+                    {
+                        q: 'How many command IDs are reserved in the 0xF0-0xFF range?',
+                        options: [
+                            '0 (reserved, never used)',
+                            '1 (F0 only)',
+                            '16 (F0-FF for custom expansion)',
+                            'unlimited',
+                        ],
+                        answer: 2,
+                        explain:
+                            '0xF0-0xFF is reserved for future custom commands. Organizing by ranges (0x00, 0x10, 0x20, etc.) allows adding new commands without renumbering old ones.',
+                    },
+                    {
+                        q: 'What happens when a device receives a COMMAND and the handler returns AckStatus::BUSY?',
+                        options: [
+                            'Device reboots',
+                            'Auto-sends ACK with BUSY status',
+                            'Command is queued for later',
+                            'Device goes offline',
+                        ],
+                        answer: 1,
+                        explain:
+                            'All AckStatus values (OK, FAIL, UNKNOWN_CMD, BUSY, NOT_SUPPORTED) auto-send an ACK packet back. The sender matches seq_num to know which command got which response.',
+                    },
+                    {
+                        q: "What does 'transport agnostic' mean for MessageProtocol?",
+                        options: [
+                            'It works over all transports equally',
+                            "It doesn't know or care HOW packets travel—same 32 bytes work over ESP-NOW, WiFi, LoRa, BLE",
+                            'It automatically picks the best transport',
+                            'It requires WiFi',
+                        ],
+                        answer: 1,
+                        explain:
+                            "The protocol doesn't hardcode ESP-NOW or WiFi. You register send functions for whichever transports you have. Same packet goes out all of them.",
+                    },
+                    {
+                        q: 'What happens when you call sendCommand() with multiple registered transports?',
+                        options: [
+                            'It picks one at random',
+                            'It sends on all of them simultaneously for redundancy',
+                            'It fails with an error',
+                            'It queues them',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Broadcasting on all transports simultaneously increases reliability—if one transport fails, another might succeed. Redundancy is cheap.',
+                    },
+                ],
+                'device-registry-deep': [
+                    {
+                        q: 'Why does AnnouncementPacket use a DIFFERENT magic (0x534D4854) than MessageProtocol (0x534D4D53)?',
+                        options: [
+                            'Accidental bug',
+                            'To distinguish packet types—announcements vs messages',
+                            'For encryption',
+                            "No reason, they're the same",
+                        ],
+                        answer: 1,
+                        explain:
+                            "Different magics let the receiver quickly identify packet type: 0x534D4D53='SMMS' (messages), 0x534D4854='SMHT' (announcements). No need to parse further.",
+                    },
+                    {
+                        q: 'What does the state_flags bitmask 0x0B represent?',
+                        options: [
+                            'Only ONLINE',
+                            'ONLINE | CONFIGURED | LOW_BATTERY (0x01|0x02|0x08)',
+                            'Only ERROR',
+                            'UNKNOWN',
+                        ],
+                        answer: 1,
+                        explain:
+                            '0x01=ONLINE, 0x02=CONFIGURED, 0x08=LOW_BATTERY. OR them together: 0x01|0x02|0x08=0x0B. Bitmasks let you pack multiple bools into one byte.',
+                    },
+                    {
+                        q: 'How many FreeRTOS timers does DeviceRegistry use and for what?',
+                        options: [
+                            'None (uses tasks)',
+                            '1 (heartbeat only)',
+                            '2 (_heartbeat_timer broadcasts every 5s, _stale_timer checks every 1s)',
+                            '3 or more',
+                        ],
+                        answer: 2,
+                        explain:
+                            "_heartbeat_timer broadcasts your identity periodically. _stale_timer watches for devices that haven't announced in 30s and marks them OFFLINE, firing DEVICE_LEFT callbacks.",
+                    },
+                    {
+                        q: 'How is fw_version packed into 16 bits from major.minor?',
+                        options: [
+                            'major * minor',
+                            '(major << 8) | minor, e.g., v1.2 = 0x0102',
+                            'Stored separately as bytes',
+                            'Not packed, takes 32 bits',
+                        ],
+                        answer: 1,
+                        explain:
+                            'fw_version = (major << 8) | minor. v1.2 becomes 0x0102. Unpacking: major = (fw>>8), minor = (fw&0xFF). Saves space in 32-byte packet.',
+                    },
+                ],
+                'config-store-deep': [
+                    {
+                        q: 'What does nvs_commit() do?',
+                        options: [
+                            'Opens a new NVS session',
+                            'Flushes RAM buffer to SPI flash—critical!',
+                            'Encrypts data',
+                            'Closes the namespace',
+                        ],
+                        answer: 1,
+                        explain:
+                            "Without nvs_commit(), changes stay in RAM. On reboot, they're lost. commit() writes to flash so data survives power cycles.",
+                    },
+                    {
+                        q: 'Why does ConfigStore bitcast floats to uint32_t?',
+                        options: [
+                            'Floats are too slow',
+                            'NVS has no native float type',
+                            'To compress data',
+                            'Security reason',
+                        ],
+                        answer: 1,
+                        explain:
+                            "ESP-IDF's NVS supports int8/16/32/64, strings, blobs—but not floats. memcpy bitcast converts float ↔ uint32_t using the same bit pattern.",
+                    },
+                    {
+                        q: 'What is the max length of an NVS key?',
+                        options: ['8 characters', '15 characters', '32 characters', 'unlimited'],
+                        answer: 1,
+                        explain:
+                            "NVS key limit is 15 characters. That's why keys are short: 'dev_name', 'pair_mac_1', etc. Design constraint of the ESP-IDF NVS API.",
+                    },
+                    {
+                        q: 'What happens when you call eraseAll() without commit()?',
+                        options: [
+                            'Nothing, data stays',
+                            'Data is erased but only in RAM—lost on reboot',
+                            'Data is erased from flash immediately',
+                            'Error returned',
+                        ],
+                        answer: 1,
+                        explain:
+                            'eraseAll() removes keys from the RAM buffer. commit() writes that removal to flash. Without commit(), reboot restores old data from flash!',
+                    },
+                ],
+                'room-registry-deep': [
+                    {
+                        q: 'Why does assignDevice() auto-move a device from old room to new room?',
+                        options: [
+                            "Prevents duplicates—device can't be in 2 rooms",
+                            'Saves on NVS space',
+                            'User convenience',
+                            'Required by FreeRTOS',
+                        ],
+                        answer: 0,
+                        explain:
+                            "A device's location should be unambiguous. Moving it from Kitchen to Garage removes it from Kitchen to prevent conflict.",
+                    },
+                    {
+                        q: "What does RoomDeviceInfo's nullable entry pointer mean?",
+                        options: [
+                            'Device is broken',
+                            'Device is offline (not in DeviceRegistry yet)',
+                            'Room is empty',
+                            'Memory allocation failed',
+                        ],
+                        answer: 1,
+                        explain:
+                            "RoomDeviceInfo.entry = NULL means the device's MAC is assigned to a room, but it hasn't announced yet (not seen by DeviceRegistry), so it's offline.",
+                    },
+                    {
+                        q: 'How are room assignments persisted across reboots?',
+                        options: [
+                            "They aren't, you reconfigure on each boot",
+                            'Serialized as a single NVS blob containing all 8 RoomSlots',
+                            'Stored in flash individually',
+                            'EEPROM only',
+                        ],
+                        answer: 1,
+                        explain:
+                            'save() packs all 8 RoomSlots into one binary blob and stores in NVS. load() deserializes on startup. Prevents 8 separate NVS keys.',
+                    },
+                ],
+                'scene-engine-deep': [
+                    {
+                        q: "What's the difference between 'always fire' and 'one-shot' rules?",
+                        options: [
+                            'One-shot is always better',
+                            'Always-fire: fires every eval while condition true. One-shot: fires only on FALSE→TRUE edge.',
+                            'Same thing, different name',
+                            'Always-fire uses more battery',
+                        ],
+                        answer: 1,
+                        explain:
+                            "Without one-shot, 'temp>30 then fan on' sends ON every evaluation. With one-shot, only sends once when temp crosses 30, then resets when temp drops below 30.",
+                    },
+                    {
+                        q: 'How many rules can SceneEngine hold?',
+                        options: ['4', '8', '16', 'unlimited'],
+                        answer: 2,
+                        explain:
+                            'MAX_RULES = 16. Fixed array in RAM (no malloc). Grows dynamically would be risky on embedded—fixed limits are safer.',
+                    },
+                    {
+                        q: "What does 'lazy device lookup' in executeAction() mean?",
+                        options: [
+                            'Lookup is slow',
+                            'Device is looked up at rule-fire time, not at rule-creation time',
+                            'Device lookup is disabled',
+                            'Cached from boot',
+                        ],
+                        answer: 1,
+                        explain:
+                            'When rule fires, executeAction() calls reg.findByRole() fresh. If device was offline at rule creation but came online later, lazy lookup finds it now.',
+                    },
+                ],
+                'scheduler-deep': [
+                    {
+                        q: 'Which task type needs NTP or manual clock set to work?',
+                        options: ['INTERVAL', 'TIME_OF_DAY', 'ONE_SHOT', 'All equally'],
+                        answer: 1,
+                        explain:
+                            'INTERVAL counts elapsed time (no clock needed). ONE_SHOT uses elapsed time from now. TIME_OF_DAY needs actual hour:minute from a clock source (NTP or setTime()).',
+                    },
+                    {
+                        q: 'What happens to a ONE_SHOT task after it fires?',
+                        options: [
+                            'It repeats forever',
+                            'It auto-removes itself from the task list',
+                            'It pauses indefinitely',
+                            'Device reboots',
+                        ],
+                        answer: 1,
+                        explain:
+                            'One-shot tasks fire once (when now >= fire_at_us) then call removeTask(). Like a kitchen timer—rings once, done.',
+                    },
+                    {
+                        q: "How does the 'soft clock' work without battery-backed RTC?",
+                        options: [
+                            'It reads from internet every second',
+                            'Stores esp_timer snapshot at setTime(), calculates current = base + elapsed',
+                            "Doesn't work",
+                            'Uses WiFi NTP',
+                        ],
+                        answer: 1,
+                        explain:
+                            'setTime() records esp_timer microseconds + actual time. getCurrentTime() = base_time + (now_esp_timer - base_esp_timer) / 1_000_000. Works until next reboot.',
+                    },
+                ],
+                'auto-pair-deep': [
+                    {
+                        q: "What's the complete pairing state sequence?",
+                        options: [
+                            'PAIRED → UNPAIRED',
+                            'UNPAIRED → REQUESTING → WAITING → PAIRED (or loop back)',
+                            'REQUESTING → PAIRED only',
+                            'LINEAR flow with no branching',
+                        ],
+                        answer: 1,
+                        explain:
+                            'UNPAIRED → REQUESTING (broadcast) → WAITING → PAIRED (or REJECTED, then loop). Can timeout in WAITING and retry.',
+                    },
+                    {
+                        q: "Where is the paired controller's MAC stored on a device?",
+                        options: [
+                            'Only RAM, lost on reboot',
+                            'NVS flash, survives reboot—loadPairing() checks at boot',
+                            'In the controller only',
+                            'SD card',
+                        ],
+                        answer: 1,
+                        explain:
+                            "Saved as NVS blob 'controller_mac'. On next boot, device checks NVS first—if paired MAC exists, skip the whole broadcast cycle.",
+                    },
+                    {
+                        q: 'What does PairLED::FAST_BLINK indicate?',
+                        options: [
+                            'Paired successfully',
+                            'Device actively broadcasting pair requests',
+                            'Error/rejection',
+                            'Low battery',
+                        ],
+                        answer: 1,
+                        explain:
+                            'LED states: OFF=idle, FAST_BLINK=requesting, SLOW_BLINK=waiting, SOLID_ON=paired, TRIPLE_BLINK=rejected (will retry).',
+                    },
+                ],
+                'setup-wizard-deep': [
+                    {
+                        q: 'When does the Setup Wizard run?',
+                        options: [
+                            'Every boot',
+                            'Only if CONFIGURED=false in NVS (first boot)',
+                            'When WiFi fails',
+                            "Never, it's optional",
+                        ],
+                        answer: 1,
+                        explain:
+                            "At boot, check NVS key 'configured'. If false/missing, run wizard. After finish, set configured=true—wizard never runs again unless factory reset.",
+                    },
+                    {
+                        q: 'What does finishSetup() do with collected data?',
+                        options: [
+                            'Displays it only',
+                            'Writes to NVS, creates rooms, sets CONFIGURED=true, calls done callback',
+                            'Deletes it',
+                            'Sends to cloud',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Persists everything to NVS and RoomRegistry, then calls the done callback. Callback builds normal UI (non-wizard), wizard screen is destroyed.',
+                    },
+                    {
+                        q: 'Which devices can use the Setup Wizard?',
+                        options: [
+                            'All devices',
+                            'Only touchscreen controllers (have LVGL display)',
+                            'Only sensors',
+                            'Only WiFi devices',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Wizard needs LVGL on a display (like ILI9341 on a controller). Devices without screens use Provision Portal instead.',
+                    },
+                ],
+                'provision-portal-deep': [
+                    {
+                        q: 'How does begin() work in ProvisionPortal?',
+                        options: [
+                            'Returns immediately',
+                            'Blocks until user submits config form, then returns',
+                            'Runs forever',
+                            'Non-blocking, separate thread',
+                        ],
+                        answer: 1,
+                        explain:
+                            'begin() creates AP + HTTP server, then blocks in a loop: while(!_configured) vTaskDelay(). Only returns when HTTP handler sets _configured=true.',
+                    },
+                    {
+                        q: "What's the captive portal trick?",
+                        options: [
+                            'Hacking WiFi',
+                            'Intercepting phone connectivity-check URLs and redirecting to 192.168.4.1',
+                            'Using Bluetooth',
+                            'DNS spoofing only',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Phones ping captive.apple.com, connectivitycheck.gstatic.com, etc. to detect internet. Your HTTP server intercepts ALL requests and returns 302 redirect. Phone auto-opens config page.',
+                    },
+                    {
+                        q: 'What IP address does the AP serve config from?',
+                        options: [
+                            '192.168.1.1',
+                            '192.168.4.1 (default for ESP32 AP mode)',
+                            '10.0.0.1',
+                            '127.0.0.1',
+                        ],
+                        answer: 1,
+                        explain:
+                            '192.168.4.1 is the default IP for soft-AP on ESP32. Hardcoded in WiFi driver, configurable but not usually changed.',
+                    },
+                ],
+                'event-logger-deep': [
+                    {
+                        q: 'What data structure does EventLogger use?',
+                        options: [
+                            'Linked list',
+                            'Ring buffer (fixed 64 entries, circular)',
+                            'Heap array',
+                            'Flash-based',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Fixed-size ring buffer: _ring[64]. When full, oldest entry overwrites. No dynamic allocation, no fragmentation—safe for embedded.',
+                    },
+                    {
+                        q: 'What are the 5 severity levels?',
+                        options: [
+                            'LOW/MED/HIGH',
+                            'DEBUG/INFO/WARN/ERROR/ALERT',
+                            '1/2/3/4/5',
+                            'TRACE/DEBUG/INFO/WARN/ERROR',
+                        ],
+                        answer: 1,
+                        explain:
+                            'DEBUG (0, noisy), INFO (1, normal), WARN (2, unusual), ERROR (3, failed), ALERT (4, needs immediate attention).',
+                    },
+                    {
+                        q: 'Why not persist logs to NVS flash?',
+                        options: [
+                            'No space',
+                            'Flash wear: every write wears flash. Logs are ephemeral. Better to export to server via web API.',
+                            'Too slow',
+                            'Unnecessary encryption',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Flash has limited write cycles (~100k). Logging 100s/day would exhaust flash in weeks. Logs are debugging aids, not critical. Export via web API while device runs.',
+                    },
+                ],
+                notify: [
+                    {
+                        q: 'How does Notify differ from EventLogger?',
+                        options: [
+                            "They're identical",
+                            'Logger = silent history, Notify = visible banner + web push',
+                            'Logger is faster',
+                            'Notify stores to disk',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Logger silently records to ring buffer (diary). Notify shows LVGL banners on screen (if available) and sends SSE to web browsers (if callback set).',
+                    },
+                    {
+                        q: 'How long does a notification banner display by default?',
+                        options: [
+                            '1 second',
+                            '4 seconds (configurable)',
+                            '10 seconds',
+                            'Until manually dismissed',
+                        ],
+                        answer: 1,
+                        explain:
+                            'Default duration is 4000 ms. setDisplayDuration() changes it. After timeout, banner auto-dismisses and next queued notification displays.',
+                    },
+                    {
+                        q: 'What technology delivers notifications to web dashboard?',
+                        options: [
+                            'WebSocket',
+                            'SSE (Server-Sent Events)—one-way server→browser push',
+                            'Long polling',
+                            'Email',
+                        ],
+                        answer: 1,
+                        explain:
+                            'SSE is lighter than WebSocket (one-way only). Server sends JSON events to subscribed browsers. Browser reconnects if connection drops.',
+                    },
+                ],
+                'sleep-manager-deep': [
+                    {
+                        q: 'What happens when esp_deep_sleep_start() is called?',
+                        options: [
+                            'Returns after sleep',
+                            'Never returns—full shutdown, full reboot on wake',
+                            'Pauses CPU briefly',
+                            'Puts WiFi to sleep only',
+                        ],
+                        answer: 1,
+                        explain:
+                            "Deep sleep is one-way: everything turns off except RTC. On wake (timer/GPIO), full reboot—app_main() runs from scratch. That's why RTC memory is needed for boot count.",
+                    },
+                    {
+                        q: 'How much power does deep sleep use vs active?',
+                        options: [
+                            '2x less',
+                            '10x less',
+                            '~100x less',
+                            '~10,000x less (~100mA → ~10µA)',
+                        ],
+                        answer: 3,
+                        explain:
+                            "Active ≈100mA, deep sleep ≈10µA. That's 10,000x reduction. With 30s sleep cycle: wake 300ms (busy), sleep 30s. Only 1% duty cycle = months of battery.",
+                    },
+                    {
+                        q: 'What survives deep sleep?',
+                        options: [
+                            'All RAM',
+                            'RTC memory only (declared with RTC_DATA_ATTR)',
+                            'WiFi connection',
+                            'Variable state from app_main()',
+                        ],
+                        answer: 1,
+                        explain:
+                            'RTC_DATA_ATTR variables survive deep sleep. Regular RAM, WiFi, tasks—all gone. Use RTC for boot count, last reading timestamp, etc.',
+                    },
+                    {
+                        q: "What's typical sensor duty cycle with 30s sleep?",
+                        options: [
+                            '50% awake',
+                            '10% awake',
+                            '~1% (300ms wake / 30000ms cycle)',
+                            '0.01%',
+                        ],
+                        answer: 2,
+                        explain:
+                            'Wake: read sensor + send (~300ms). Sleep: 30s. 300/30000 = 0.01 = 1% awake. Massive battery savings for periodic sensors.',
+                    },
+                ],
+            };
 
-const colors = {
-  bg: "#0f1117",
-  sidebar: "#161922",
-  sidebarHover: "#1e2233",
-  sidebarActive: "#252a3a",
-  card: "#1a1d2b",
-  cardBorder: "#2a2e3f",
-  accent: "#6c63ff",
-  accentSoft: "rgba(108,99,255,0.12)",
-  text: "#e4e4e7",
-  textDim: "#8b8fa3",
-  textMuted: "#5a5e73",
-  heading: "#f0f0f5",
-  codeBg: "#12141e",
-  codeBorder: "#2a2e3f",
-  diagramBg: "#12141e",
-  success: "#34d399",
-  warning: "#fbbf24",
-  danger: "#f87171",
-  info: "#60a5fa",
-};
+            const colors = {
+                bg: '#0f1117',
+                sidebar: '#161922',
+                sidebarHover: '#1e2233',
+                sidebarActive: '#252a3a',
+                card: '#1a1d2b',
+                cardBorder: '#2a2e3f',
+                accent: '#6c63ff',
+                accentSoft: 'rgba(108,99,255,0.12)',
+                text: '#e4e4e7',
+                textDim: '#8b8fa3',
+                textMuted: '#5a5e73',
+                heading: '#f0f0f5',
+                codeBg: '#12141e',
+                codeBorder: '#2a2e3f',
+                diagramBg: '#12141e',
+                success: '#34d399',
+                warning: '#fbbf24',
+                danger: '#f87171',
+                info: '#60a5fa',
+            };
 
-function Quiz({ questions, topicId }) {
-  const [current, setCurrent] = useState(0);
-  const [selected, setSelected] = useState(null);
-  const [showResult, setShowResult] = useState(false);
-  const [score, setScore] = useState(0);
-  const [finished, setFinished] = useState(false);
-  const [answers, setAnswers] = useState([]);
+            function Quiz({ questions, topicId }) {
+                const [current, setCurrent] = useState(0);
+                const [selected, setSelected] = useState(null);
+                const [showResult, setShowResult] = useState(false);
+                const [score, setScore] = useState(0);
+                const [finished, setFinished] = useState(false);
+                const [answers, setAnswers] = useState([]);
 
-  useEffect(() => {
-    setCurrent(0); setSelected(null); setShowResult(false);
-    setScore(0); setFinished(false); setAnswers([]);
-  }, [topicId]);
+                useEffect(() => {
+                    setCurrent(0);
+                    setSelected(null);
+                    setShowResult(false);
+                    setScore(0);
+                    setFinished(false);
+                    setAnswers([]);
+                }, [topicId]);
 
-  if (!questions || questions.length === 0) return null;
+                if (!questions || questions.length === 0) return null;
 
-  const q = questions[current];
-  const total = questions.length;
-  const isCorrect = selected === q.answer;
+                const q = questions[current];
+                const total = questions.length;
+                const isCorrect = selected === q.answer;
 
-  const handleSelect = (idx) => {
-    if (showResult) return;
-    setSelected(idx);
-  };
+                const handleSelect = (idx) => {
+                    if (showResult) return;
+                    setSelected(idx);
+                };
 
-  const handleCheck = () => {
-    if (selected === null) return;
-    setShowResult(true);
-    const correct = selected === q.answer;
-    if (correct) setScore((s) => s + 1);
-    setAnswers((a) => [...a, { selected, correct: q.answer, isCorrect: correct }]);
-  };
+                const handleCheck = () => {
+                    if (selected === null) return;
+                    setShowResult(true);
+                    const correct = selected === q.answer;
+                    if (correct) setScore((s) => s + 1);
+                    setAnswers((a) => [...a, { selected, correct: q.answer, isCorrect: correct }]);
+                };
 
-  const handleNext = () => {
-    if (current < total - 1) {
-      setCurrent((c) => c + 1);
-      setSelected(null);
-      setShowResult(false);
-    } else {
-      setFinished(true);
-    }
-  };
+                const handleNext = () => {
+                    if (current < total - 1) {
+                        setCurrent((c) => c + 1);
+                        setSelected(null);
+                        setShowResult(false);
+                    } else {
+                        setFinished(true);
+                    }
+                };
 
-  const handleRetry = () => {
-    setCurrent(0); setSelected(null); setShowResult(false);
-    setScore(0); setFinished(false); setAnswers([]);
-  };
+                const handleRetry = () => {
+                    setCurrent(0);
+                    setSelected(null);
+                    setShowResult(false);
+                    setScore(0);
+                    setFinished(false);
+                    setAnswers([]);
+                };
 
-  if (finished) {
-    const pct = Math.round((score / total) * 100);
-    const passed = pct >= 70;
-    return (
-      React.createElement("div", { style: { background: colors.card, border: `1px solid ${colors.cardBorder}`, borderRadius: 12, padding: 32, marginTop: 48, textAlign: "center" } },
-        React.createElement("div", { style: { fontSize: 48, marginBottom: 16 } }, passed ? "🎉" : "📚"),
-        React.createElement("div", { style: { fontSize: 22, fontWeight: 700, color: colors.heading, marginBottom: 8 } },
-          passed ? "Quiz Passed!" : "Keep Learning!"),
-        React.createElement("div", { style: { fontSize: 36, fontWeight: 700, color: passed ? colors.success : colors.warning, marginBottom: 8 } },
-          `${score}/${total}`),
-        React.createElement("div", { style: { fontSize: 14, color: colors.textDim, marginBottom: 24 } },
-          `${pct}% correct ${passed ? "— great understanding!" : "— review the material and try again"}`),
-        React.createElement("div", { style: { textAlign: "left", marginBottom: 24 } },
-          questions.map((qu, i) => {
-            const a = answers[i];
-            return React.createElement("div", { key: i, style: {
-              display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0",
-              borderBottom: i < total - 1 ? `1px solid ${colors.cardBorder}` : "none",
-            } },
-              React.createElement("span", { style: { fontSize: 16, flexShrink: 0, marginTop: 1 } },
-                a && a.isCorrect ? "✅" : "❌"),
-              React.createElement("div", { style: { flex: 1 } },
-                React.createElement("div", { style: { fontSize: 13, color: colors.text, marginBottom: 2 } }, qu.q),
-                a && !a.isCorrect && React.createElement("div", { style: { fontSize: 12, color: colors.textDim } },
-                  `Correct: ${qu.options[qu.answer]}`)
-              )
-            );
-          })
-        ),
-        React.createElement("button", { onClick: handleRetry, style: {
-          background: colors.accentSoft, border: `1px solid ${colors.accent}`,
-          color: colors.accent, borderRadius: 8, padding: "10px 24px",
-          cursor: "pointer", fontSize: 14, fontWeight: 600,
-        } }, "Retry Quiz")
-      )
-    );
-  }
+                if (finished) {
+                    const pct = Math.round((score / total) * 100);
+                    const passed = pct >= 70;
+                    return React.createElement(
+                        'div',
+                        {
+                            style: {
+                                background: colors.card,
+                                border: `1px solid ${colors.cardBorder}`,
+                                borderRadius: 12,
+                                padding: 32,
+                                marginTop: 48,
+                                textAlign: 'center',
+                            },
+                        },
+                        React.createElement(
+                            'div',
+                            { style: { fontSize: 48, marginBottom: 16 } },
+                            passed ? '🎉' : '📚',
+                        ),
+                        React.createElement(
+                            'div',
+                            {
+                                style: {
+                                    fontSize: 22,
+                                    fontWeight: 700,
+                                    color: colors.heading,
+                                    marginBottom: 8,
+                                },
+                            },
+                            passed ? 'Quiz Passed!' : 'Keep Learning!',
+                        ),
+                        React.createElement(
+                            'div',
+                            {
+                                style: {
+                                    fontSize: 36,
+                                    fontWeight: 700,
+                                    color: passed ? colors.success : colors.warning,
+                                    marginBottom: 8,
+                                },
+                            },
+                            `${score}/${total}`,
+                        ),
+                        React.createElement(
+                            'div',
+                            { style: { fontSize: 14, color: colors.textDim, marginBottom: 24 } },
+                            `${pct}% correct ${passed ? '— great understanding!' : '— review the material and try again'}`,
+                        ),
+                        React.createElement(
+                            'div',
+                            { style: { textAlign: 'left', marginBottom: 24 } },
+                            questions.map((qu, i) => {
+                                const a = answers[i];
+                                return React.createElement(
+                                    'div',
+                                    {
+                                        key: i,
+                                        style: {
+                                            display: 'flex',
+                                            alignItems: 'flex-start',
+                                            gap: 10,
+                                            padding: '8px 0',
+                                            borderBottom:
+                                                i < total - 1
+                                                    ? `1px solid ${colors.cardBorder}`
+                                                    : 'none',
+                                        },
+                                    },
+                                    React.createElement(
+                                        'span',
+                                        { style: { fontSize: 16, flexShrink: 0, marginTop: 1 } },
+                                        a && a.isCorrect ? '✅' : '❌',
+                                    ),
+                                    React.createElement(
+                                        'div',
+                                        { style: { flex: 1 } },
+                                        React.createElement(
+                                            'div',
+                                            {
+                                                style: {
+                                                    fontSize: 13,
+                                                    color: colors.text,
+                                                    marginBottom: 2,
+                                                },
+                                            },
+                                            qu.q,
+                                        ),
+                                        a &&
+                                            !a.isCorrect &&
+                                            React.createElement(
+                                                'div',
+                                                { style: { fontSize: 12, color: colors.textDim } },
+                                                `Correct: ${qu.options[qu.answer]}`,
+                                            ),
+                                    ),
+                                );
+                            }),
+                        ),
+                        React.createElement(
+                            'button',
+                            {
+                                onClick: handleRetry,
+                                style: {
+                                    background: colors.accentSoft,
+                                    border: `1px solid ${colors.accent}`,
+                                    color: colors.accent,
+                                    borderRadius: 8,
+                                    padding: '10px 24px',
+                                    cursor: 'pointer',
+                                    fontSize: 14,
+                                    fontWeight: 600,
+                                },
+                            },
+                            'Retry Quiz',
+                        ),
+                    );
+                }
 
-  return (
-    React.createElement("div", { style: { background: colors.card, border: `1px solid ${colors.cardBorder}`, borderRadius: 12, padding: 28, marginTop: 48 } },
-      React.createElement("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 } },
-        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-          React.createElement("span", { style: { fontSize: 20 } }, "🧠"),
-          React.createElement("span", { style: { fontSize: 16, fontWeight: 700, color: colors.heading } }, "Quiz")
-        ),
-        React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
-          React.createElement("span", { style: { fontSize: 12, color: colors.textDim } },
-            `Question ${current + 1} of ${total}`),
-          React.createElement("div", { style: { display: "flex", gap: 4 } },
-            questions.map((_, i) =>
-              React.createElement("div", { key: i, style: {
-                width: 8, height: 8, borderRadius: "50%",
-                background: i < current ? (answers[i]?.isCorrect ? colors.success : colors.danger) :
-                           i === current ? colors.accent : colors.cardBorder,
-                transition: "background 0.3s ease",
-              } })
-            )
-          )
-        )
-      ),
-      React.createElement("div", { style: { fontSize: 15, fontWeight: 500, color: colors.heading, marginBottom: 20, lineHeight: 1.5 } }, q.q),
-      React.createElement("div", { style: { display: "flex", flexDirection: "column", gap: 8, marginBottom: 20 } },
-        q.options.map((opt, i) => {
-          let bg = colors.codeBg;
-          let border = colors.cardBorder;
-          let textColor = colors.text;
-          if (showResult) {
-            if (i === q.answer) { bg = "rgba(52,211,153,0.15)"; border = colors.success; textColor = colors.success; }
-            else if (i === selected && i !== q.answer) { bg = "rgba(248,113,113,0.15)"; border = colors.danger; textColor = colors.danger; }
-          } else if (i === selected) {
-            bg = colors.accentSoft; border = colors.accent; textColor = colors.accent;
-          }
-          return React.createElement("div", { key: i, onClick: () => handleSelect(i), style: {
-            padding: "12px 16px", borderRadius: 8, cursor: showResult ? "default" : "pointer",
-            background: bg, border: `1px solid ${border}`, transition: "all 0.15s ease",
-            display: "flex", alignItems: "center", gap: 12,
-          } },
-            React.createElement("div", { style: {
-              width: 24, height: 24, borderRadius: "50%", border: `2px solid ${border}`,
-              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-              fontSize: 12, fontWeight: 600, color: textColor,
-              background: (showResult && i === q.answer) ? colors.success :
-                         (showResult && i === selected && i !== q.answer) ? colors.danger :
-                         (i === selected ? colors.accent : "transparent"),
-              ...((showResult && (i === q.answer || i === selected)) || i === selected) ? { color: colors.bg } : {},
-            } }, String.fromCharCode(65 + i)),
-            React.createElement("span", { style: { fontSize: 13, color: textColor } }, opt)
-          );
-        })
-      ),
-      showResult && React.createElement("div", { style: {
-        padding: "12px 16px", borderRadius: 8, marginBottom: 16,
-        background: isCorrect ? "rgba(52,211,153,0.08)" : "rgba(248,113,113,0.08)",
-        borderLeft: `3px solid ${isCorrect ? colors.success : colors.danger}`,
-      } },
-        React.createElement("div", { style: { fontSize: 13, fontWeight: 600, color: isCorrect ? colors.success : colors.danger, marginBottom: 4 } },
-          isCorrect ? "Correct!" : "Not quite"),
-        React.createElement("div", { style: { fontSize: 13, color: colors.textDim, lineHeight: 1.5 } }, q.explain)
-      ),
-      React.createElement("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
-        !showResult ?
-          React.createElement("button", { onClick: handleCheck, disabled: selected === null, style: {
-            background: selected === null ? colors.codeBg : colors.accent,
-            border: `1px solid ${selected === null ? colors.cardBorder : colors.accent}`,
-            color: selected === null ? colors.textMuted : "#fff",
-            borderRadius: 8, padding: "8px 20px", cursor: selected === null ? "not-allowed" : "pointer",
-            fontSize: 13, fontWeight: 600,
-          } }, "Check Answer") :
-          React.createElement("button", { onClick: handleNext, style: {
-            background: colors.accent, border: `1px solid ${colors.accent}`, color: "#fff",
-            borderRadius: 8, padding: "8px 20px", cursor: "pointer", fontSize: 13, fontWeight: 600,
-          } }, current < total - 1 ? "Next Question →" : "See Results")
-      )
-    )
-  );
-}
-
-function App() {
-  const [activeId, setActiveId] = useState("architecture");
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [search, setSearch] = useState("");
-  const [progress, setProgress] = useState({});
-  const contentRef = useRef(null);
-
-  const activeTopic = TOPICS.find((t) => t.id === activeId);
-  const filteredTopics = TOPICS.filter(
-    (t) =>
-      t.title.toLowerCase().includes(search.toLowerCase()) ||
-      t.subtitle.toLowerCase().includes(search.toLowerCase())
-  );
-
-  const completedCount = Object.values(progress).filter(Boolean).length;
-  const totalCount = TOPICS.length;
-  const progressPct = Math.round((completedCount / totalCount) * 100);
-
-  const toggleComplete = (id) => {
-    setProgress((p) => ({ ...p, [id]: !p[id] }));
-  };
-
-  useEffect(() => {
-    if (contentRef.current) contentRef.current.scrollTop = 0;
-  }, [activeId]);
-
-  const goNext = () => {
-    const idx = TOPICS.findIndex((t) => t.id === activeId);
-    if (idx < TOPICS.length - 1) setActiveId(TOPICS[idx + 1].id);
-  };
-  const goPrev = () => {
-    const idx = TOPICS.findIndex((t) => t.id === activeId);
-    if (idx > 0) setActiveId(TOPICS[idx - 1].id);
-  };
-  const currentIdx = TOPICS.findIndex((t) => t.id === activeId);
-
-  const renderBody = (body) => {
-    return body.split("\n\n").map((para, j) =>
-      React.createElement("p", { key: j, style: { margin: "0 0 12px 0" } },
-        para.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, k) => {
-          if (part && part.startsWith("**") && part.endsWith("**"))
-            return React.createElement("strong", { key: k, style: { color: colors.heading, fontWeight: 600 } }, part.slice(2, -2));
-          if (part && part.startsWith("`") && part.endsWith("`"))
-            return React.createElement("code", { key: k, style: { background: colors.codeBg, padding: "2px 6px", borderRadius: 4, fontSize: 12, fontFamily: "'JetBrains Mono', 'Fira Code', monospace", color: "#c084fc", border: `1px solid ${colors.codeBorder}` } }, part.slice(1, -1));
-          return part;
-        })
-      )
-    );
-  };
-
-  return (
-    React.createElement("div", { style: { display: "flex", height: "100vh", background: colors.bg, color: colors.text, fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif", overflow: "hidden" } },
-      React.createElement("div", { style: {
-        width: sidebarOpen ? 300 : 0, minWidth: sidebarOpen ? 300 : 0,
-        background: colors.sidebar, borderRight: `1px solid ${colors.cardBorder}`,
-        display: "flex", flexDirection: "column", transition: "all 0.25s ease", overflow: "hidden",
-      } },
-        React.createElement("div", { style: { padding: "24px 20px 8px", borderBottom: `1px solid ${colors.cardBorder}` } },
-          React.createElement("div", { style: { fontSize: 13, fontWeight: 700, letterSpacing: 1.5, color: colors.accent, textTransform: "uppercase", marginBottom: 4 } }, "Smart Home Ecosystem"),
-          React.createElement("div", { style: { fontSize: 20, fontWeight: 700, color: colors.heading } }, "System Layer Deep Dive"),
-          React.createElement("div", { style: { fontSize: 12, color: colors.textDim, marginTop: 4, marginBottom: 12 } }, "13 components, code details"),
-          React.createElement("div", { style: { marginBottom: 16 } },
-            React.createElement("div", { style: { display: "flex", justifyContent: "space-between", fontSize: 11, color: colors.textDim, marginBottom: 6 } },
-              React.createElement("span", null, "Progress"),
-              React.createElement("span", null, `${completedCount}/${totalCount} (${progressPct}%)`)
-            ),
-            React.createElement("div", { style: { height: 4, borderRadius: 2, background: colors.cardBorder } },
-              React.createElement("div", { style: { height: "100%", borderRadius: 2, background: `linear-gradient(90deg, ${colors.accent}, #a78bfa)`, width: `${progressPct}%`, transition: "width 0.4s ease" } })
-            )
-          ),
-          React.createElement("input", {
-            type: "text", placeholder: "Search topics...", value: search,
-            onChange: (e) => setSearch(e.target.value),
-            style: {
-              width: "100%", padding: "8px 12px", background: colors.codeBg,
-              border: `1px solid ${colors.cardBorder}`, borderRadius: 8,
-              color: colors.text, fontSize: 13, outline: "none", boxSizing: "border-box", marginBottom: 8,
+                return React.createElement(
+                    'div',
+                    {
+                        style: {
+                            background: colors.card,
+                            border: `1px solid ${colors.cardBorder}`,
+                            borderRadius: 12,
+                            padding: 28,
+                            marginTop: 48,
+                        },
+                    },
+                    React.createElement(
+                        'div',
+                        {
+                            style: {
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: 20,
+                            },
+                        },
+                        React.createElement(
+                            'div',
+                            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                            React.createElement('span', { style: { fontSize: 20 } }, '🧠'),
+                            React.createElement(
+                                'span',
+                                { style: { fontSize: 16, fontWeight: 700, color: colors.heading } },
+                                'Quiz',
+                            ),
+                        ),
+                        React.createElement(
+                            'div',
+                            { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                            React.createElement(
+                                'span',
+                                { style: { fontSize: 12, color: colors.textDim } },
+                                `Question ${current + 1} of ${total}`,
+                            ),
+                            React.createElement(
+                                'div',
+                                { style: { display: 'flex', gap: 4 } },
+                                questions.map((_, i) =>
+                                    React.createElement('div', {
+                                        key: i,
+                                        style: {
+                                            width: 8,
+                                            height: 8,
+                                            borderRadius: '50%',
+                                            background:
+                                                i < current
+                                                    ? answers[i]?.isCorrect
+                                                        ? colors.success
+                                                        : colors.danger
+                                                    : i === current
+                                                      ? colors.accent
+                                                      : colors.cardBorder,
+                                            transition: 'background 0.3s ease',
+                                        },
+                                    }),
+                                ),
+                            ),
+                        ),
+                    ),
+                    React.createElement(
+                        'div',
+                        {
+                            style: {
+                                fontSize: 15,
+                                fontWeight: 500,
+                                color: colors.heading,
+                                marginBottom: 20,
+                                lineHeight: 1.5,
+                            },
+                        },
+                        q.q,
+                    ),
+                    React.createElement(
+                        'div',
+                        {
+                            style: {
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 8,
+                                marginBottom: 20,
+                            },
+                        },
+                        q.options.map((opt, i) => {
+                            let bg = colors.codeBg;
+                            let border = colors.cardBorder;
+                            let textColor = colors.text;
+                            if (showResult) {
+                                if (i === q.answer) {
+                                    bg = 'rgba(52,211,153,0.15)';
+                                    border = colors.success;
+                                    textColor = colors.success;
+                                } else if (i === selected && i !== q.answer) {
+                                    bg = 'rgba(248,113,113,0.15)';
+                                    border = colors.danger;
+                                    textColor = colors.danger;
+                                }
+                            } else if (i === selected) {
+                                bg = colors.accentSoft;
+                                border = colors.accent;
+                                textColor = colors.accent;
+                            }
+                            return React.createElement(
+                                'div',
+                                {
+                                    key: i,
+                                    onClick: () => handleSelect(i),
+                                    style: {
+                                        padding: '12px 16px',
+                                        borderRadius: 8,
+                                        cursor: showResult ? 'default' : 'pointer',
+                                        background: bg,
+                                        border: `1px solid ${border}`,
+                                        transition: 'all 0.15s ease',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 12,
+                                    },
+                                },
+                                React.createElement(
+                                    'div',
+                                    {
+                                        style: {
+                                            width: 24,
+                                            height: 24,
+                                            borderRadius: '50%',
+                                            border: `2px solid ${border}`,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            flexShrink: 0,
+                                            fontSize: 12,
+                                            fontWeight: 600,
+                                            color: textColor,
+                                            background:
+                                                showResult && i === q.answer
+                                                    ? colors.success
+                                                    : showResult && i === selected && i !== q.answer
+                                                      ? colors.danger
+                                                      : i === selected
+                                                        ? colors.accent
+                                                        : 'transparent',
+                                            ...((showResult &&
+                                                (i === q.answer || i === selected)) ||
+                                            i === selected
+                                                ? { color: colors.bg }
+                                                : {}),
+                                        },
+                                    },
+                                    String.fromCharCode(65 + i),
+                                ),
+                                React.createElement(
+                                    'span',
+                                    { style: { fontSize: 13, color: textColor } },
+                                    opt,
+                                ),
+                            );
+                        }),
+                    ),
+                    showResult &&
+                        React.createElement(
+                            'div',
+                            {
+                                style: {
+                                    padding: '12px 16px',
+                                    borderRadius: 8,
+                                    marginBottom: 16,
+                                    background: isCorrect
+                                        ? 'rgba(52,211,153,0.08)'
+                                        : 'rgba(248,113,113,0.08)',
+                                    borderLeft: `3px solid ${isCorrect ? colors.success : colors.danger}`,
+                                },
+                            },
+                            React.createElement(
+                                'div',
+                                {
+                                    style: {
+                                        fontSize: 13,
+                                        fontWeight: 600,
+                                        color: isCorrect ? colors.success : colors.danger,
+                                        marginBottom: 4,
+                                    },
+                                },
+                                isCorrect ? 'Correct!' : 'Not quite',
+                            ),
+                            React.createElement(
+                                'div',
+                                { style: { fontSize: 13, color: colors.textDim, lineHeight: 1.5 } },
+                                q.explain,
+                            ),
+                        ),
+                    React.createElement(
+                        'div',
+                        { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+                        !showResult
+                            ? React.createElement(
+                                  'button',
+                                  {
+                                      onClick: handleCheck,
+                                      disabled: selected === null,
+                                      style: {
+                                          background:
+                                              selected === null ? colors.codeBg : colors.accent,
+                                          border: `1px solid ${selected === null ? colors.cardBorder : colors.accent}`,
+                                          color: selected === null ? colors.textMuted : '#fff',
+                                          borderRadius: 8,
+                                          padding: '8px 20px',
+                                          cursor: selected === null ? 'not-allowed' : 'pointer',
+                                          fontSize: 13,
+                                          fontWeight: 600,
+                                      },
+                                  },
+                                  'Check Answer',
+                              )
+                            : React.createElement(
+                                  'button',
+                                  {
+                                      onClick: handleNext,
+                                      style: {
+                                          background: colors.accent,
+                                          border: `1px solid ${colors.accent}`,
+                                          color: '#fff',
+                                          borderRadius: 8,
+                                          padding: '8px 20px',
+                                          cursor: 'pointer',
+                                          fontSize: 13,
+                                          fontWeight: 600,
+                                      },
+                                  },
+                                  current < total - 1 ? 'Next Question →' : 'See Results',
+                              ),
+                    ),
+                );
             }
-          })
-        ),
-        React.createElement("div", { style: { flex: 1, overflowY: "auto", padding: "8px 8px" } },
-          filteredTopics.map((t) => {
-            const isActive = t.id === activeId;
-            const isDone = progress[t.id];
-            return React.createElement("div", {
-              key: t.id, onClick: () => setActiveId(t.id),
-              style: {
-                display: "flex", alignItems: "center", gap: 10, padding: "10px 12px",
-                borderRadius: 8, cursor: "pointer",
-                background: isActive ? colors.sidebarActive : "transparent",
-                borderLeft: isActive ? `3px solid ${colors.accent}` : "3px solid transparent",
-                transition: "all 0.15s ease", marginBottom: 2,
-              }
-            },
-              React.createElement("span", { style: { fontSize: 18, width: 28, textAlign: "center", flexShrink: 0 } }, t.icon),
-              React.createElement("div", { style: { flex: 1, minWidth: 0 } },
-                React.createElement("div", { style: {
-                  fontSize: 13, fontWeight: isActive ? 600 : 400,
-                  color: isActive ? colors.heading : colors.text,
-                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                } }, t.title),
-                React.createElement("div", { style: { fontSize: 11, color: colors.textMuted, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } }, t.subtitle)
-              ),
-              isDone && React.createElement("span", { style: { fontSize: 14, color: colors.success, flexShrink: 0 } }, "✓")
-            );
-          })
-        )
-      ),
-      React.createElement("div", { style: { flex: 1, display: "flex", flexDirection: "column", overflow: "hidden" } },
-        React.createElement("div", { style: {
-          display: "flex", alignItems: "center", justifyContent: "space-between",
-          padding: "12px 24px", borderBottom: `1px solid ${colors.cardBorder}`,
-          background: colors.sidebar, minHeight: 48,
-        } },
-          React.createElement("div", { style: { display: "flex", alignItems: "center", gap: 12 } },
-            React.createElement("button", {
-              onClick: () => setSidebarOpen(!sidebarOpen),
-              style: {
-                background: "none", border: `1px solid ${colors.cardBorder}`,
-                color: colors.textDim, borderRadius: 6, padding: "4px 8px", cursor: "pointer", fontSize: 16,
-              }
-            }, sidebarOpen ? "◀" : "▶"),
-            React.createElement("span", { style: { fontSize: 12, color: colors.textMuted } }, `${currentIdx + 1} of ${TOPICS.length}`)
-          ),
-          React.createElement("div", { style: { display: "flex", gap: 8 } },
-            React.createElement("button", { onClick: goPrev, disabled: currentIdx === 0, style: {
-              background: currentIdx === 0 ? colors.codeBg : colors.card,
-              border: `1px solid ${colors.cardBorder}`,
-              color: currentIdx === 0 ? colors.textMuted : colors.text,
-              borderRadius: 6, padding: "6px 16px", cursor: currentIdx === 0 ? "not-allowed" : "pointer", fontSize: 13,
-            } }, "← Prev"),
-            React.createElement("button", {
-              onClick: () => toggleComplete(activeId),
-              style: {
-                background: progress[activeId] ? colors.success : colors.accentSoft,
-                border: `1px solid ${progress[activeId] ? colors.success : colors.accent}`,
-                color: progress[activeId] ? colors.bg : colors.accent,
-                borderRadius: 6, padding: "6px 16px", cursor: "pointer", fontSize: 13, fontWeight: 600,
-              }
-            }, progress[activeId] ? "✓ Learned" : "Mark as Learned"),
-            React.createElement("button", { onClick: goNext, disabled: currentIdx === TOPICS.length - 1, style: {
-              background: currentIdx === TOPICS.length - 1 ? colors.codeBg : colors.card,
-              border: `1px solid ${colors.cardBorder}`,
-              color: currentIdx === TOPICS.length - 1 ? colors.textMuted : colors.text,
-              borderRadius: 6, padding: "6px 16px", cursor: currentIdx === TOPICS.length - 1 ? "not-allowed" : "pointer", fontSize: 13,
-            } }, "Next →")
-          )
-        ),
-        React.createElement("div", { ref: contentRef, style: { flex: 1, overflowY: "auto", padding: "32px 48px 80px" } },
-          activeTopic && React.createElement("div", { style: { maxWidth: 800, margin: "0 auto" } },
-            React.createElement("div", { style: { marginBottom: 32 } },
-              React.createElement("div", { style: { fontSize: 40, marginBottom: 8 } }, activeTopic.icon),
-              React.createElement("h1", { style: { fontSize: 28, fontWeight: 700, color: colors.heading, margin: 0, marginBottom: 6 } }, activeTopic.title),
-              React.createElement("p", { style: { fontSize: 15, color: colors.textDim, margin: 0 } }, activeTopic.subtitle)
-            ),
-            activeTopic.sections.map((sec, i) =>
-              React.createElement("div", { key: i, style: { marginBottom: 36 } },
-                React.createElement("h2", { style: {
-                  fontSize: 18, fontWeight: 600, color: colors.heading,
-                  margin: "0 0 12px 0", paddingBottom: 8, borderBottom: `1px solid ${colors.cardBorder}`,
-                } }, sec.heading),
-                React.createElement("div", { style: { fontSize: 14, lineHeight: 1.75, color: colors.text } },
-                  renderBody(sec.body)
-                ),
-                sec.diagram && React.createElement("pre", { style: {
-                  background: colors.diagramBg, border: `1px solid ${colors.cardBorder}`,
-                  borderRadius: 10, padding: 20, fontSize: 12, lineHeight: 1.5,
-                  fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                  color: "#a78bfa", overflowX: "auto", margin: "16px 0",
-                } }, sec.diagram)
-              )
-            ),
-            QUIZZES[activeTopic.id] && React.createElement(Quiz, { questions: QUIZZES[activeTopic.id], topicId: activeTopic.id }),
-            currentIdx < TOPICS.length - 1 && React.createElement("div", {
-              onClick: goNext,
-              style: {
-                display: "flex", alignItems: "center", justifyContent: "space-between",
-                padding: "16px 20px", background: colors.accentSoft,
-                border: `1px solid ${colors.accent}33`, borderRadius: 10, cursor: "pointer", marginTop: 48,
-              }
-            },
-              React.createElement("div", null,
-                React.createElement("div", { style: { fontSize: 12, color: colors.textDim, marginBottom: 4 } }, "Next up"),
-                React.createElement("div", { style: { fontSize: 15, fontWeight: 600, color: colors.heading } },
-                  `${TOPICS[currentIdx + 1].icon} ${TOPICS[currentIdx + 1].title}`),
-                React.createElement("div", { style: { fontSize: 12, color: colors.textDim } }, TOPICS[currentIdx + 1].subtitle)
-              ),
-              React.createElement("span", { style: { fontSize: 24, color: colors.accent } }, "→")
-            )
-          )
-        )
-      )
-    )
-  );
-}
 
-ReactDOM.render(React.createElement(App), document.getElementById("root"));
-  </script>
-</body>
+            function App() {
+                const [activeId, setActiveId] = useState('architecture');
+                const [sidebarOpen, setSidebarOpen] = useState(true);
+                const [search, setSearch] = useState('');
+                const [progress, setProgress] = useState({});
+                const contentRef = useRef(null);
+
+                const activeTopic = TOPICS.find((t) => t.id === activeId);
+                const filteredTopics = TOPICS.filter(
+                    (t) =>
+                        t.title.toLowerCase().includes(search.toLowerCase()) ||
+                        t.subtitle.toLowerCase().includes(search.toLowerCase()),
+                );
+
+                const completedCount = Object.values(progress).filter(Boolean).length;
+                const totalCount = TOPICS.length;
+                const progressPct = Math.round((completedCount / totalCount) * 100);
+
+                const toggleComplete = (id) => {
+                    setProgress((p) => ({ ...p, [id]: !p[id] }));
+                };
+
+                useEffect(() => {
+                    if (contentRef.current) contentRef.current.scrollTop = 0;
+                }, [activeId]);
+
+                const goNext = () => {
+                    const idx = TOPICS.findIndex((t) => t.id === activeId);
+                    if (idx < TOPICS.length - 1) setActiveId(TOPICS[idx + 1].id);
+                };
+                const goPrev = () => {
+                    const idx = TOPICS.findIndex((t) => t.id === activeId);
+                    if (idx > 0) setActiveId(TOPICS[idx - 1].id);
+                };
+                const currentIdx = TOPICS.findIndex((t) => t.id === activeId);
+
+                const renderBody = (body) => {
+                    return body.split('\n\n').map((para, j) =>
+                        React.createElement(
+                            'p',
+                            { key: j, style: { margin: '0 0 12px 0' } },
+                            para.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((part, k) => {
+                                if (part && part.startsWith('**') && part.endsWith('**'))
+                                    return React.createElement(
+                                        'strong',
+                                        {
+                                            key: k,
+                                            style: { color: colors.heading, fontWeight: 600 },
+                                        },
+                                        part.slice(2, -2),
+                                    );
+                                if (part && part.startsWith('`') && part.endsWith('`'))
+                                    return React.createElement(
+                                        'code',
+                                        {
+                                            key: k,
+                                            style: {
+                                                background: colors.codeBg,
+                                                padding: '2px 6px',
+                                                borderRadius: 4,
+                                                fontSize: 12,
+                                                fontFamily:
+                                                    "'JetBrains Mono', 'Fira Code', monospace",
+                                                color: '#c084fc',
+                                                border: `1px solid ${colors.codeBorder}`,
+                                            },
+                                        },
+                                        part.slice(1, -1),
+                                    );
+                                return part;
+                            }),
+                        ),
+                    );
+                };
+
+                return React.createElement(
+                    'div',
+                    {
+                        style: {
+                            display: 'flex',
+                            height: '100vh',
+                            background: colors.bg,
+                            color: colors.text,
+                            fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+                            overflow: 'hidden',
+                        },
+                    },
+                    React.createElement(
+                        'div',
+                        {
+                            style: {
+                                width: sidebarOpen ? 300 : 0,
+                                minWidth: sidebarOpen ? 300 : 0,
+                                background: colors.sidebar,
+                                borderRight: `1px solid ${colors.cardBorder}`,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                transition: 'all 0.25s ease',
+                                overflow: 'hidden',
+                            },
+                        },
+                        React.createElement(
+                            'div',
+                            {
+                                style: {
+                                    padding: '24px 20px 8px',
+                                    borderBottom: `1px solid ${colors.cardBorder}`,
+                                },
+                            },
+                            React.createElement(
+                                'div',
+                                {
+                                    style: {
+                                        fontSize: 13,
+                                        fontWeight: 700,
+                                        letterSpacing: 1.5,
+                                        color: colors.accent,
+                                        textTransform: 'uppercase',
+                                        marginBottom: 4,
+                                    },
+                                },
+                                'Smart Home Ecosystem',
+                            ),
+                            React.createElement(
+                                'div',
+                                { style: { fontSize: 20, fontWeight: 700, color: colors.heading } },
+                                'System Layer Deep Dive',
+                            ),
+                            React.createElement(
+                                'div',
+                                {
+                                    style: {
+                                        fontSize: 12,
+                                        color: colors.textDim,
+                                        marginTop: 4,
+                                        marginBottom: 12,
+                                    },
+                                },
+                                '13 components, code details',
+                            ),
+                            React.createElement(
+                                'div',
+                                { style: { marginBottom: 16 } },
+                                React.createElement(
+                                    'div',
+                                    {
+                                        style: {
+                                            display: 'flex',
+                                            justifyContent: 'space-between',
+                                            fontSize: 11,
+                                            color: colors.textDim,
+                                            marginBottom: 6,
+                                        },
+                                    },
+                                    React.createElement('span', null, 'Progress'),
+                                    React.createElement(
+                                        'span',
+                                        null,
+                                        `${completedCount}/${totalCount} (${progressPct}%)`,
+                                    ),
+                                ),
+                                React.createElement(
+                                    'div',
+                                    {
+                                        style: {
+                                            height: 4,
+                                            borderRadius: 2,
+                                            background: colors.cardBorder,
+                                        },
+                                    },
+                                    React.createElement('div', {
+                                        style: {
+                                            height: '100%',
+                                            borderRadius: 2,
+                                            background: `linear-gradient(90deg, ${colors.accent}, #a78bfa)`,
+                                            width: `${progressPct}%`,
+                                            transition: 'width 0.4s ease',
+                                        },
+                                    }),
+                                ),
+                            ),
+                            React.createElement('input', {
+                                type: 'text',
+                                placeholder: 'Search topics...',
+                                value: search,
+                                onChange: (e) => setSearch(e.target.value),
+                                style: {
+                                    width: '100%',
+                                    padding: '8px 12px',
+                                    background: colors.codeBg,
+                                    border: `1px solid ${colors.cardBorder}`,
+                                    borderRadius: 8,
+                                    color: colors.text,
+                                    fontSize: 13,
+                                    outline: 'none',
+                                    boxSizing: 'border-box',
+                                    marginBottom: 8,
+                                },
+                            }),
+                        ),
+                        React.createElement(
+                            'div',
+                            { style: { flex: 1, overflowY: 'auto', padding: '8px 8px' } },
+                            filteredTopics.map((t) => {
+                                const isActive = t.id === activeId;
+                                const isDone = progress[t.id];
+                                return React.createElement(
+                                    'div',
+                                    {
+                                        key: t.id,
+                                        onClick: () => setActiveId(t.id),
+                                        style: {
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 10,
+                                            padding: '10px 12px',
+                                            borderRadius: 8,
+                                            cursor: 'pointer',
+                                            background: isActive
+                                                ? colors.sidebarActive
+                                                : 'transparent',
+                                            borderLeft: isActive
+                                                ? `3px solid ${colors.accent}`
+                                                : '3px solid transparent',
+                                            transition: 'all 0.15s ease',
+                                            marginBottom: 2,
+                                        },
+                                    },
+                                    React.createElement(
+                                        'span',
+                                        {
+                                            style: {
+                                                fontSize: 18,
+                                                width: 28,
+                                                textAlign: 'center',
+                                                flexShrink: 0,
+                                            },
+                                        },
+                                        t.icon,
+                                    ),
+                                    React.createElement(
+                                        'div',
+                                        { style: { flex: 1, minWidth: 0 } },
+                                        React.createElement(
+                                            'div',
+                                            {
+                                                style: {
+                                                    fontSize: 13,
+                                                    fontWeight: isActive ? 600 : 400,
+                                                    color: isActive ? colors.heading : colors.text,
+                                                    whiteSpace: 'nowrap',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                },
+                                            },
+                                            t.title,
+                                        ),
+                                        React.createElement(
+                                            'div',
+                                            {
+                                                style: {
+                                                    fontSize: 11,
+                                                    color: colors.textMuted,
+                                                    whiteSpace: 'nowrap',
+                                                    overflow: 'hidden',
+                                                    textOverflow: 'ellipsis',
+                                                },
+                                            },
+                                            t.subtitle,
+                                        ),
+                                    ),
+                                    isDone &&
+                                        React.createElement(
+                                            'span',
+                                            {
+                                                style: {
+                                                    fontSize: 14,
+                                                    color: colors.success,
+                                                    flexShrink: 0,
+                                                },
+                                            },
+                                            '✓',
+                                        ),
+                                );
+                            }),
+                        ),
+                    ),
+                    React.createElement(
+                        'div',
+                        {
+                            style: {
+                                flex: 1,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                overflow: 'hidden',
+                            },
+                        },
+                        React.createElement(
+                            'div',
+                            {
+                                style: {
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    padding: '12px 24px',
+                                    borderBottom: `1px solid ${colors.cardBorder}`,
+                                    background: colors.sidebar,
+                                    minHeight: 48,
+                                },
+                            },
+                            React.createElement(
+                                'div',
+                                { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                                React.createElement(
+                                    'button',
+                                    {
+                                        onClick: () => setSidebarOpen(!sidebarOpen),
+                                        style: {
+                                            background: 'none',
+                                            border: `1px solid ${colors.cardBorder}`,
+                                            color: colors.textDim,
+                                            borderRadius: 6,
+                                            padding: '4px 8px',
+                                            cursor: 'pointer',
+                                            fontSize: 16,
+                                        },
+                                    },
+                                    sidebarOpen ? '◀' : '▶',
+                                ),
+                                React.createElement(
+                                    'span',
+                                    { style: { fontSize: 12, color: colors.textMuted } },
+                                    `${currentIdx + 1} of ${TOPICS.length}`,
+                                ),
+                            ),
+                            React.createElement(
+                                'div',
+                                { style: { display: 'flex', gap: 8 } },
+                                React.createElement(
+                                    'button',
+                                    {
+                                        onClick: goPrev,
+                                        disabled: currentIdx === 0,
+                                        style: {
+                                            background:
+                                                currentIdx === 0 ? colors.codeBg : colors.card,
+                                            border: `1px solid ${colors.cardBorder}`,
+                                            color:
+                                                currentIdx === 0 ? colors.textMuted : colors.text,
+                                            borderRadius: 6,
+                                            padding: '6px 16px',
+                                            cursor: currentIdx === 0 ? 'not-allowed' : 'pointer',
+                                            fontSize: 13,
+                                        },
+                                    },
+                                    '← Prev',
+                                ),
+                                React.createElement(
+                                    'button',
+                                    {
+                                        onClick: () => toggleComplete(activeId),
+                                        style: {
+                                            background: progress[activeId]
+                                                ? colors.success
+                                                : colors.accentSoft,
+                                            border: `1px solid ${progress[activeId] ? colors.success : colors.accent}`,
+                                            color: progress[activeId] ? colors.bg : colors.accent,
+                                            borderRadius: 6,
+                                            padding: '6px 16px',
+                                            cursor: 'pointer',
+                                            fontSize: 13,
+                                            fontWeight: 600,
+                                        },
+                                    },
+                                    progress[activeId] ? '✓ Learned' : 'Mark as Learned',
+                                ),
+                                React.createElement(
+                                    'button',
+                                    {
+                                        onClick: goNext,
+                                        disabled: currentIdx === TOPICS.length - 1,
+                                        style: {
+                                            background:
+                                                currentIdx === TOPICS.length - 1
+                                                    ? colors.codeBg
+                                                    : colors.card,
+                                            border: `1px solid ${colors.cardBorder}`,
+                                            color:
+                                                currentIdx === TOPICS.length - 1
+                                                    ? colors.textMuted
+                                                    : colors.text,
+                                            borderRadius: 6,
+                                            padding: '6px 16px',
+                                            cursor:
+                                                currentIdx === TOPICS.length - 1
+                                                    ? 'not-allowed'
+                                                    : 'pointer',
+                                            fontSize: 13,
+                                        },
+                                    },
+                                    'Next →',
+                                ),
+                            ),
+                        ),
+                        React.createElement(
+                            'div',
+                            {
+                                ref: contentRef,
+                                style: { flex: 1, overflowY: 'auto', padding: '32px 48px 80px' },
+                            },
+                            activeTopic &&
+                                React.createElement(
+                                    'div',
+                                    { style: { maxWidth: 800, margin: '0 auto' } },
+                                    React.createElement(
+                                        'div',
+                                        { style: { marginBottom: 32 } },
+                                        React.createElement(
+                                            'div',
+                                            { style: { fontSize: 40, marginBottom: 8 } },
+                                            activeTopic.icon,
+                                        ),
+                                        React.createElement(
+                                            'h1',
+                                            {
+                                                style: {
+                                                    fontSize: 28,
+                                                    fontWeight: 700,
+                                                    color: colors.heading,
+                                                    margin: 0,
+                                                    marginBottom: 6,
+                                                },
+                                            },
+                                            activeTopic.title,
+                                        ),
+                                        React.createElement(
+                                            'p',
+                                            {
+                                                style: {
+                                                    fontSize: 15,
+                                                    color: colors.textDim,
+                                                    margin: 0,
+                                                },
+                                            },
+                                            activeTopic.subtitle,
+                                        ),
+                                    ),
+                                    activeTopic.sections.map((sec, i) =>
+                                        React.createElement(
+                                            'div',
+                                            { key: i, style: { marginBottom: 36 } },
+                                            React.createElement(
+                                                'h2',
+                                                {
+                                                    style: {
+                                                        fontSize: 18,
+                                                        fontWeight: 600,
+                                                        color: colors.heading,
+                                                        margin: '0 0 12px 0',
+                                                        paddingBottom: 8,
+                                                        borderBottom: `1px solid ${colors.cardBorder}`,
+                                                    },
+                                                },
+                                                sec.heading,
+                                            ),
+                                            React.createElement(
+                                                'div',
+                                                {
+                                                    style: {
+                                                        fontSize: 14,
+                                                        lineHeight: 1.75,
+                                                        color: colors.text,
+                                                    },
+                                                },
+                                                renderBody(sec.body),
+                                            ),
+                                            sec.diagram &&
+                                                React.createElement(
+                                                    'pre',
+                                                    {
+                                                        style: {
+                                                            background: colors.diagramBg,
+                                                            border: `1px solid ${colors.cardBorder}`,
+                                                            borderRadius: 10,
+                                                            padding: 20,
+                                                            fontSize: 12,
+                                                            lineHeight: 1.5,
+                                                            fontFamily:
+                                                                "'JetBrains Mono', 'Fira Code', monospace",
+                                                            color: '#a78bfa',
+                                                            overflowX: 'auto',
+                                                            margin: '16px 0',
+                                                        },
+                                                    },
+                                                    sec.diagram,
+                                                ),
+                                        ),
+                                    ),
+                                    QUIZZES[activeTopic.id] &&
+                                        React.createElement(Quiz, {
+                                            questions: QUIZZES[activeTopic.id],
+                                            topicId: activeTopic.id,
+                                        }),
+                                    currentIdx < TOPICS.length - 1 &&
+                                        React.createElement(
+                                            'div',
+                                            {
+                                                onClick: goNext,
+                                                style: {
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'space-between',
+                                                    padding: '16px 20px',
+                                                    background: colors.accentSoft,
+                                                    border: `1px solid ${colors.accent}33`,
+                                                    borderRadius: 10,
+                                                    cursor: 'pointer',
+                                                    marginTop: 48,
+                                                },
+                                            },
+                                            React.createElement(
+                                                'div',
+                                                null,
+                                                React.createElement(
+                                                    'div',
+                                                    {
+                                                        style: {
+                                                            fontSize: 12,
+                                                            color: colors.textDim,
+                                                            marginBottom: 4,
+                                                        },
+                                                    },
+                                                    'Next up',
+                                                ),
+                                                React.createElement(
+                                                    'div',
+                                                    {
+                                                        style: {
+                                                            fontSize: 15,
+                                                            fontWeight: 600,
+                                                            color: colors.heading,
+                                                        },
+                                                    },
+                                                    `${TOPICS[currentIdx + 1].icon} ${TOPICS[currentIdx + 1].title}`,
+                                                ),
+                                                React.createElement(
+                                                    'div',
+                                                    {
+                                                        style: {
+                                                            fontSize: 12,
+                                                            color: colors.textDim,
+                                                        },
+                                                    },
+                                                    TOPICS[currentIdx + 1].subtitle,
+                                                ),
+                                            ),
+                                            React.createElement(
+                                                'span',
+                                                { style: { fontSize: 24, color: colors.accent } },
+                                                '→',
+                                            ),
+                                        ),
+                                ),
+                        ),
+                    ),
+                );
+            }
+
+            ReactDOM.render(React.createElement(App), document.getElementById('root'));
+        </script>
+    </body>
 </html>

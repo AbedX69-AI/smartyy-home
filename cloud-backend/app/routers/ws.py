@@ -1,4 +1,5 @@
 """WebSocket for the app: live device telemetry + command events."""
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..state import ws_manager

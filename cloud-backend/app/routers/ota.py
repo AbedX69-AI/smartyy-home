@@ -4,6 +4,7 @@ The firmware fetches  <base>/manifest.json  then  <base>/<file>.
 Here base = /ota/{device_type}. Serve over HTTPS in production (the firmware
 now refuses non-HTTPS URLs).
 """
+
 import os
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
@@ -29,18 +30,27 @@ def _latest(device_type: str, session: Session) -> Firmware | None:
 
 
 @router.post("/{device_type}", status_code=201)
-async def upload_firmware(device_type: str, version: str = Form(...),
-                          min_compatible: str = Form("0.0.0"), notes: str = Form(""),
-                          file: UploadFile = File(...),
-                          user: User = Depends(get_current_admin),
-                          session: Session = Depends(get_session)):
+async def upload_firmware(
+    device_type: str,
+    version: str = Form(...),
+    min_compatible: str = Form("0.0.0"),
+    notes: str = Form(""),
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_admin),
+    session: Session = Depends(get_session),
+):
     """Admin uploads a signed firmware binary + metadata. Requires an admin account."""
     safe = f"{device_type}-{version}.bin".replace("/", "_")
     path = os.path.join(settings.FIRMWARE_DIR, safe)
     with open(path, "wb") as fh:
         fh.write(await file.read())
-    fw = Firmware(device_type=device_type, version=version,
-                  filename=safe, min_compatible=min_compatible, notes=notes)
+    fw = Firmware(
+        device_type=device_type,
+        version=version,
+        filename=safe,
+        min_compatible=min_compatible,
+        notes=notes,
+    )
     session.add(fw)
     session.commit()
     return {"ok": True, "file": safe, "version": version}

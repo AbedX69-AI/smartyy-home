@@ -1,13 +1,14 @@
 """Shared fixtures: isolated in-memory DB per test session + auth helpers."""
+
 import os
 import tempfile
 
 # Must be set BEFORE importing app modules (config reads env at import time).
-os.environ["SMARTYY_DB_URL"] = "sqlite://"          # in-memory
+os.environ["SMARTYY_DB_URL"] = "sqlite://"  # in-memory
 os.environ["SMARTYY_FIRMWARE_DIR"] = tempfile.mkdtemp(prefix="smartyy_fw_")
-os.environ["SMARTYY_PROVISION_KEY"] = "test-provision-key"   # known key for provision tests
-os.environ["SMARTYY_FLEET_KEY"] = "test-fleet-key"           # known key for ops/fleet tests
-os.environ["SMARTYY_RATE_LIMIT"] = "0"              # disable rate limiting under test
+os.environ["SMARTYY_PROVISION_KEY"] = "test-provision-key"  # known key for provision tests
+os.environ["SMARTYY_FLEET_KEY"] = "test-fleet-key"  # known key for ops/fleet tests
+os.environ["SMARTYY_RATE_LIMIT"] = "0"  # disable rate limiting under test
 
 PROVISION_HDR = {"X-Provision-Key": "test-provision-key"}
 FLEET_HDR = {"X-Fleet-Key": "test-fleet-key"}
@@ -84,6 +85,7 @@ def admin_auth(client, engine):
     from sqlmodel import Session, select
 
     from app.models import User
+
     r = client.post("/auth/register", json={"email": "admin@test.com", "password": "pw123456"})
     assert r.status_code == 201, r.text
     with Session(engine) as s:
@@ -97,16 +99,20 @@ def admin_auth(client, engine):
 @pytest.fixture()
 def device(client):
     """Provisioned (unclaimed) device: returns dict with uid/claim_code/device_key."""
-    r = client.post("/devices/provision", json={"device_type": "sensor_node"}, headers=PROVISION_HDR)
+    r = client.post(
+        "/devices/provision", json={"device_type": "sensor_node"}, headers=PROVISION_HDR
+    )
     assert r.status_code == 201, r.text
     return r.json()
 
 
 @pytest.fixture()
 def claimed_device(client, auth, device):
-    r = client.post("/devices/claim",
-                    json={"claim_code": device["claim_code"], "name": "Sensor", "room": "Lab"},
-                    headers=auth)
+    r = client.post(
+        "/devices/claim",
+        json={"claim_code": device["claim_code"], "name": "Sensor", "room": "Lab"},
+        headers=auth,
+    )
     assert r.status_code == 200, r.text
     return device
 

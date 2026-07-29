@@ -107,6 +107,7 @@ interop. Bake these in **now**:
 ---
 
 ## Priority order (do before the first production run)
+
 1. Lock the **versioned protocol + TLV payloads + append-only enums** (§1). Hardest to change later.
 2. **Signed + staged OTA** and `min_compatible_proto` (§2).
 3. **Config schema versioning** (§3) and **per-board pin abstraction** (§4).

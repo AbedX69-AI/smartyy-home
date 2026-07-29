@@ -1,4 +1,5 @@
 """Telemetry: devices push readings (device-auth); app reads history (user-auth)."""
+
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,8 +14,11 @@ router = APIRouter(tags=["telemetry"])
 
 
 @router.post("/telemetry")
-async def push_telemetry(body: TelemetryIn, device: Device = Depends(get_current_device),
-                         session: Session = Depends(get_session)):
+async def push_telemetry(
+    body: TelemetryIn,
+    device: Device = Depends(get_current_device),
+    session: Session = Depends(get_session),
+):
     """Called by the device with its X-Device-Uid / X-Device-Key headers."""
     now = datetime.utcnow()
     for metric, value in body.readings.items():
@@ -29,14 +33,20 @@ async def push_telemetry(body: TelemetryIn, device: Device = Depends(get_current
         device.fw_version = body.fw_version
     session.add(device)
     session.commit()
-    await ws_manager.broadcast({"type": "telemetry", "uid": device.uid,
-                                "readings": body.readings, "ts": now.isoformat()})
+    await ws_manager.broadcast(
+        {"type": "telemetry", "uid": device.uid, "readings": body.readings, "ts": now.isoformat()}
+    )
     return {"ok": True}
 
 
 @router.get("/devices/{uid}/telemetry")
-def history(uid: str, metric: str | None = None, limit: int = 100,
-            user: User = Depends(get_current_user), session: Session = Depends(get_session)):
+def history(
+    uid: str,
+    metric: str | None = None,
+    limit: int = 100,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
     dev = session.exec(select(Device).where(Device.uid == uid)).first()
     if not dev or dev.owner_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")

@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const dbPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'admin-test-')), 'test.db');
 process.env.ADMIN_DB_PATH = dbPath;
 process.env.ADMIN_USERNAME = 'admin';
-process.env.ADMIN_PASSWORD = 'admin123';     // explicit for tests; prod generates/uses env
+process.env.ADMIN_PASSWORD = 'admin123'; // explicit for tests; prod generates/uses env
 process.env.JWT_SECRET = 'test-secret';
 
 const { app } = require('../src/server');
@@ -29,7 +29,9 @@ const { syncOnce } = require('../src/fleet-sync');
 let server, base, token;
 
 before(async () => {
-    await new Promise((resolve) => { server = app.listen(0, resolve); });
+    await new Promise((resolve) => {
+        server = app.listen(0, resolve);
+    });
     base = `http://127.0.0.1:${server.address().port}`;
 
     // login once with the seeded admin account
@@ -50,7 +52,11 @@ async function api(method, url, body, useToken = true) {
         body: body ? JSON.stringify(body) : undefined,
     });
     let json = null;
-    try { json = await res.json(); } catch { /* html or empty */ }
+    try {
+        json = await res.json();
+    } catch {
+        /* html or empty */
+    }
     return { status: res.status, body: json };
 }
 
@@ -81,8 +87,11 @@ test('protected route with garbage token → 401', async () => {
 /* ── Customers CRUD ────────────────────────────────────────────────── */
 
 test('customer create → read → update → delete', async () => {
-    const created = await api('POST', '/api/customers',
-        { email: 'test.cust@example.com', name: 'Test Customer', plan: 'pro' });
+    const created = await api('POST', '/api/customers', {
+        email: 'test.cust@example.com',
+        name: 'Test Customer',
+        plan: 'pro',
+    });
     assert.equal(created.status, 200);
     const id = created.body.id;
 
@@ -113,7 +122,7 @@ test('duplicate customer email → 400', async () => {
 test('customer search filter works', async () => {
     await api('POST', '/api/customers', { email: 'findme@example.com', name: 'Findable Fred' });
     const r = await api('GET', '/api/customers?search=Findable');
-    assert.ok(r.body.some(c => c.name === 'Findable Fred'));
+    assert.ok(r.body.some((c) => c.name === 'Findable Fred'));
 });
 
 /* ── Fleet sync (cloud backend → admin panel mirror) ───────────────────
@@ -126,8 +135,16 @@ test('customer search filter works', async () => {
 test('fleet sync: mirrors devices into the local table', async () => {
     const cloud = await startMockCloud({
         devices: [
-            makeCloudDevice(0, { uid: 'smartyy-aaa1', name: 'Hall Light', device_type: 'smart_light' }),
-            makeCloudDevice(1, { uid: 'smartyy-aaa2', name: 'Porch Sensor', device_type: 'sensor_node' }),
+            makeCloudDevice(0, {
+                uid: 'smartyy-aaa1',
+                name: 'Hall Light',
+                device_type: 'smart_light',
+            }),
+            makeCloudDevice(1, {
+                uid: 'smartyy-aaa2',
+                name: 'Porch Sensor',
+                device_type: 'sensor_node',
+            }),
         ],
     });
 
@@ -171,9 +188,11 @@ test('fleet sync: going offline opens one ticket, not one per poll', async () =>
     });
     const cfg = { baseUrl: cloud.url, fleetKey: 'dev-fleet-key-change-me' };
 
-    await syncOnce(cfg);   // seen online
+    await syncOnce(cfg); // seen online
 
-    cloud.setDevices([makeCloudDevice(0, { uid: 'smartyy-ccc1', name: 'Flaky Sensor', online: false })]);
+    cloud.setDevices([
+        makeCloudDevice(0, { uid: 'smartyy-ccc1', name: 'Flaky Sensor', online: false }),
+    ]);
     const drop = await syncOnce(cfg);
     assert.equal(drop.tickets, 1, 'the online->offline transition should raise a ticket');
 
@@ -220,13 +239,16 @@ test('devices endpoint no longer accepts heartbeats', async () => {
 
 test('runMaintenance marks stale installations offline', async () => {
     const cust = await api('POST', '/api/customers', { email: 'stale@example.com', name: 'Stale' });
-    const inst = await api('POST', '/api/installations',
-        { customer_id: cust.body.id, controller_mac: 'CA:FE:00:00:00:03' });
+    const inst = await api('POST', '/api/installations', {
+        customer_id: cust.body.id,
+        controller_mac: 'CA:FE:00:00:00:03',
+    });
 
     // Backdate past the 10-minute threshold, then run maintenance.
     const db = getDb();
-    db.prepare("UPDATE installations SET last_heartbeat=datetime('now','-11 minutes'), online=1 WHERE id=?")
-      .run(inst.body.id);
+    db.prepare(
+        "UPDATE installations SET last_heartbeat=datetime('now','-11 minutes'), online=1 WHERE id=?",
+    ).run(inst.body.id);
     runMaintenance();
 
     const after = await api('GET', `/api/installations/${inst.body.id}`);
@@ -236,9 +258,16 @@ test('runMaintenance marks stale installations offline', async () => {
 /* ── Tickets ───────────────────────────────────────────────────────── */
 
 test('ticket lifecycle: create → message → resolve', async () => {
-    const cust = await api('POST', '/api/customers', { email: 'tick@example.com', name: 'Ticketer' });
-    const created = await api('POST', '/api/tickets',
-        { customer_id: cust.body.id, subject: 'Lamp exploded', description: 'boom', priority: 'critical' });
+    const cust = await api('POST', '/api/customers', {
+        email: 'tick@example.com',
+        name: 'Ticketer',
+    });
+    const created = await api('POST', '/api/tickets', {
+        customer_id: cust.body.id,
+        subject: 'Lamp exploded',
+        description: 'boom',
+        priority: 'critical',
+    });
     const id = created.body.id;
 
     await api('POST', `/api/tickets/${id}/message`, { message: 'Looking into it' });
@@ -257,8 +286,16 @@ test('ticket lifecycle: create → message → resolve', async () => {
 test('dashboard aggregates respond with expected shape', async () => {
     const r = await api('GET', '/api/dashboard');
     assert.equal(r.status, 200);
-    for (const key of ['customers', 'installations', 'devices', 'open_tickets',
-                       'device_roles', 'fw_versions', 'plans', 'activity']) {
+    for (const key of [
+        'customers',
+        'installations',
+        'devices',
+        'open_tickets',
+        'device_roles',
+        'fw_versions',
+        'plans',
+        'activity',
+    ]) {
         assert.ok(key in r.body, `missing dashboard key: ${key}`);
     }
     assert.ok(r.body.customers >= 1);
@@ -267,7 +304,7 @@ test('dashboard aggregates respond with expected shape', async () => {
 test('global search finds seeded + created entities', async () => {
     const r = await api('GET', '/api/search?q=Ahmed');
     assert.equal(r.status, 200);
-    assert.ok(r.body.customers.some(c => c.name.includes('Ahmed')));
+    assert.ok(r.body.customers.some((c) => c.name.includes('Ahmed')));
 });
 
 test('search with short query returns empty sets', async () => {

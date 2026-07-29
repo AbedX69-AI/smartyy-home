@@ -3,6 +3,7 @@
 NOTE: in-memory is fine for a single-process dev/demo server. For production
 scale, back these with Redis / a message broker so multiple workers share state.
 """
+
 from collections import defaultdict
 
 from fastapi import WebSocket
@@ -13,6 +14,7 @@ pending_commands: dict[str, list[dict]] = defaultdict(list)
 
 class WSManager:
     """Tracks connected app clients and broadcasts device updates to them."""
+
     def __init__(self):
         self.clients: list[WebSocket] = []
 

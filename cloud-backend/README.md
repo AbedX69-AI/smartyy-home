@@ -30,14 +30,14 @@ pytest -q                     # runs the end-to-end smoke test
 
 ## What's in it
 
-| Area | Endpoints |
-|------|-----------|
-| Auth | `POST /auth/register`, `POST /auth/login` (JWT), `GET /auth/me` |
-| Devices | `POST /devices/provision` (factory), `POST /devices/claim` (pairing), `GET /devices`, `GET/PATCH /devices/{uid}` |
-| Control | `POST /devices/{uid}/command` (app, relay), `GET /devices/{uid}/pending` (device pulls) |
-| Telemetry | `POST /telemetry` (device push), `GET /devices/{uid}/telemetry` (app history) |
-| OTA | `POST /ota/{type}` (upload), `GET /ota/{type}/manifest.json`, `GET /ota/{type}/{file}` |
-| Realtime | `WS /ws/app` (live telemetry + command events) |
+| Area      | Endpoints                                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| Auth      | `POST /auth/register`, `POST /auth/login` (JWT), `GET /auth/me`                                                  |
+| Devices   | `POST /devices/provision` (factory), `POST /devices/claim` (pairing), `GET /devices`, `GET/PATCH /devices/{uid}` |
+| Control   | `POST /devices/{uid}/command` (app, relay), `GET /devices/{uid}/pending` (device pulls)                          |
+| Telemetry | `POST /telemetry` (device push), `GET /devices/{uid}/telemetry` (app history)                                    |
+| OTA       | `POST /ota/{type}` (upload), `GET /ota/{type}/manifest.json`, `GET /ota/{type}/{file}`                           |
+| Realtime  | `WS /ws/app` (live telemetry + command events)                                                                   |
 
 ## Auth model
 
@@ -67,7 +67,7 @@ pytest -q                     # runs the end-to-end smoke test
 - [ ] Move from SQLite to Postgres; back `pending_commands` + WS with Redis for multi-worker.
 - [ ] Add an **admin role** check on `POST /ota/...` (any user can upload in this scaffold).
 - [ ] Sign firmware images (Secure Boot V2) — TLS authenticates the server, signing
-      authenticates the *image*. See `docs/SECURITY-HARDENING.md`.
+      authenticates the _image_. See `docs/SECURITY-HARDENING.md`.
 - [ ] Rate-limit auth + telemetry; add request logging and monitoring.
 - [ ] Restrict CORS to your real app origins (not `*`).
 

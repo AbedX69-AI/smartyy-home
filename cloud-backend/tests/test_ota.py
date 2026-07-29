@@ -1,19 +1,25 @@
 """OTA routes: upload, manifest, download — mirrors firmware ota_manager's flow."""
 
-FW_BYTES = b"\xE9\x01\x02\x03fake-esp32-image"
+FW_BYTES = b"\xe9\x01\x02\x03fake-esp32-image"
 
 
 def _upload(client, auth, device_type="sensor_node", version="1.0.0", **form):
-    return client.post(f"/ota/{device_type}",
-                       data={"version": version, "min_compatible": form.get("min_compatible", "0.0.0"),
-                             "notes": form.get("notes", "")},
-                       files={"file": (f"fw-{version}.bin", FW_BYTES, "application/octet-stream")},
-                       headers=auth)
+    return client.post(
+        f"/ota/{device_type}",
+        data={
+            "version": version,
+            "min_compatible": form.get("min_compatible", "0.0.0"),
+            "notes": form.get("notes", ""),
+        },
+        files={"file": (f"fw-{version}.bin", FW_BYTES, "application/octet-stream")},
+        headers=auth,
+    )
 
 
 def test_upload_requires_auth(client):
-    r = client.post("/ota/sensor_node", data={"version": "1.0.0"},
-                    files={"file": ("fw.bin", FW_BYTES)})
+    r = client.post(
+        "/ota/sensor_node", data={"version": "1.0.0"}, files={"file": ("fw.bin", FW_BYTES)}
+    )
     assert r.status_code == 401
 
 

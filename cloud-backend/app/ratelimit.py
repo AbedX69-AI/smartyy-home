@@ -3,6 +3,7 @@
 Disabled automatically under tests via SMARTYY_RATE_LIMIT=0 so the suite can
 hammer /auth without tripping limits.
 """
+
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 

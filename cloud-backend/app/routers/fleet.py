@@ -20,6 +20,7 @@ Authentication is the shared ``X-Fleet-Key`` header rather than a user JWT,
 because the caller is a service, not a person. See
 docs/architecture/BACKEND-BOUNDARY.md.
 """
+
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
@@ -30,8 +31,7 @@ from ..database import get_session
 from ..models import Device, Telemetry, User
 from ..security import require_fleet_key
 
-router = APIRouter(prefix="/fleet", tags=["fleet"],
-                   dependencies=[Depends(require_fleet_key)])
+router = APIRouter(prefix="/fleet", tags=["fleet"], dependencies=[Depends(require_fleet_key)])
 
 
 class FleetDevice(BaseModel):
@@ -89,8 +89,11 @@ def fleet(
     if online is not None:
         stmt = stmt.where(Device.online == online)
     if claimed is not None:
-        stmt = (stmt.where(Device.owner_id.is_not(None)) if claimed
-                else stmt.where(Device.owner_id.is_(None)))
+        stmt = (
+            stmt.where(Device.owner_id.is_not(None))
+            if claimed
+            else stmt.where(Device.owner_id.is_(None))
+        )
 
     devices = session.exec(stmt.offset(offset).limit(limit)).all()
 
@@ -156,9 +159,7 @@ def device_health(uid: str, session: Session = Depends(get_session)):
 
     since = datetime.utcnow() - timedelta(hours=24)
     recent = session.exec(
-        select(Telemetry)
-        .where(Telemetry.device_uid == uid)
-        .where(Telemetry.ts >= since)
+        select(Telemetry).where(Telemetry.device_uid == uid).where(Telemetry.ts >= since)
     ).all()
 
     return FleetHealth(

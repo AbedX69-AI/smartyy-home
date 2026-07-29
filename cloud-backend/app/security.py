@@ -1,4 +1,5 @@
 """Auth: password hashing, JWT for app users, device-key auth for devices."""
+
 import secrets
 from datetime import datetime, timedelta
 
@@ -39,8 +40,7 @@ def new_claim_code() -> str:
     return secrets.token_hex(4).upper()
 
 
-def get_current_user(token: str = Depends(oauth2),
-                     session: Session = Depends(get_session)) -> User:
+def get_current_user(token: str = Depends(oauth2), session: Session = Depends(get_session)) -> User:
     cred_err = HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid credentials")
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
@@ -81,9 +81,11 @@ def require_fleet_key(x_fleet_key: str = Header(default="")) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid fleet key")
 
 
-def get_current_device(x_device_key: str = Header(default=""),
-                       x_device_uid: str = Header(default=""),
-                       session: Session = Depends(get_session)) -> Device:
+def get_current_device(
+    x_device_key: str = Header(default=""),
+    x_device_uid: str = Header(default=""),
+    session: Session = Depends(get_session),
+) -> Device:
     """Devices authenticate with their per-device secret key + uid headers."""
     if not x_device_key or not x_device_uid:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing device credentials")

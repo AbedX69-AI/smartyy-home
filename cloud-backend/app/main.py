@@ -6,6 +6,7 @@ accounts, remote access, telemetry history, command relay, and OTA hosting.
 Run:  uvicorn app.main:app --reload
 Docs: http://localhost:8000/docs
 """
+
 import logging
 from contextlib import asynccontextmanager
 

@@ -4,6 +4,7 @@ An owner mints a code that lets someone control specific devices for a set
 number of hours, without an account. The guest sends commands using the code
 as the credential; the grant auto-expires. Owners can list and revoke codes.
 """
+
 import secrets
 from datetime import datetime, timedelta
 
@@ -20,13 +21,15 @@ router = APIRouter(prefix="/guests", tags=["guests"])
 
 def _to_out(g: GuestGrant) -> GuestOut:
     uids = [u for u in g.device_uids.split(",") if u]
-    return GuestOut(id=g.id, code=g.code, label=g.label,
-                    device_uids=uids, expires_at=g.expires_at)
+    return GuestOut(id=g.id, code=g.code, label=g.label, device_uids=uids, expires_at=g.expires_at)
 
 
 @router.post("", response_model=GuestOut, status_code=201)
-def create_grant(body: GuestCreate, user: User = Depends(get_current_user),
-                 session: Session = Depends(get_session)):
+def create_grant(
+    body: GuestCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
     """Owner creates a share code for a set of their own devices."""
     if not body.device_uids:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick at least one device")
@@ -36,7 +39,7 @@ def create_grant(body: GuestCreate, user: User = Depends(get_current_user),
     bad = [u for u in body.device_uids if u not in owned_uids]
     if bad:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Not your devices: {bad}")
-    hours = max(1, min(body.hours, 720))   # clamp 1h..30d
+    hours = max(1, min(body.hours, 720))  # clamp 1h..30d
     grant = GuestGrant(
         owner_id=user.id,
         code=secrets.token_urlsafe(6),
@@ -51,8 +54,7 @@ def create_grant(body: GuestCreate, user: User = Depends(get_current_user),
 
 
 @router.get("", response_model=list[GuestOut])
-def list_grants(user: User = Depends(get_current_user),
-                session: Session = Depends(get_session)):
+def list_grants(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     """List the caller's active (non-expired) grants."""
     now = datetime.utcnow()
     rows = session.exec(select(GuestGrant).where(GuestGrant.owner_id == user.id)).all()
@@ -60,8 +62,9 @@ def list_grants(user: User = Depends(get_current_user),
 
 
 @router.delete("/{grant_id}", status_code=204)
-def revoke_grant(grant_id: int, user: User = Depends(get_current_user),
-                 session: Session = Depends(get_session)):
+def revoke_grant(
+    grant_id: int, user: User = Depends(get_current_user), session: Session = Depends(get_session)
+):
     g = session.get(GuestGrant, grant_id)
     if not g or g.owner_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Grant not found")
@@ -86,8 +89,7 @@ def guest_devices(code: str, session: Session = Depends(get_session)):
 
 
 @router.post("/{code}/command")
-async def guest_command(code: str, body: GuestCommandIn,
-                        session: Session = Depends(get_session)):
+async def guest_command(code: str, body: GuestCommandIn, session: Session = Depends(get_session)):
     """Guest queues a command using their code — only for allowed devices."""
     g = _valid_grant(code, session)
     allowed = {u for u in g.device_uids.split(",") if u}

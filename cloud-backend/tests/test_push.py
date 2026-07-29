@@ -7,9 +7,11 @@ def test_register_requires_auth(client):
 
 
 def test_register_stores_token(client, auth):
-    r = client.post("/push/register",
-                    json={"expo_token": "ExponentPushToken[abc]", "platform": "ios"},
-                    headers=auth)
+    r = client.post(
+        "/push/register",
+        json={"expo_token": "ExponentPushToken[abc]", "platform": "ios"},
+        headers=auth,
+    )
     assert r.status_code == 200
     assert r.json()["ok"] is True
 

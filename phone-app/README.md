@@ -10,16 +10,16 @@ exist in `cloud-backend/app/routers/`.
 
 ## Features
 
-| feature | how |
-|---|---|
-| Login / register | `/auth/login`, `/auth/register`, session persisted |
-| Pairing / onboarding | claim-code flow → `/devices/claim` (backend URL configurable on first screen) |
+| feature               | how                                                                                                                                    |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Login / register      | `/auth/login`, `/auth/register`, session persisted                                                                                     |
+| Pairing / onboarding  | claim-code flow → `/devices/claim` (backend URL configurable on first screen)                                                          |
 | Device list + control | `/devices` grouped by room; per-type controls (light/socket/garage/sensor) → `/devices/{uid}/command`; brightness slider → `SET_LEVEL` |
-| Rooms | devices grouped by their `room` field; editable per device |
-| Scenes | client-side presets + user scenes (AsyncStorage) fanning commands out; **note: server has no scene storage** |
-| Live telemetry | `/ws/app` websocket → live values on list + detail screens |
-| OTA trigger | `/ota/{type}/manifest.json` check + queues `OTA_UPDATE` command with version/file params |
-| Push notifications | **STUBBED** — see below |
+| Rooms                 | devices grouped by their `room` field; editable per device                                                                             |
+| Scenes                | client-side presets + user scenes (AsyncStorage) fanning commands out; **note: server has no scene storage**                           |
+| Live telemetry        | `/ws/app` websocket → live values on list + detail screens                                                                             |
+| OTA trigger           | `/ota/{type}/manifest.json` check + queues `OTA_UPDATE` command with version/file params                                               |
+| Push notifications    | **STUBBED** — see below                                                                                                                |
 
 ## Run it
 
@@ -49,6 +49,7 @@ Remote push needs credentials **only AbedX69 can create**:
 
 `src/push/notifications.js` already requests permission and fetches the Expo
 push token (logged to console). Missing pieces, clearly marked in that file:
+
 1. the credentials above,
 2. a `POST /push/register` endpoint in cloud-backend to store tokens,
 3. a server-side sender (Expo push API) firing on events.

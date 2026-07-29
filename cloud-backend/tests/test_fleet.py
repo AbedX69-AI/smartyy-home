@@ -5,6 +5,7 @@ backend is the only device API, and the ops panel is a read-only observer.
 These tests pin both halves of that — the auth gate, and the absence of any
 write path.
 """
+
 from app.config import settings
 
 FLEET_HEADER = {"X-Fleet-Key": settings.FLEET_KEY}
@@ -12,8 +13,9 @@ PROVISION_HEADER = {"X-Provision-Key": settings.PROVISION_KEY}
 
 
 def _provision(client, device_type="smart_light"):
-    r = client.post("/devices/provision", json={"device_type": device_type},
-                    headers=PROVISION_HEADER)
+    r = client.post(
+        "/devices/provision", json={"device_type": device_type}, headers=PROVISION_HEADER
+    )
     assert r.status_code == 201
     return r.json()
 
@@ -41,8 +43,11 @@ def test_provision_key_does_not_open_the_fleet(client):
 
 
 def test_fleet_key_does_not_open_provisioning(client):
-    r = client.post("/devices/provision", json={"device_type": "smart_light"},
-                    headers={"X-Provision-Key": settings.FLEET_KEY})
+    r = client.post(
+        "/devices/provision",
+        json={"device_type": "smart_light"},
+        headers={"X-Provision-Key": settings.FLEET_KEY},
+    )
     assert r.status_code == 401
 
 
@@ -83,9 +88,9 @@ def test_fleet_never_leaks_device_secrets(client):
 
 def test_fleet_resolves_owner_after_claiming(client, auth):
     dev = _provision(client)
-    claim = client.post("/devices/claim", json={"claim_code": dev["claim_code"],
-                                                "name": "Hall Light"},
-                        headers=auth)
+    claim = client.post(
+        "/devices/claim", json={"claim_code": dev["claim_code"], "name": "Hall Light"}, headers=auth
+    )
     assert claim.status_code == 200
 
     body = client.get("/fleet", headers=FLEET_HEADER).json()
@@ -99,8 +104,7 @@ def test_fleet_resolves_owner_after_claiming(client, auth):
 def test_fleet_filters(client, auth):
     a = _provision(client, "smart_light")
     _provision(client, "sensor_node")
-    client.post("/devices/claim", json={"claim_code": a["claim_code"]},
-                headers=auth)
+    client.post("/devices/claim", json={"claim_code": a["claim_code"]}, headers=auth)
 
     only_lights = client.get("/fleet?device_type=smart_light", headers=FLEET_HEADER).json()
     assert len(only_lights["devices"]) == 1
@@ -137,8 +141,11 @@ def test_fleet_pagination_is_bounded(client):
 def test_device_health_counts_recent_telemetry(client):
     dev = _provision(client, "sensor_node")
     device_headers = {"X-Device-Uid": dev["uid"], "X-Device-Key": dev["device_key"]}
-    client.post("/telemetry", json={"readings": {"temperature": 21.5, "humidity": 48.0}},
-                headers=device_headers)
+    client.post(
+        "/telemetry",
+        json={"readings": {"temperature": 21.5, "humidity": 48.0}},
+        headers=device_headers,
+    )
 
     health = client.get(f"/fleet/{dev['uid']}/health", headers=FLEET_HEADER).json()
     assert health["uid"] == dev["uid"]

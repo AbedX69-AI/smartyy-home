@@ -1,4 +1,5 @@
 """Device provisioning, claiming/pairing, listing, control."""
+
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -31,14 +32,23 @@ def _uid() -> str:
     return "smartyy-" + secrets.token_hex(5)
 
 
-@router.post("/provision", response_model=ProvisionOut, status_code=201,
-             dependencies=[Depends(require_provision_key)])
+@router.post(
+    "/provision",
+    response_model=ProvisionOut,
+    status_code=201,
+    dependencies=[Depends(require_provision_key)],
+)
 def provision(body: ProvisionIn, session: Session = Depends(get_session)):
     """Manufacturing step: mint a device identity + secret. Requires the
     X-Provision-Key header (shared manufacturing secret). The device_key is
     returned ONCE here and flashed into the unit (never stored in plaintext app-side)."""
-    dev = Device(uid=_uid(), device_type=body.device_type, hw_revision=body.hw_revision,
-                 claim_code=new_claim_code(), device_key=new_secret())
+    dev = Device(
+        uid=_uid(),
+        device_type=body.device_type,
+        hw_revision=body.hw_revision,
+        claim_code=new_claim_code(),
+        device_key=new_secret(),
+    )
     session.add(dev)
     session.commit()
     session.refresh(dev)
@@ -46,8 +56,9 @@ def provision(body: ProvisionIn, session: Session = Depends(get_session)):
 
 
 @router.post("/claim", response_model=DeviceOut)
-def claim(body: ClaimIn, user: User = Depends(get_current_user),
-          session: Session = Depends(get_session)):
+def claim(
+    body: ClaimIn, user: User = Depends(get_current_user), session: Session = Depends(get_session)
+):
     dev = session.exec(select(Device).where(Device.claim_code == body.claim_code)).first()
     if not dev:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown claim code")
@@ -78,14 +89,19 @@ def _owned(uid: str, user: User, session: Session) -> Device:
 
 
 @router.get("/{uid}", response_model=DeviceOut)
-def get_device(uid: str, user: User = Depends(get_current_user),
-               session: Session = Depends(get_session)):
+def get_device(
+    uid: str, user: User = Depends(get_current_user), session: Session = Depends(get_session)
+):
     return DeviceOut(**_owned(uid, user, session).model_dump())
 
 
 @router.patch("/{uid}", response_model=DeviceOut)
-def patch_device(uid: str, body: DevicePatch, user: User = Depends(get_current_user),
-                 session: Session = Depends(get_session)):
+def patch_device(
+    uid: str,
+    body: DevicePatch,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
     dev = _owned(uid, user, session)
     if body.name is not None:
         dev.name = body.name
@@ -98,8 +114,12 @@ def patch_device(uid: str, body: DevicePatch, user: User = Depends(get_current_u
 
 
 @router.post("/{uid}/command")
-async def send_command(uid: str, body: CommandIn, user: User = Depends(get_current_user),
-                       session: Session = Depends(get_session)):
+async def send_command(
+    uid: str,
+    body: CommandIn,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
     """Queue a command for the device (remote-control path). When on the same
     LAN the app talks to the device directly; this is the away-from-home relay."""
     _owned(uid, user, session)
