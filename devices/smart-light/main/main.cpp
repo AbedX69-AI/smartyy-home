@@ -1,412 +1,309 @@
 /*
  * =============================================================================
- * FILE:        main.cpp
- * PROJECT:     Smart Light
+ * FILE:        devices/smart-light/main/main.cpp
+ * PROJECT:     Smartyy Home
  * AUTHOR:      AbedX69
  * VERSION:     2.0.0
+ * LICENSE:     MIT
  * PLATFORM:    Seeed XIAO ESP32-C6
  * =============================================================================
  *
- * Smart light device — joins ecosystem via ESP-NOW.
+ * Smart light — dimmable PWM lighting on protocol v2.
  *
- * HARDWARE:
- *   PWMDimmer → MOSFET gate → LED strip (gamma-corrected brightness)
- *   Button    → physical toggle (BOOT button, debounced)
- *   Buzzer    → audio feedback (pairing, identify, errors)
+ * Almost everything a device firmware used to carry — NVS, ESP-NOW, transport
+ * registration, pairing, heartbeats, PING/IDENTIFY/REBOOT/FACTORY_RESET — now
+ * lives in DeviceRuntime. What is left here is what actually makes this a
+ * light: a dimmer, a button, and the LIGHT function codes.
  *
- * WIRING:
- *     GPIO 15  → MOSFET gate (PWM) → LED strip
- *     GPIO 9   → Button (BOOT, active LOW)
- *     GPIO 4   → Buzzer (passive piezo)
+ * =============================================================================
+ * WIRING
+ * =============================================================================
  *
- * COMMANDS: ON, OFF, TOGGLE, SET_LEVEL, FADE_TO, SET_RGB,
- *           PING, IDENTIFY, REBOOT, FACTORY_RESET
+ *     GPIO15  ── gate of an IRLB8721 (or similar logic-level MOSFET) ── strip
+ *     GPIO9   ── momentary button to GND (BOOT button, internal pull-up)
+ *     GPIO4   ── passive piezo buzzer
+ *
+ * Override at build time with -DPIN_PWM=..., -DPIN_BTN=..., -DPIN_BZR=...
+ *
+ * =============================================================================
+ * BEHAVIOUR
+ * =============================================================================
+ *
+ *     short press   toggle on/off
+ *     long  press   factory reset: forget the UID and start announcing again
+ *
+ * On first boot the light has no UID, so it announces itself every few seconds
+ * until a controller pairs it. It is fully usable by button in the meantime —
+ * a light that will not switch on until it has met a controller would be a bad
+ * light.
+ *
  * =============================================================================
  */
 
-#include <cstdio>
-#include <cstring>
+#include <algorithm>
+#include <cstdint>
+
+#include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_log.h"
-#include "esp_wifi.h"
-#include "esp_now.h"
-#include "esp_event.h"
-#include "esp_netif.h"
-#include "nvs_flash.h"
 
 /* Hardware drivers */
-#include "pwm_dimmer.h"
 #include "button.h"
 #include "buzzer.h"
+#include "pwm_dimmer.h"
 
-/* Ecosystem */
-#include "device_registry.h"
-#include "config_store.h"
-#include "message_protocol.h"
-#include "provision_portal.h"
+/* Protocol v2 */
+#include "device_runtime.h"
+#include "protocol_types.h"
 
-static const char* TAG = "SmartLight";
+static const char* TAG = "smart-light";
 
-/* ═══════════════════════════════════════════════════════════════════════
- * CONSTANTS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Configuration ──────────────────────────────────────────────────────── */
 
-static constexpr uint8_t  LEVEL_MAX           = 255;   /**< Full brightness (8-bit). */
-static constexpr uint32_t HEARTBEAT_PERIOD_MS = 5000;  /**< Registry heartbeat interval. */
-static constexpr uint32_t OFFLINE_TIMEOUT_MS  = 30000; /**< Peer considered offline after this. */
-static constexpr uint32_t LONG_PRESS_MS       = 3000;  /**< Button hold time → pairing mode. */
-static constexpr uint32_t RESTART_DELAY_MS    = 500;   /**< Grace delay before esp_restart(). */
-static constexpr uint32_t MAIN_LOOP_PERIOD_MS = 50;    /**< Main loop poll interval. */
-static constexpr int      IDENTIFY_BLINKS     = 5;     /**< Blink count for IDENTIFY command. */
-static constexpr uint32_t IDENTIFY_BLINK_MS   = 150;   /**< On/off time per IDENTIFY blink. */
-static constexpr int      PAIRING_BLINKS      = 3;     /**< Blink count when entering pairing. */
-static constexpr uint32_t PAIRING_BLINK_MS    = 100;   /**< On/off time per pairing blink. */
-static constexpr uint8_t  ESPNOW_CHANNEL      = 1;     /**< Wi-Fi channel used for ESP-NOW. */
-static constexpr uint8_t  FW_VERSION_MAJOR    = 2;     /**< Firmware major version. */
-static constexpr uint8_t  FW_VERSION_MINOR    = 0;     /**< Firmware minor version. */
-
-/* ═══════════════════════════════════════════════════════════════════════
- * PINS
- * ═══════════════════════════════════════════════════════════════════════ */
+/*
+ * Brightness is a percentage everywhere: 0-100 on the wire, and 0-100 is also
+ * PWMDimmer's native unit. v1 carried 0-255 and converted at every boundary,
+ * which is one more place to get a rounding wrong for no benefit.
+ */
+static constexpr uint8_t LEVEL_MAX            = 100;
+static constexpr uint32_t LONG_PRESS_MS       = 3000;
+static constexpr uint32_t RESTART_DELAY_MS    = 500;
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS = 50;
+static constexpr int IDENTIFY_BLINKS          = 5;
+static constexpr uint32_t IDENTIFY_BLINK_MS   = 150;
+static constexpr uint16_t FW_VERSION          = 0x0200; /* 2.0 */
+static constexpr uint8_t HW_REVISION          = 1;
 
 #ifndef PIN_PWM
-#define PIN_PWM     GPIO_NUM_15
+#define PIN_PWM GPIO_NUM_15
 #endif
 #ifndef PIN_BTN
-#define PIN_BTN     GPIO_NUM_9
+#define PIN_BTN GPIO_NUM_9
 #endif
 #ifndef PIN_BZR
-#define PIN_BZR     GPIO_NUM_4
+#define PIN_BZR GPIO_NUM_4
 #endif
 
-/* ═══════════════════════════════════════════════════════════════════════
- * HARDWARE OBJECTS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Hardware ───────────────────────────────────────────────────────────── */
 
-/* PWMDimmer: LEDC Timer0/Ch0, 5kHz, 10-bit, gamma correction built in.
- * Replaces raw ledc_timer_config + ledc_channel_config + gamma table. */
 static PWMDimmer dimmer(PIN_PWM, LEDC_CHANNEL_0, LEDC_TIMER_0);
-
-/* Button: GPIO with pull-up, 50ms debounce, edge detection.
- * Replaces raw gpio_config + ISR + volatile flag + manual debounce. */
 static Button btn(PIN_BTN);
-
-/* Buzzer: LEDC Timer1/Ch1 (separate from dimmer).
- * Provides click, beep, chirp, success, error presets. */
 static Buzzer buzzer(PIN_BZR);
 
-/* ═══════════════════════════════════════════════════════════════════════
- * LIGHT STATE
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Light state ────────────────────────────────────────────────────────── */
 
-static bool     light_on      = false;
-static uint8_t  light_level   = LEVEL_MAX;
-static uint8_t  default_level = LEVEL_MAX;
+static bool light_on       = false;
+static uint8_t light_level = LEVEL_MAX;
+
+/* Colour is tracked but not driven: this build is a single-channel dimmer.
+ * It is reported so a controller recording a mode captures what it was told,
+ * and an RGB build can drive it without a protocol change. */
+static uint8_t light_r = 255;
+static uint8_t light_g = 255;
+static uint8_t light_b = 255;
 
 /**
- * @brief Apply an on/off + brightness state to the dimmer and cache it.
+ * @brief Apply a state to the dimmer and tell the network about it.
  *
- * @param on    True to turn the light on.
- * @param level Brightness 0-255 (gamma correction applied by PWMDimmer).
+ * Every path that changes the light goes through here, so there is exactly one
+ * place that could forget to report — which is how a controller's view drifts
+ * out of step with the hardware.
  */
 static void setLight(bool on, uint8_t level) {
-    light_on = on;
-    light_level = level;
-    if (on) {
-        dimmer.setBrightness(level * 100 / LEVEL_MAX, true);
-        ESP_LOGI(TAG, "Light ON  level=%d (%d%%)", level, level * 100 / LEVEL_MAX);
-    } else {
-        dimmer.off();
-        ESP_LOGI(TAG, "Light OFF");
-    }
+    light_on    = on;
+    light_level = std::min<uint8_t>(level, LEVEL_MAX);
+    dimmer.setBrightness(on ? light_level : 0);
+    DeviceRuntime::instance().notifyStateChanged();
+    ESP_LOGI(TAG, "light %s at %u%%", on ? "on" : "off", light_level);
 }
 
-/**
- * @brief Broadcast the current light state to the ecosystem.
- */
-static void reportState() {
-    uint8_t state[2] = { (uint8_t)(light_on ? 1 : 0), light_level };
-    MessageProtocol::instance().broadcastState(CmdId::REPORT_LIGHT_STATE, state, 2);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * ESP-NOW TRANSPORT
- * ═══════════════════════════════════════════════════════════════════════ */
-
-static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+/* ─── Protocol hooks ─────────────────────────────────────────────────────── */
 
 /**
- * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
+ * @brief STATE_RESPONSE payload for a LIGHT.
  *
- * @param info ESP-NOW receive metadata (source MAC etc.).
- * @param data Raw packet bytes.
- * @param len  Packet length in bytes.
+ * Layout is fixed by protocol_types.h: [on, brightness, r, g, b, colour_temp].
+ * The mode engine parses exactly this to record a scene, so the order is not
+ * ours to change locally.
  */
-static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-    DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
-    MessageProtocol::instance().processMessage(data, (uint8_t)len);
-}
-
-/**
- * @brief Broadcast transport shim for registry/protocol.
- */
-static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
-    return esp_now_send(bcast, data, len);
-}
-
-/**
- * @brief Unicast transport shim — lazily registers the peer first.
- */
-static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
-    if (!esp_now_is_peer_exist(dst)) {
-        esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
-        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-        esp_now_add_peer(&p);
+static uint8_t lightStatus(uint8_t* out, uint8_t max) {
+    if (max < 6) {
+        return 0;
     }
-    return esp_now_send(dst, data, len);
+    out[0] = light_on ? 1 : 0;
+    out[1] = light_level;
+    out[2] = light_r;
+    out[3] = light_g;
+    out[4] = light_b;
+    out[5] = 50; /* colour temperature, mid-scale on a single-channel build */
+    return 6;
 }
 
-/**
- * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
- */
-static void initESPNOW() {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&wc));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_now_init());
-    ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
+/** Handle the LIGHT function codes. Universal codes never reach here. */
+static AckStatus onLightCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                                uint8_t len) {
+    (void)src_uid;
 
-    esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
-    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-    ESP_ERROR_CHECK(esp_now_add_peer(&p));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * COMMAND HANDLER
- * ═══════════════════════════════════════════════════════════════════════ */
-
-/**
- * @brief Handle an incoming ecosystem command.
- *
- * @param cmd     Command ID.
- * @param payload Command payload bytes (may be null when len == 0).
- * @param len     Payload length.
- * @param src     Sender MAC address.
- * @return Ack status reported back to the sender.
- */
-static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
-                             uint8_t len, const uint8_t src[6]) {
-    switch (cmd) {
-        case CmdId::ON:
-            setLight(true, light_level > 0 ? light_level : default_level);
-            reportState();
+    switch (static_cast<FnLight>(function_code)) {
+        case FnLight::ON:
+            setLight(true, light_level);
             return AckStatus::OK;
 
-        case CmdId::OFF:
+        case FnLight::OFF:
             setLight(false, light_level);
-            reportState();
             return AckStatus::OK;
 
-        case CmdId::TOGGLE:
-            if (light_on) setLight(false, light_level);
-            else setLight(true, light_level > 0 ? light_level : default_level);
-            reportState();
+        case FnLight::TOGGLE:
+            setLight(!light_on, light_level);
             return AckStatus::OK;
 
-        case CmdId::SET_LEVEL:
-            if (len < 1) return AckStatus::FAIL;
-            setLight(payload[0] > 0, payload[0]);
-            reportState();
-            return AckStatus::OK;
-
-        case CmdId::FADE_TO:
-            if (len < 3) return AckStatus::FAIL;
-            {
-                uint8_t target = payload[0];
-                uint16_t ms = (payload[1] << 8) | payload[2];
-                dimmer.fadeTo(target * 100 / 255, ms, true);
-                light_on = (target > 0);
-                light_level = target;
-                ESP_LOGI(TAG, "Fade → %d over %dms", target, ms);
+        case FnLight::SET_BRIGHTNESS: {
+            if (len < 1) {
+                return AckStatus::BAD_PARAMS;
             }
+            const uint8_t pct = std::min<uint8_t>(params[0], LEVEL_MAX);
+            /* Setting a brightness implies turning on; a controller that means
+             * "off" says OFF, and 0% is a legitimate way to say the same. */
+            setLight(pct > 0, pct);
             return AckStatus::OK;
-
-        case CmdId::SET_RGB:
-            if (len < 3) return AckStatus::FAIL;
-            {
-                /* ITU-R BT.601 luma coefficients — map RGB to perceived brightness. */
-                uint8_t lum = (uint8_t)(payload[0]*0.299f + payload[1]*0.587f + payload[2]*0.114f);
-                setLight(lum > 0, lum);
-                reportState();
-            }
-            return AckStatus::OK;
-
-        case CmdId::PING:
-            return AckStatus::OK;
-
-        case CmdId::IDENTIFY:
-            buzzer.chirp();
-            for (int i = 0; i < IDENTIFY_BLINKS; i++) {
-                dimmer.on(); vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
-                dimmer.off(); vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
-            }
-            setLight(light_on, light_level);
-            return AckStatus::OK;
-
-        case CmdId::REBOOT:
-            buzzer.beep();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
-
-        case CmdId::FACTORY_RESET:
-            buzzer.error();
-            ConfigStore::instance().eraseAll();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
-
-        default:
-            return AckStatus::UNKNOWN_CMD;
-    }
-}
-
-/**
- * @brief Answer a state query from another device.
- *
- * @param query Query command ID.
- * @param src   Requester MAC address.
- * @param seq   Sequence number to echo in the reply.
- */
-static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
-    MessageProtocol& msg = MessageProtocol::instance();
-    if (query == CmdId::GET_STATE) {
-        uint8_t on = light_on ? 1 : 0;
-        msg.sendStateTo(src, CmdId::REPORT_ON_OFF, seq, &on, 1);
-        msg.sendStateTo(src, CmdId::REPORT_LEVEL, seq, &light_level, 1);
-    }
-}
-
-/**
- * @brief Log device join/leave events from the registry.
- */
-static void onRegistryEvent(const RegistryEventInfo* info) {
-    if (!info || !info->device) return;
-    if (info->event == RegistryEvent::DEVICE_JOINED)
-        ESP_LOGI(TAG, "\"%s\" joined", info->device->name);
-    else if (info->event == RegistryEvent::DEVICE_LEFT)
-        ESP_LOGW(TAG, "\"%s\" left", info->device->name);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * MAIN
- * ═══════════════════════════════════════════════════════════════════════ */
-
-extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║         SMART LIGHT v2.0                 ║");
-    ESP_LOGI(TAG, "║         PWMDimmer + Button + Buzzer       ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
-
-    /* NVS */
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase(); nvs_flash_init();
-    }
-
-    /* Config */
-    ConfigStore& cfg = ConfigStore::instance();
-    cfg.begin();
-
-    if (!cfg.getBool(ConfigKeys::CONFIGURED, false)) {
-        cfg.setString(ConfigKeys::DEVICE_NAME, "Smart Light");
-        cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::LIGHT);
-        cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-        cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
-        cfg.setU8("brightness", LEVEL_MAX);
-        cfg.setBool(ConfigKeys::CONFIGURED, true);
-    }
-
-    char name[32];
-    cfg.getString(ConfigKeys::DEVICE_NAME, name, sizeof(name), "Smart Light");
-    default_level = cfg.getU8("brightness", LEVEL_MAX);
-    light_level = default_level;
-
-    /* ── Hardware ──────────────────────────────────────────────────── */
-    dimmer.init();
-    dimmer.off();
-    ESP_LOGI(TAG, "PWMDimmer OK (GPIO%d)", PIN_PWM);
-
-    btn.init();
-    ESP_LOGI(TAG, "Button OK (GPIO%d)", PIN_BTN);
-
-    buzzer.init();
-    ESP_LOGI(TAG, "Buzzer OK (GPIO%d)", PIN_BZR);
-
-    /* ── Provisioning (if unconfigured) ───────────────────────────── */
-    ProvisionPortal& portal = ProvisionPortal::instance();
-    if (portal.needsProvisioning()) {
-        buzzer.chirp();
-        portal.begin(DeviceRole::LIGHT);
-    }
-
-    /* ── Network ───────────────────────────────────────────────────── */
-    initESPNOW();
-
-    DeviceRegistry& reg = DeviceRegistry::instance();
-    DeviceIdentity me;
-    me.role = DeviceRole::LIGHT;
-    me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-    me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
-    me.setName(name);
-
-    reg.setSelf(me);
-    reg.setEventCallback(onRegistryEvent);
-    reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
-
-    MessageProtocol& msg = MessageProtocol::instance();
-    msg.begin();
-    msg.registerTransport(TRANSPORT_ESPNOW, bcast_send, uni_send);
-    msg.setCommandHandler(onCommand);
-    msg.setQueryHandler(onQuery);
-
-    buzzer.success();
-    setLight(false, 0);
-    ESP_LOGI(TAG, "Smart Light ready.\n");
-
-    /* ── Main Loop ─────────────────────────────────────────────────── */
-    while (true) {
-        btn.update();
-
-        /* Short press: toggle */
-        if (btn.wasPressed()) {
-            if (light_on) setLight(false, light_level);
-            else setLight(true, default_level);
-            buzzer.click();
-            reportState();
-            ESP_LOGI(TAG, "Button → %s", light_on ? "ON" : "OFF");
         }
 
-        /* Long press (>3s): enter pairing mode */
-        if (btn.isPressed() && btn.getPressedDuration() > LONG_PRESS_MS) {
-            buzzer.chirp();
-            for (int i = 0; i < PAIRING_BLINKS; i++) {
-                dimmer.on(); vTaskDelay(pdMS_TO_TICKS(PAIRING_BLINK_MS));
-                dimmer.off(); vTaskDelay(pdMS_TO_TICKS(PAIRING_BLINK_MS));
+        case FnLight::SET_LEVEL_RGB: {
+            if (len < 4) {
+                return AckStatus::BAD_PARAMS;
             }
-            setLight(light_on, light_level);
+            light_r           = params[1];
+            light_g           = params[2];
+            light_b           = params[3];
+            const uint8_t pct = std::min<uint8_t>(params[0], LEVEL_MAX);
+            setLight(pct > 0, pct);
+            return AckStatus::OK;
+        }
+
+        case FnLight::SET_RGB:
+            if (len < 3) {
+                return AckStatus::BAD_PARAMS;
+            }
+            light_r = params[0];
+            light_g = params[1];
+            light_b = params[2];
+            DeviceRuntime::instance().notifyStateChanged();
+            return AckStatus::OK;
+
+        case FnLight::FADE_TO: {
+            if (len < 3) {
+                return AckStatus::BAD_PARAMS;
+            }
+            const uint8_t pct = std::min<uint8_t>(params[0], LEVEL_MAX);
+            const uint16_t ms = static_cast<uint16_t>(params[1] | (params[2] << 8));
+            dimmer.fadeTo(pct, ms);
+            light_on    = pct > 0;
+            light_level = pct;
+            DeviceRuntime::instance().notifyStateChanged();
+            return AckStatus::OK;
+        }
+
+        case FnLight::SET_COLOR_TEMP:
+            /* Accepted and acknowledged, but a single-channel dimmer cannot
+             * act on it. NOT_SUPPORTED tells the controller the truth rather
+             * than silently pretending. */
+            return AckStatus::NOT_SUPPORTED;
+    }
+    return AckStatus::UNKNOWN_FN;
+}
+
+/** Blink so a human can find this light in a room full of them. */
+static void identify() {
+    const bool was_on       = light_on;
+    const uint8_t was_level = light_level;
+
+    for (int i = 0; i < IDENTIFY_BLINKS; i++) {
+        dimmer.setBrightness(LEVEL_MAX);
+        vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
+        dimmer.setBrightness(0);
+        vTaskDelay(pdMS_TO_TICKS(IDENTIFY_BLINK_MS));
+    }
+    dimmer.setBrightness(was_on ? was_level : 0);
+}
+
+/** Leave the hardware in a safe state before a reset. */
+static void shutdown() {
+    dimmer.setBrightness(0);
+    buzzer.error();
+}
+
+/* ─── Local control ──────────────────────────────────────────────────────── */
+
+/**
+ * @brief The button.
+ *
+ * Deliberately independent of the network: a light must work when the
+ * controller is unplugged, unpaired, or has never existed.
+ */
+static void handleButton() {
+    btn.update();
+
+    /*
+     * Long press is detected while the button is still down, not on release.
+     * Waiting for release would mean holding it forever with no feedback, and
+     * the user has no way to tell whether the reset registered.
+     */
+    if (btn.isPressed() && btn.getPressedDuration() >= LONG_PRESS_MS) {
+        ESP_LOGW(TAG, "long press - factory reset");
+        buzzer.error();
+        PairingAgent::instance().unpair();
+        vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+        esp_restart();
+        return;
+    }
+
+    if (btn.wasPressed()) {
+        buzzer.click();
+        setLight(!light_on, light_level);
+    }
+}
+
+/* ─── Entry point ────────────────────────────────────────────────────────── */
+
+extern "C" void app_main(void) {
+    dimmer.init();
+    btn.init();
+    buzzer.init();
+    dimmer.setBrightness(0);
+
+    DeviceRuntimeConfig cfg;
+    cfg.type        = DeviceType::LIGHT;
+    cfg.fw_version  = FW_VERSION;
+    cfg.hw_revision = HW_REVISION;
+    cfg.on_command  = onLightCommand;
+    cfg.status      = lightStatus;
+    cfg.on_identify = identify;
+    cfg.on_shutdown = shutdown;
+
+    if (DeviceRuntime::instance().begin(cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "runtime failed to start");
+        return;
+    }
+
+    if (DeviceRuntime::instance().isSeekingPairing()) {
+        ESP_LOGW(TAG, "unpaired - announcing. The button still works.");
+        buzzer.chirp();
+    } else {
+        buzzer.success();
+    }
+
+    while (true) {
+        DeviceRuntime::instance().tick();
+        handleButton();
+
+        /* The runtime never resets inside a receive callback - the ACK has not
+         * gone out yet at that point. It flags the request and we act on it
+         * here, once the reply is on its way. */
+        if (DeviceRuntime::instance().rebootPending()) {
+            ESP_LOGW(TAG, "restarting");
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+            esp_restart();
         }
 
         vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
