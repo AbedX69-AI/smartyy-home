@@ -14,14 +14,16 @@ COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
             -I $(COMP)/message_protocol -I $(COMP)/device_registry -I $(COMP)/scene_engine \
+            -I $(COMP)/protocol \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
 
-COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o \
-               $(BUILD)/message_protocol.o $(BUILD)/device_registry.o $(BUILD)/scene_engine.o
+COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.o \
+               $(BUILD)/message_protocol.o $(BUILD)/device_registry.o $(BUILD)/scene_engine.o \
+               $(BUILD)/protocol.o $(BUILD)/protocol_types.o $(BUILD)/device_identity.o
 
-SUITES := test_message_protocol test_device_registry test_scene_engine
+SUITES := test_message_protocol test_device_registry test_scene_engine test_protocol_v2
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -51,6 +53,24 @@ $(BUILD)/device_registry.o: $(COMP)/device_registry/device_registry.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/scene_engine.o: $(COMP)/scene_engine/scene_engine.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+# --- protocol v2 -----------------------------------------------------------
+$(BUILD)/protocol.o: $(COMP)/protocol/protocol.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/protocol_types.o: $(COMP)/protocol/protocol_types.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/device_identity.o: $(COMP)/protocol/device_identity.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+# ConfigStore is stubbed in-memory rather than dragging in NVS.
+$(BUILD)/config_store_stub.o: stubs/config_store_stub.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 

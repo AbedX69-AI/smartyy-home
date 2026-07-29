@@ -17,6 +17,10 @@ const char* esp_err_to_name(esp_err_t code) {
         case ESP_ERR_INVALID_STATE: return "ESP_ERR_INVALID_STATE";
         case ESP_ERR_INVALID_SIZE:  return "ESP_ERR_INVALID_SIZE";
         case ESP_ERR_NOT_FOUND:     return "ESP_ERR_NOT_FOUND";
+        case ESP_ERR_NOT_SUPPORTED: return "ESP_ERR_NOT_SUPPORTED";
+        case ESP_ERR_TIMEOUT:       return "ESP_ERR_TIMEOUT";
+        case ESP_ERR_INVALID_CRC:   return "ESP_ERR_INVALID_CRC";
+        case ESP_ERR_INVALID_MAC:   return "ESP_ERR_INVALID_MAC";
         default:                    return "ESP_ERR_UNKNOWN";
     }
 }
@@ -37,11 +41,50 @@ int64_t esp_timer_get_time(void) { return fake_time_us; }
 void test_time_set_us(int64_t us) { fake_time_us = us; }
 void test_time_advance_us(int64_t us) { fake_time_us += us; }
 
-/* ── freertos semaphores (no-op, single-threaded tests) ──────────────── */
-SemaphoreHandle_t xSemaphoreCreateMutex(void) { return (SemaphoreHandle_t)1; }
-BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) { (void)s; (void)t; return pdTRUE; }
-BaseType_t xSemaphoreGive(SemaphoreHandle_t s) { (void)s; return pdTRUE; }
-void vSemaphoreDelete(SemaphoreHandle_t s) { (void)s; }
+/* ── freertos semaphores ─────────────────────────────────────────────── */
+/*
+ * Mutexes are no-ops (single-threaded tests can never contend). Binary
+ * semaphores carry a real 0/1 token so Protocol's ACK wait — and therefore
+ * the transport fallback chain — is actually exercised. See semphr.h.
+ */
+#define MAX_TEST_SEMS 16
+typedef struct { int used; int is_mutex; int token; } test_sem_t;
+static test_sem_t sems[MAX_TEST_SEMS];
+
+static SemaphoreHandle_t sem_alloc(int is_mutex) {
+    for (int i = 0; i < MAX_TEST_SEMS; i++) {
+        if (!sems[i].used) {
+            sems[i].used = 1;
+            sems[i].is_mutex = is_mutex;
+            sems[i].token = 0;
+            return (SemaphoreHandle_t)&sems[i];
+        }
+    }
+    return 0;
+}
+
+SemaphoreHandle_t xSemaphoreCreateMutex(void)  { return sem_alloc(1); }
+SemaphoreHandle_t xSemaphoreCreateBinary(void) { return sem_alloc(0); }
+
+BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) {
+    (void)t;
+    if (!s) return pdFALSE;
+    test_sem_t* sem = (test_sem_t*)s;
+    if (sem->is_mutex) return pdTRUE;
+    if (sem->token > 0) { sem->token = 0; return pdTRUE; }
+    return pdFALSE;   /* models an expired timeout */
+}
+
+BaseType_t xSemaphoreGive(SemaphoreHandle_t s) {
+    if (!s) return pdFALSE;
+    test_sem_t* sem = (test_sem_t*)s;
+    if (!sem->is_mutex) sem->token = 1;
+    return pdTRUE;
+}
+
+void vSemaphoreDelete(SemaphoreHandle_t s) {
+    if (s) ((test_sem_t*)s)->used = 0;
+}
 
 /* ── freertos timers (manual fire) ───────────────────────────────────── */
 #define MAX_TEST_TIMERS 8

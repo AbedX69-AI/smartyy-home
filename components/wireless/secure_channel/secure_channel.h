@@ -48,7 +48,11 @@ public:
     static constexpr size_t TAG_BYTES     = 16;   // GCM tag
     static constexpr size_t HEADER_BYTES  = 13;   // ver(1)+dev_id(4)+counter(8)
     static constexpr size_t OVERHEAD      = HEADER_BYTES + TAG_BYTES;   // 29
-    static constexpr size_t MAX_PLAIN     = 64;   // generous upper bound
+    // Largest plaintext frame. Sized for protocol v2's biggest packet, a
+    // full DeviceListPacket (10 + 32*4 = 138 B); 64 would silently fail to
+    // encrypt a room controller's inventory push. GCM itself has no such
+    // limit — this only bounds the caller's stack buffer.
+    static constexpr size_t MAX_PLAIN     = 256;
     static constexpr size_t MAX_FRAME     = MAX_PLAIN + OVERHEAD;
 
     static SecureChannel& instance();
