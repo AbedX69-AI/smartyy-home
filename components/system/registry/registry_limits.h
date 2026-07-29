@@ -20,13 +20,19 @@
  * Measured with sizeof(), not estimated — see tests/host, which prints these
  * if you build /tmp/ram.cpp against the headers.
  *
- *     Device directory   256 x 72 B  = 18.0 KB
- *     Room directory      64 x 42 B  =  2.6 KB
- *     Mode overrides     512 x 17 B  =  8.5 KB
- *     Mode state cache   256 x 19 B  =  4.8 KB
- *     One resident mode        390 B =  0.4 KB
+ *     Device directory   256 x  72 B = 18.0 KB
+ *     Room directory      64 x  42 B =  2.6 KB
+ *     Mode overrides     512 x  17 B =  8.5 KB
+ *     Mode state cache   256 x  19 B =  4.8 KB
+ *     One resident mode         390 B =  0.4 KB
+ *     Scene rules        128 x 126 B = 15.8 KB
+ *     Scheduled tasks     64 x 100 B =  6.2 KB
  *                                     --------
- *                                      34.3 KB  of 520 KB SRAM
+ *                                      56.3 KB  of 520 KB SRAM
+ *
+ * Only the main controller carries all of it. A room controller uses the
+ * MAX_LOCAL_* limits below and a leaf device carries none of these tables at
+ * all — a smart light has no directory, no modes and no rules.
  *
  * Room membership costs nothing: a device records its room and a room holds
  * no list, so "the devices in room X" is a query rather than a second table.
