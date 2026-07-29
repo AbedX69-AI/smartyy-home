@@ -1,8 +1,61 @@
 # Smart Home ESP32 Ecosystem — Redesign Plan
 
-**Status:** Design Review Phase
-**Date:** 2026-03-23
+**Status:** PARTIALLY IMPLEMENTED — see the table below before trusting any
+section of this document.
+**Written:** 2026-03-23 · **Status updated:** 2026-07-29
 **Philosophy:** Simplify everything. Short UIDs, compact messages, Apple-like discovery, standalone room support, room modes, smart heartbeats.
+
+---
+
+## Implementation status
+
+This was a design document written before any of it was built. Parts are now
+real, parts are not, and a few details changed during implementation. Where
+this document and the code disagree, **the code is right** and
+[`../protocol/PROTOCOL-V2.md`](../protocol/PROTOCOL-V2.md) is the accurate
+specification.
+
+| §   | Area                             | Status                     | Notes                                                   |
+| --- | -------------------------------- | -------------------------- | ------------------------------------------------------- |
+| 1   | Packet format                    | **Built**                  | 22 bytes, not 16 — see the deviations below             |
+| 2   | UID system                       | **Built**                  | `components/system/protocol/device_identity.*`          |
+| 3   | Device types & function codes    | **Built**                  | `protocol_types.h`                                      |
+| 4   | Transport fallback chain         | **Built**                  | `Protocol::send()`, 12 tests                            |
+| 5   | Auto-discovery & pairing         | Not built                  | Design still stands                                     |
+| 6   | Status heartbeat & suppression   | Partial                    | Registry honours suppression; the sender is not written |
+| 7   | Room modes / moods               | Not built                  |                                                         |
+| 8   | Standalone room controller       | Not built                  |                                                         |
+| 9   | Limits & memory                  | **Built**                  | `registry_limits.h`, with the RAM budget spelled out    |
+| 10  | Scene & scheduler changes        | Not built                  |                                                         |
+| 11  | Velocity-sensitive encoder       | Not built                  |                                                         |
+| 12  | Voice assistant / MQTT / HomeKit | Not built                  |                                                         |
+| 13  | Files changed                    | Superseded                 | The real layout differs; see PROTOCOL-V2.md             |
+| 15  | Migration strategy               | **Decided**                | No compatibility layer — flash and re-pair              |
+| 16  | Security                         | **Built, beyond this doc** | AES-256-GCM, fail-secure; §14.3 called it out of scope  |
+
+### Deviations from this design
+
+Three things changed once it met reality:
+
+1. **The packet is 22 bytes, not 16.** §1's four packet types all start with
+   the same bytes and carry no discriminator, so a receiver cannot tell them
+   apart — and two of the four are the same length. A `packet_type` and
+   `version` byte were added. See
+   [ADR 0003](../architecture/decisions/0003-packet-discriminator.md).
+
+2. **Sensor values are float32, not packed bytes.** §3.2 sketched
+   `[temp:2, humidity:1, ...]`. v1 already had a live bug from mixing
+   fixed-point senders with float receivers, so v2 uses `float32` throughout
+   and `params` was sized at 10 bytes to fit two readings. See
+   [ADR 0002](../architecture/decisions/0002-float32-sensor-values.md).
+
+3. **Room membership is one-sided.** §2.2 gives both the controller and the
+   room a device map. Keeping two in sync is what produced desync bugs in v1,
+   so a device knows its room and a room has no list. See
+   [ADR 0005](../architecture/decisions/0005-one-sided-room-membership.md).
+
+The §19 review checklist below was answered by building the thing; the
+answers are the code.
 
 ---
 
