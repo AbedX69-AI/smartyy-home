@@ -17,6 +17,8 @@ os.environ["SMARTYY_AUTO_MIGRATE"] = "0"
 PROVISION_HDR = {"X-Provision-Key": "test-provision-key"}
 FLEET_HDR = {"X-Fleet-Key": "test-fleet-key"}
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel, create_engine
@@ -47,12 +49,12 @@ def client(engine):
             yield s
 
     app.dependency_overrides[get_session] = _session_override
-    state.pending_commands.clear()
     state.ws_manager.clear()
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
     state.ws_manager.clear()
+    asyncio.run(state.command_queue.clear())
 
 
 @pytest.fixture()

@@ -8,3 +8,5 @@ pydantic[email]==2.7.4
 email-validator==2.1.1
 slowapi==0.1.9
 alembic==1.13.2
+# Optional: only imported when SMARTYY_REDIS_URL is set.
+redis==5.0.7

@@ -5,6 +5,10 @@ import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
+# Import the module, not the names: start_state() rebinds command_queue at
+# startup, and `from ..state import command_queue` would have captured the
+# in-memory instance forever.
+from .. import state
 from ..database import get_session
 from ..models import (
     ClaimIn,
@@ -24,7 +28,7 @@ from ..security import (
     new_secret,
     require_provision_key,
 )
-from ..state import pending_commands, queue_command, ws_manager
+from ..state import queue_command, ws_manager
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -127,15 +131,14 @@ async def send_command(
     """Queue a command for the device (remote-control path). When on the same
     LAN the app talks to the device directly; this is the away-from-home relay."""
     _owned(uid, user, session)
-    depth = queue_command(uid, {"cmd": body.cmd, "params": body.params})
+    depth = await queue_command(uid, {"cmd": body.cmd, "params": body.params})
     await ws_manager.send_to_user(user.id, {"type": "command_queued", "uid": uid, "cmd": body.cmd})
     return {"queued": True, "pending": depth}
 
 
 @router.get("/{uid}/pending")
-def fetch_pending(uid: str, device: Device = Depends(get_current_device)):
+async def fetch_pending(uid: str, device: Device = Depends(get_current_device)):
     """Device polls this (device-auth) to pull and clear its queued commands."""
     if device.uid != uid:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "UID mismatch")
-    items = pending_commands.pop(uid, [])
-    return {"commands": items}
+    return {"commands": await state.command_queue.pop_all(uid)}

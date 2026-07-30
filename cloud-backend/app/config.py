@@ -33,6 +33,9 @@ class Settings:
     # Run `alembic upgrade head` on startup. Right for one process, wrong
     # for several racing to run the same DDL - see database.init_db.
     AUTO_MIGRATE: bool = os.environ.get("SMARTYY_AUTO_MIGRATE", "1") != "0"
+    # Shared state for multi-worker deploys. Empty = in-memory, single
+    # worker. Set to e.g. redis://localhost:6379/0 to scale out.
+    REDIS_URL: str = os.environ.get("SMARTYY_REDIS_URL", "")
     ALGORITHM: str = "HS256"
 
     @property

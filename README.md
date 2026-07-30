@@ -139,11 +139,11 @@ npm --prefix admin-panel test   # admin panel
 node phone-app/scripts/parse-check.js
 ```
 
-| Suite                 | Count | Covers                                                                                      |
-| --------------------- | ----- | ------------------------------------------------------------------------------------------- |
-| `tests/host`          | 211   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation     |
-| `cloud-backend/tests` | 91    | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device-key storage, fleet |
-| `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                                      |
+| Suite                 | Count | Covers                                                                                                         |
+| --------------------- | ----- | -------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 211   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation                        |
+| `cloud-backend/tests` | 105   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, fleet |
+| `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                                                         |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -215,9 +215,10 @@ Being honest about these is more useful than a green checklist:
 - **The cloud backend has no migrations.** Schema comes from
   `SQLModel.create_all`, so a column change means recreating the database.
   Fine for a POC, not for anything with real users.
-- **In-memory server state.** Command queues and socket registries live in the
-  process, so the backend runs as a single worker. Redis or a broker is the
-  answer before scaling out.
+- **Redis is untested against a real server.** The shared-state backend that
+  lets the API run multiple workers is covered by `fakeredis`, which implements
+  the lists and pub/sub it uses but is not the real thing. Worth one run
+  against an actual Redis before relying on it.
 
 ---
 

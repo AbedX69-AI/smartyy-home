@@ -96,7 +96,7 @@ async def guest_command(code: str, body: GuestCommandIn, session: Session = Depe
     allowed = {u for u in g.device_uids.split(",") if u}
     if body.uid not in allowed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Device not in this grant")
-    depth = queue_command(body.uid, {"cmd": body.cmd, "params": body.params})
+    depth = await queue_command(body.uid, {"cmd": body.cmd, "params": body.params})
     # The grant's owner is the one entitled to see their device being driven.
     await ws_manager.send_to_user(
         g.owner_id, {"type": "command_queued", "uid": body.uid, "cmd": body.cmd}

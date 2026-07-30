@@ -73,6 +73,31 @@ leave to chance.
 `alembic check` runs in CI, so editing a model and forgetting the migration
 fails the build rather than surfacing later as a missing column.
 
+## Running more than one worker
+
+Command queues and realtime delivery are the two things a second worker would
+not otherwise share. Both sit behind an interface with two implementations:
+
+|                   | Default (no config) | `SMARTYY_REDIS_URL` set |
+| ----------------- | ------------------- | ----------------------- |
+| Command queues    | in process          | Redis lists             |
+| Realtime events   | delivered directly  | Redis pub/sub           |
+| Safe worker count | 1                   | many                    |
+
+Why it matters: a device polls `/devices/{uid}/pending`. If the queue lives in
+worker A's memory and the poll lands on worker B, the command is lost —
+silently, and only under load.
+
+WebSockets are a separate problem. A socket is an object, not data: worker A
+cannot write to a socket held by worker B, whatever the backend. So sockets
+stay local and the _event_ crosses workers — each one subscribes and delivers
+to whatever sockets it happens to hold.
+
+```bash
+export SMARTYY_REDIS_URL=redis://localhost:6379/0
+uvicorn app.main:app --workers 4
+```
+
 ## How the device lifecycle works
 
 1. **Factory:** `POST /devices/provision` mints `uid` + `claim_code` + `device_key`. Flash

@@ -112,13 +112,25 @@ def test_pending_queue_is_bounded(client, auth, claimed_device):
     It only empties when the device polls /pending, so an unplugged device
     plus anyone holding a valid guest code is otherwise unbounded memory.
     """
-    from app.state import MAX_PENDING_PER_DEVICE, pending_commands
+    from app.state import MAX_PENDING_PER_DEVICE
 
     uid = claimed_device["uid"]
     for i in range(MAX_PENDING_PER_DEVICE + 25):
         r = client.post(f"/devices/{uid}/command", json={"cmd": f"C{i}"}, headers=auth)
         assert r.status_code == 200
+        depth = r.json()["pending"]
 
-    assert len(pending_commands[uid]) == MAX_PENDING_PER_DEVICE
+    assert depth == MAX_PENDING_PER_DEVICE
+
     # The newest survive; the oldest are the ones dropped.
-    assert pending_commands[uid][-1]["cmd"] == f"C{MAX_PENDING_PER_DEVICE + 24}"
+    drained = client.get(
+        f"/devices/{uid}/pending",
+        headers={
+            "X-Device-Uid": claimed_device["uid"],
+            "X-Device-Key": claimed_device["device_key"],
+        },
+    )
+    cmds = drained.json()["commands"]
+    assert len(cmds) == MAX_PENDING_PER_DEVICE
+    assert cmds[-1]["cmd"] == f"C{MAX_PENDING_PER_DEVICE + 24}"
+    assert cmds[0]["cmd"] == f"C{25}"

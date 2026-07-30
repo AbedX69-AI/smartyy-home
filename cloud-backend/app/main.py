@@ -20,6 +20,7 @@ from .config import settings
 from .database import init_db
 from .ratelimit import limiter
 from .routers import auth, devices, fleet, guests, ota, push, telemetry, ws
+from .state import start_state, stop_state
 
 log = logging.getLogger("smartyy")
 
@@ -36,7 +37,11 @@ async def lifespan(app: FastAPI):
         log.warning("Using the DEV provisioning key. Set SMARTYY_PROVISION_KEY in production!")
     if settings.is_dev_fleet_key:
         log.warning("Using the DEV fleet key. Set SMARTYY_FLEET_KEY in production!")
-    yield
+    await start_state()
+    try:
+        yield
+    finally:
+        await stop_state()
 
 
 app = FastAPI(title="Smartyy Home Cloud API", version="0.1.0", lifespan=lifespan)
