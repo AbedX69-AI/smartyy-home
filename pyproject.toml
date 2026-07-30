@@ -38,6 +38,13 @@ ignore = [
 # conftest sets os.environ before importing app modules; the imports genuinely
 # have to come after that, so E402 is wrong here rather than the code.
 "cloud-backend/tests/conftest.py" = ["E402"]
+# Alembic writes these from its own template. Reformatting generated files
+# makes every autogenerate produce a spurious diff, and a migration that has
+# already run somewhere must not be edited for style anyway.
+"cloud-backend/migrations/versions/*" = ["E501", "UP007", "UP035", "I001", "F401"]
+# env.py imports app.models purely so SQLModel.metadata is populated before
+# autogenerate reads it; the import has to sit above that use.
+"cloud-backend/migrations/env.py" = ["E402"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

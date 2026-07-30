@@ -53,6 +53,26 @@ pytest -q                     # runs the end-to-end smoke test
   push is addressed to the user who owns the device it concerns; there is no broadcast.
   Serve it as `wss://` in production or the token ends up in proxy access logs.
 
+## Database schema
+
+Alembic owns it. `SQLModel.metadata.create_all` used to, which only ever
+creates what is missing — it cannot alter or drop, so editing a model did
+nothing to a database that already existed.
+
+```bash
+alembic upgrade head                              # apply
+alembic revision --autogenerate -m "what changed" # after editing a model
+alembic check                                     # do models and migrations agree?
+```
+
+The app runs `alembic upgrade head` on startup so dev needs no extra step.
+Set `SMARTYY_AUTO_MIGRATE=0` in production and run it as a deploy step
+instead — several workers racing to run the same DDL is not something to
+leave to chance.
+
+`alembic check` runs in CI, so editing a model and forgetting the migration
+fails the build rather than surfacing later as a missing column.
+
 ## How the device lifecycle works
 
 1. **Factory:** `POST /devices/provision` mints `uid` + `claim_code` + `device_key`. Flash

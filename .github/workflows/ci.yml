@@ -79,6 +79,16 @@ jobs:
         working-directory: cloud-backend
         run: pytest -q
 
+      # Catches "edited a model, forgot the migration" — which the test suite
+      # would otherwise hide, since its fixtures build the schema directly.
+      - name: Alembic — models and migrations agree
+        working-directory: cloud-backend
+        env:
+          SMARTYY_DB_URL: sqlite:///./ci-check.db
+        run: |
+          alembic upgrade head
+          alembic check
+
   # ── admin-panel (Express) — fleet mirror tested via mock cloud ────
   admin-tests:
     runs-on: ubuntu-latest

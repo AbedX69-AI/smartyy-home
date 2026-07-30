@@ -30,6 +30,9 @@ class Settings:
     FLEET_KEY: str = os.environ.get("SMARTYY_FLEET_KEY", "dev-fleet-key-change-me")
     # Rate limiting on auth endpoints. Disable (set "0") only for tests.
     RATE_LIMIT_ENABLED: bool = os.environ.get("SMARTYY_RATE_LIMIT", "1") != "0"
+    # Run `alembic upgrade head` on startup. Right for one process, wrong
+    # for several racing to run the same DDL - see database.init_db.
+    AUTO_MIGRATE: bool = os.environ.get("SMARTYY_AUTO_MIGRATE", "1") != "0"
     ALGORITHM: str = "HS256"
 
     @property

@@ -9,6 +9,10 @@ os.environ["SMARTYY_FIRMWARE_DIR"] = tempfile.mkdtemp(prefix="smartyy_fw_")
 os.environ["SMARTYY_PROVISION_KEY"] = "test-provision-key"  # known key for provision tests
 os.environ["SMARTYY_FLEET_KEY"] = "test-fleet-key"  # known key for ops/fleet tests
 os.environ["SMARTYY_RATE_LIMIT"] = "0"  # disable rate limiting under test
+# Each test builds its own schema on a throwaway engine (see the `engine`
+# fixture), so migrating the real DB_URL on every TestClient boot is pure
+# overhead. test_migrations.py exercises the migration path directly.
+os.environ["SMARTYY_AUTO_MIGRATE"] = "0"
 
 PROVISION_HDR = {"X-Provision-Key": "test-provision-key"}
 FLEET_HDR = {"X-Fleet-Key": "test-fleet-key"}
