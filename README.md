@@ -214,9 +214,6 @@ Being honest about these is more useful than a green checklist:
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **`devices/intercom/` is empty.**
-- **The cloud backend has no migrations.** Schema comes from
-  `SQLModel.create_all`, so a column change means recreating the database.
-  Fine for a POC, not for anything with real users.
 - **Redis is untested against a real server.** The shared-state backend that
   lets the API run multiple workers is covered by `fakeredis`, which implements
   the lists and pub/sub it uses but is not the real thing. Worth one run
