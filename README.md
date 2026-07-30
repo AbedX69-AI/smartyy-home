@@ -201,9 +201,11 @@ Being honest about these is more useful than a green checklist:
   development sandbox, so firmware correctness rests on the host test suite and
   a syntax check against real IDF headers. The real `idf.py build` runs in
   GitHub Actions.
-- **MQTT and HomeKit bridges are designed, not built.** The controller has an
-  MQTT bridge to Home Assistant; the HomeKit side is a plan only — see
-  [`docs/planning/REDESIGN-PLAN.md`](docs/planning/REDESIGN-PLAN.md).
+- **Voice control goes through Home Assistant.** The controller bridges every
+  paired device to HA over MQTT; Siri, Alexa and Google all consume that
+  rather than talking to the firmware. Native HomeKit (HAP) on the ESP32 was
+  considered and rejected — see
+  [ADR 0007](docs/architecture/decisions/0007-homekit-via-home-assistant.md).
 - **Pairing is confirmed, not authenticated.** A device must be accepted by a
   button press on the controller, so it cannot pair itself. But the nonce only
   identifies a candidate — it does not prove anything — so anything in radio

@@ -209,18 +209,25 @@ static constexpr int64_t EPAPER_INTERVAL_US = 300000000LL; /**< 5 min between e-
  *   3. Publishes state updates when ESP-NOW reports come in
  *   4. Subscribes to command topics, translates HA commands to ESP-NOW
  *
- * HA Discovery topic format:
- *   homeassistant/<type>/<device_id>/<entity>/config
+ * Everything is addressed by UID, driven off DeviceDirectory. An earlier
+ * version hardcoded one light, one socket and one garage on fixed topics, so
+ * a second light of any kind was invisible to Home Assistant and a command
+ * meant for it went to whichever one answered first.
  *
- * State/command topics:
- *   smarthome/<device_id>/state
- *   smarthome/<device_id>/set
+ * Topics:
+ *   homeassistant/<component>/smartyy_<uid>/config   discovery (retained)
+ *   smartyy/<uid>/state                              JSON state (retained)
+ *   smartyy/<uid>/available                          online | offline
+ *   smartyy/<uid>/set                                commands from HA
  *
- * Supported HA device types:
- *   light    → Smart Light (on/off, brightness)
- *   cover    → Garage Door (open/close/stop)
- *   switch   → Smart Socket (on/off)
- *   sensor   → Sensor Node (temperature, humidity)
+ * Device type → HA component:
+ *   LIGHT                 → light   (JSON schema, brightness 0-100)
+ *   SWITCH, OUTLET        → switch
+ *   FAN                   → fan
+ *   LOCK                  → lock
+ *   GARAGE_DOOR, BLINDS   → cover
+ *   SENSOR                → sensor  (one entity per metric)
+ * Types with no sensible MQTT mapping are simply not published.
  *
  * MQTT broker config is stored in NVS via ConfigStore:
  *   mqtt_host  = "192.168.1.100" (default: homeassistant.local)
@@ -250,149 +257,284 @@ static int mqttPub(const char* topic, const char* payload, bool retain = false) 
 /* ── HA Auto-Discovery ─────────────────────────────────────────────── */
 
 /**
- * @brief Publish Home Assistant MQTT auto-discovery configs.
+ * @brief Home Assistant component name for a device type, or nullptr.
  *
- * @details Each device type gets the appropriate HA component config.
- * Called once after MQTT connects, and again when new devices join.
+ * Returning nullptr is not a failure — a camera or a speaker has no MQTT
+ * component that would mean anything, so those are simply not published.
+ */
+static const char* mqttComponentFor(DeviceType type) {
+    switch (type) {
+        case DeviceType::LIGHT:
+            return "light";
+        case DeviceType::SWITCH:
+            return "switch";
+        case DeviceType::OUTLET:
+            return "switch";
+        case DeviceType::FAN:
+            return "fan";
+        case DeviceType::LOCK:
+            return "lock";
+        case DeviceType::GARAGE_DOOR:
+            return "cover";
+        case DeviceType::BLINDS:
+            return "cover";
+        case DeviceType::SENSOR:
+            return "sensor";
+        default:
+            return nullptr;
+    }
+}
+
+/** @brief The `device` block HA uses to group entities under one card. */
+static int mqttDeviceBlock(char* out, size_t max, const DeviceEntry& dev) {
+    return snprintf(out, max,
+                    "\"device\":{\"identifiers\":[\"smartyy_%04X\"],\"name\":\"%s\","
+                    "\"manufacturer\":\"Smartyy\",\"model\":\"%s\","
+                    "\"sw_version\":\"%u.%u\"}",
+                    dev.uid, dev.name[0] != '\0' ? dev.name : deviceTypeName(dev.type),
+                    deviceTypeName(dev.type), static_cast<unsigned>(dev.fw_version >> 8),
+                    static_cast<unsigned>(dev.fw_version & 0xFF));
+}
+
+/**
+ * @brief Publish the HA discovery config for one device.
+ *
+ * Every entity is addressed by UID. The old bridge hardcoded one light, one
+ * socket and one garage on fixed topics, so a second light was invisible and
+ * a command meant for it went to the first one.
+ */
+static void mqttPublishDiscoveryFor(const DeviceEntry& dev) {
+    const char* component = mqttComponentFor(dev.type);
+    if (component == nullptr) {
+        return;
+    }
+
+    char device_block[192];
+    mqttDeviceBlock(device_block, sizeof(device_block), dev);
+
+    const char* label = dev.name[0] != '\0' ? dev.name : deviceTypeName(dev.type);
+    char topic[160];
+    char payload[640];
+
+    /* A sensor is several entities, so it does not fit the one-config shape. */
+    if (dev.type == DeviceType::SENSOR) {
+        struct {
+            const char* key;
+            const char* suffix;
+            const char* device_class;
+            const char* unit;
+        } metrics[] = {
+                {"temperature", "temp", "temperature", "°C"},
+                {"humidity", "hum", "humidity", "%"},
+        };
+        for (auto& m : metrics) {
+            snprintf(topic, sizeof(topic), "homeassistant/sensor/smartyy_%04X_%s/config", dev.uid,
+                     m.suffix);
+            snprintf(payload, sizeof(payload),
+                     "{\"name\":\"%s %s\",\"unique_id\":\"smartyy_%04X_%s\","
+                     "\"state_topic\":\"smartyy/%04X/state\","
+                     "\"value_template\":\"{{ value_json.%s }}\","
+                     "\"device_class\":\"%s\",\"unit_of_measurement\":\"%s\","
+                     "\"availability_topic\":\"smartyy/%04X/available\",%s}",
+                     label, m.key, dev.uid, m.suffix, dev.uid, m.key, m.device_class, m.unit,
+                     dev.uid, device_block);
+            mqttPub(topic, payload, true);
+        }
+        return;
+    }
+
+    snprintf(topic, sizeof(topic), "homeassistant/%s/smartyy_%04X/config", component, dev.uid);
+
+    switch (dev.type) {
+        case DeviceType::LIGHT:
+            /*
+             * brightness_scale is 100, not 255. v2 carries brightness as a
+             * percentage; the old config advertised 255, so HA sent 0-255 and
+             * the bridge clamped anything above 100 — the slider did nothing
+             * past 39%.
+             */
+            snprintf(payload, sizeof(payload),
+                     "{\"name\":null,\"unique_id\":\"smartyy_%04X\","
+                     "\"command_topic\":\"smartyy/%04X/set\","
+                     "\"state_topic\":\"smartyy/%04X/state\","
+                     "\"schema\":\"json\",\"brightness\":true,\"brightness_scale\":100,"
+                     "\"availability_topic\":\"smartyy/%04X/available\",%s}",
+                     dev.uid, dev.uid, dev.uid, dev.uid, device_block);
+            break;
+
+        case DeviceType::SWITCH:
+        case DeviceType::OUTLET:
+        case DeviceType::FAN:
+            snprintf(payload, sizeof(payload),
+                     "{\"name\":null,\"unique_id\":\"smartyy_%04X\","
+                     "\"command_topic\":\"smartyy/%04X/set\","
+                     "\"state_topic\":\"smartyy/%04X/state\","
+                     "\"value_template\":\"{{ value_json.state }}\","
+                     "\"payload_on\":\"ON\",\"payload_off\":\"OFF\","
+                     "\"availability_topic\":\"smartyy/%04X/available\",%s}",
+                     dev.uid, dev.uid, dev.uid, dev.uid, device_block);
+            break;
+
+        case DeviceType::LOCK:
+            snprintf(payload, sizeof(payload),
+                     "{\"name\":null,\"unique_id\":\"smartyy_%04X\","
+                     "\"command_topic\":\"smartyy/%04X/set\","
+                     "\"state_topic\":\"smartyy/%04X/state\","
+                     "\"value_template\":\"{{ value_json.state }}\","
+                     "\"payload_lock\":\"LOCK\",\"payload_unlock\":\"UNLOCK\","
+                     "\"state_locked\":\"LOCKED\",\"state_unlocked\":\"UNLOCKED\","
+                     "\"availability_topic\":\"smartyy/%04X/available\",%s}",
+                     dev.uid, dev.uid, dev.uid, dev.uid, device_block);
+            break;
+
+        case DeviceType::GARAGE_DOOR:
+        case DeviceType::BLINDS:
+            snprintf(payload, sizeof(payload),
+                     "{\"name\":null,\"unique_id\":\"smartyy_%04X\","
+                     "\"command_topic\":\"smartyy/%04X/set\","
+                     "\"state_topic\":\"smartyy/%04X/state\","
+                     "\"value_template\":\"{{ value_json.state }}\","
+                     "\"position_topic\":\"smartyy/%04X/state\","
+                     "\"position_template\":\"{{ value_json.position }}\","
+                     "\"payload_open\":\"OPEN\",\"payload_close\":\"CLOSE\","
+                     "\"payload_stop\":\"STOP\","
+                     "\"state_open\":\"open\",\"state_closed\":\"closed\","
+                     "\"device_class\":\"%s\","
+                     "\"availability_topic\":\"smartyy/%04X/available\",%s}",
+                     dev.uid, dev.uid, dev.uid, dev.uid,
+                     dev.type == DeviceType::GARAGE_DOOR ? "garage" : "shade", dev.uid,
+                     device_block);
+            break;
+
+        default:
+            return;
+    }
+
+    mqttPub(topic, payload, true);
+
+    char avail[48];
+    snprintf(avail, sizeof(avail), "smartyy/%04X/available", dev.uid);
+    mqttPub(avail, dev.isOnline() ? "online" : "offline", true);
+}
+
+/**
+ * @brief Publish discovery for every paired device.
+ *
+ * Called once after MQTT connects, and again whenever a device is paired.
  */
 static void mqttPublishDiscovery() {
-    char topic[128];
-    char payload[512];
+    uint16_t published = 0;
+    DeviceDirectory::instance().forEach([&](const DeviceEntry& dev) {
+        mqttPublishDiscoveryFor(dev);
+        if (mqttComponentFor(dev.type) != nullptr) {
+            published++;
+        }
+        return true;
+    });
+    ESP_LOGI(TAG, "MQTT discovery published for %u device(s)", published);
+}
 
-    /* ── Smart Light: HA "light" component ────────────────────────── */
-    snprintf(topic, sizeof(topic), "homeassistant/light/smarthome_light/config");
-    snprintf(payload, sizeof(payload),
-             "{"
-             "\"name\":\"Smart Light\","
-             "\"unique_id\":\"smarthome_light_01\","
-             "\"command_topic\":\"smarthome/light/set\","
-             "\"state_topic\":\"smarthome/light/state\","
-             "\"brightness_state_topic\":\"smarthome/light/brightness\","
-             "\"brightness_command_topic\":\"smarthome/light/brightness/set\","
-             "\"brightness_scale\":255,"
-             "\"payload_on\":\"ON\","
-             "\"payload_off\":\"OFF\","
-             "\"device\":{"
-             "\"identifiers\":[\"smarthome_light\"],"
-             "\"name\":\"Smart Light\","
-             "\"manufacturer\":\"SmartHome\","
-             "\"model\":\"ESP32-C6\""
-             "}"
-             "}");
-    mqttPub(topic, payload, true);
-
-    /* ── Garage Door: HA "cover" component ────────────────────────── */
-    snprintf(topic, sizeof(topic), "homeassistant/cover/smarthome_garage/config");
-    snprintf(payload, sizeof(payload),
-             "{"
-             "\"name\":\"Garage Door\","
-             "\"unique_id\":\"smarthome_garage_01\","
-             "\"command_topic\":\"smarthome/garage/set\","
-             "\"state_topic\":\"smarthome/garage/state\","
-             "\"payload_open\":\"OPEN\","
-             "\"payload_close\":\"CLOSE\","
-             "\"payload_stop\":\"STOP\","
-             "\"state_open\":\"open\","
-             "\"state_closed\":\"closed\","
-             "\"device_class\":\"garage\","
-             "\"device\":{"
-             "\"identifiers\":[\"smarthome_garage\"],"
-             "\"name\":\"Garage Door\","
-             "\"manufacturer\":\"SmartHome\","
-             "\"model\":\"ESP32\""
-             "}"
-             "}");
-    mqttPub(topic, payload, true);
-
-    /* ── Smart Socket: HA "switch" component ──────────────────────── */
-    snprintf(topic, sizeof(topic), "homeassistant/switch/smarthome_socket/config");
-    snprintf(payload, sizeof(payload),
-             "{"
-             "\"name\":\"Smart Socket\","
-             "\"unique_id\":\"smarthome_socket_01\","
-             "\"command_topic\":\"smarthome/socket/set\","
-             "\"state_topic\":\"smarthome/socket/state\","
-             "\"payload_on\":\"ON\","
-             "\"payload_off\":\"OFF\","
-             "\"device\":{"
-             "\"identifiers\":[\"smarthome_socket\"],"
-             "\"name\":\"Smart Socket\","
-             "\"manufacturer\":\"SmartHome\","
-             "\"model\":\"ESP32\""
-             "}"
-             "}");
-    mqttPub(topic, payload, true);
-
-    /* ── Temperature Sensor ───────────────────────────────────────── */
-    snprintf(topic, sizeof(topic), "homeassistant/sensor/smarthome_temp/config");
-    snprintf(payload, sizeof(payload),
-             "{"
-             "\"name\":\"Temperature\","
-             "\"unique_id\":\"smarthome_temp_01\","
-             "\"state_topic\":\"smarthome/sensor/temperature\","
-             "\"unit_of_measurement\":\"°C\","
-             "\"device_class\":\"temperature\","
-             "\"state_class\":\"measurement\","
-             "\"device\":{"
-             "\"identifiers\":[\"smarthome_sensor\"],"
-             "\"name\":\"Sensor Node\","
-             "\"manufacturer\":\"SmartHome\","
-             "\"model\":\"ESP32\""
-             "}"
-             "}");
-    mqttPub(topic, payload, true);
-
-    /* ── Humidity Sensor ──────────────────────────────────────────── */
-    snprintf(topic, sizeof(topic), "homeassistant/sensor/smarthome_humidity/config");
-    snprintf(payload, sizeof(payload),
-             "{"
-             "\"name\":\"Humidity\","
-             "\"unique_id\":\"smarthome_hum_01\","
-             "\"state_topic\":\"smarthome/sensor/humidity\","
-             "\"unit_of_measurement\":\"%%\","
-             "\"device_class\":\"humidity\","
-             "\"state_class\":\"measurement\","
-             "\"device\":{"
-             "\"identifiers\":[\"smarthome_sensor\"],"
-             "\"name\":\"Sensor Node\","
-             "\"manufacturer\":\"SmartHome\","
-             "\"model\":\"ESP32\""
-             "}"
-             "}");
-    mqttPub(topic, payload, true);
-
-    mqtt_discovery_sent = true;
-    ESP_LOGI(TAG, "MQTT: HA discovery published (5 entities)");
+/** @brief Tell HA a device has been unpaired, by clearing its retained config. */
+static void mqttRetractDiscovery(const DeviceEntry& dev) {
+    const char* component = mqttComponentFor(dev.type);
+    if (component == nullptr) {
+        return;
+    }
+    char topic[160];
+    if (dev.type == DeviceType::SENSOR) {
+        for (const char* suffix : {"temp", "hum"}) {
+            snprintf(topic, sizeof(topic), "homeassistant/sensor/smartyy_%04X_%s/config", dev.uid,
+                     suffix);
+            mqttPub(topic, "", true); /* empty retained payload = entity removed */
+        }
+        return;
+    }
+    snprintf(topic, sizeof(topic), "homeassistant/%s/smartyy_%04X/config", component, dev.uid);
+    mqttPub(topic, "", true);
 }
 
 /* ── State Publishing (called when ESP-NOW state reports arrive) ──── */
 
 /**
- * @brief Publish cached light on/off + brightness to HA state topics.
+ * @brief Publish one device's state as JSON on its own topic.
+ *
+ * One retained JSON document per device rather than a topic per field: HA
+ * reads it with value_template, and a device that has not reported since the
+ * broker restarted still shows its last known state.
  */
-static void mqttPublishLightState() {
-    mqttPub("smarthome/light/state", cached_light_on ? "ON" : "OFF", true);
-    char buf[8];
-    snprintf(buf, sizeof(buf), "%d", cached_light_level);
-    mqttPub("smarthome/light/brightness", buf, true);
+static void mqttPublishDeviceState(const DeviceEntry& dev, const uint8_t* params, uint8_t len) {
+    if (mqttComponentFor(dev.type) == nullptr) {
+        return;
+    }
+
+    char topic[48];
+    char payload[192];
+    snprintf(topic, sizeof(topic), "smartyy/%04X/state", dev.uid);
+
+    switch (dev.type) {
+        case DeviceType::LIGHT:
+            /* [on][brightness][r][g][b][colour_temp] */
+            if (len < 2) {
+                return;
+            }
+            snprintf(payload, sizeof(payload), "{\"state\":\"%s\",\"brightness\":%u}",
+                     params[0] ? "ON" : "OFF", params[1]);
+            break;
+
+        case DeviceType::SWITCH:
+        case DeviceType::OUTLET:
+        case DeviceType::FAN:
+            if (len < 1) {
+                return;
+            }
+            snprintf(payload, sizeof(payload), "{\"state\":\"%s\"}", params[0] ? "ON" : "OFF");
+            break;
+
+        case DeviceType::LOCK:
+            /* [is_locked][battery_percent] */
+            if (len < 1) {
+                return;
+            }
+            snprintf(payload, sizeof(payload), "{\"state\":\"%s\"}",
+                     params[0] ? "LOCKED" : "UNLOCKED");
+            break;
+
+        case DeviceType::GARAGE_DOOR:
+        case DeviceType::BLINDS:
+            /* [position 0-100][is_moving] */
+            if (len < 1) {
+                return;
+            }
+            snprintf(payload, sizeof(payload), "{\"state\":\"%s\",\"position\":%u}",
+                     params[0] > 0 ? "open" : "closed", params[0]);
+            break;
+
+        case DeviceType::SENSOR:
+            /* [temp f32][humidity f32][motion][light] */
+            if (len < 8) {
+                return;
+            }
+            snprintf(payload, sizeof(payload),
+                     "{\"temperature\":%.1f,\"humidity\":%.1f,\"motion\":%s}",
+                     protoGetF32(params + 0), protoGetF32(params + 4),
+                     (len >= 9 && params[8]) ? "true" : "false");
+            break;
+
+        default:
+            return;
+    }
+
+    mqttPub(topic, payload, true);
 }
 
-/**
- * @brief Publish cached garage door state to HA state topic.
- */
-static void mqttPublishGarageState() {
-    mqttPub("smarthome/garage/state", cached_garage_open ? "open" : "closed", true);
-}
-
-/**
- * @brief Publish cached temperature + humidity to HA state topics.
- */
-static void mqttPublishSensorState() {
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%.1f", cached_temp);
-    mqttPub("smarthome/sensor/temperature", buf, true);
-    snprintf(buf, sizeof(buf), "%.1f", cached_humidity);
-    mqttPub("smarthome/sensor/humidity", buf, true);
+/** @brief Publish a device's availability, so HA greys it out when offline. */
+static void mqttPublishAvailability(const DeviceEntry& dev) {
+    if (mqttComponentFor(dev.type) == nullptr) {
+        return;
+    }
+    char topic[48];
+    snprintf(topic, sizeof(topic), "smartyy/%04X/available", dev.uid);
+    mqttPub(topic, dev.isOnline() ? "online" : "offline", true);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -566,57 +708,153 @@ static void openPairingWindow() {
 
 /* ── Command Handling (HA → ESP-NOW) ──────────────────────────────── */
 
+/** @brief Pull the UID out of `smartyy/<uid>/set`, or UID_BROADCAST. */
+static uint16_t mqttUidFromTopic(const char* topic, int topic_len) {
+    static const char PREFIX[] = "smartyy/";
+    const int prefix_len       = sizeof(PREFIX) - 1;
+
+    if (topic_len < prefix_len + 4 || strncmp(topic, PREFIX, prefix_len) != 0) {
+        return UID_BROADCAST;
+    }
+
+    uint16_t uid = 0;
+    for (int i = 0; i < 4; i++) {
+        const char c = topic[prefix_len + i];
+        uint8_t nib;
+        if (c >= '0' && c <= '9')
+            nib = static_cast<uint8_t>(c - '0');
+        else if (c >= 'A' && c <= 'F')
+            nib = static_cast<uint8_t>(c - 'A' + 10);
+        else if (c >= 'a' && c <= 'f')
+            nib = static_cast<uint8_t>(c - 'a' + 10);
+        else
+            return UID_BROADCAST;
+        uid = static_cast<uint16_t>((uid << 4) | nib);
+    }
+    return uid;
+}
+
+/** @brief Read an integer field out of a flat JSON object, or `fallback`. */
+static int mqttJsonInt(const char* json, const char* key, int fallback) {
+    char needle[32];
+    snprintf(needle, sizeof(needle), "\"%s\"", key);
+    const char* at = strstr(json, needle);
+    if (at == nullptr) {
+        return fallback;
+    }
+    at = strchr(at, ':');
+    if (at == nullptr) {
+        return fallback;
+    }
+    return atoi(at + 1);
+}
+
+/** @brief True if a flat JSON object carries `"key":"value"`. */
+static bool mqttJsonStrIs(const char* json, const char* key, const char* value) {
+    char needle[48];
+    snprintf(needle, sizeof(needle), "\"%s\":\"%s\"", key, value);
+    return strstr(json, needle) != nullptr;
+}
+
 /**
- * @brief Translate an incoming HA MQTT command to ESP-NOW.
+ * @brief Translate an incoming HA MQTT command to a v2 protocol command.
  *
- * @param topic    MQTT topic the command arrived on (not null-terminated).
- * @param data     Payload bytes (not null-terminated).
- * @param data_len Payload length.
+ * Topics are `smartyy/<uid>/set`, so the device is named by the topic rather
+ * than guessed from its type. The old bridge matched fixed strings like
+ * "smarthome/light/set" and then sent to whichever light answered first —
+ * with two lights, one of them could not be controlled at all.
  */
-static void mqttHandleCommand(const char* topic, const char* data, int data_len) {
-    char val[32] = {};
-    int len      = data_len < 31 ? data_len : 31;
+static void mqttHandleCommand(const char* topic, int topic_len, const char* data, int data_len) {
+    char val[96]  = {};
+    const int len = data_len < static_cast<int>(sizeof(val)) - 1
+                            ? data_len
+                            : static_cast<int>(sizeof(val)) - 1;
     memcpy(val, data, len);
     val[len] = '\0';
 
-    ESP_LOGI(TAG, "MQTT cmd: %s = %s", topic, val);
+    const uint16_t uid = mqttUidFromTopic(topic, topic_len);
+    if (!uidIsAssignable(uid)) {
+        ESP_LOGW(TAG, "MQTT command on an unrecognised topic");
+        return;
+    }
 
-    /* Light on/off */
-    if (strstr(topic, "smarthome/light/set")) {
-        const uint16_t uid = findOnlineOfType(DeviceType::LIGHT);
-        commandDevice(uid, DeviceType::LIGHT,
-                      static_cast<uint8_t>(strcmp(val, "ON") == 0 ? FnLight::ON : FnLight::OFF));
+    const DeviceEntry* dev = DeviceDirectory::instance().find(uid);
+    if (dev == nullptr) {
+        ESP_LOGW(TAG, "MQTT command for unknown device 0x%04X", uid);
+        return;
     }
-    /* Light brightness */
-    else if (strstr(topic, "smarthome/light/brightness/set")) {
-        const uint16_t uid = findOnlineOfType(DeviceType::LIGHT);
-        /* v2 brightness is a percentage, not 0-255. */
-        uint8_t pct = static_cast<uint8_t>(atoi(val));
-        if (pct > 100) {
-            pct = 100;
+
+    ESP_LOGI(TAG, "MQTT cmd 0x%04X (%s): %s", uid, deviceTypeName(dev->type), val);
+
+    const bool on = strcmp(val, "ON") == 0 || mqttJsonStrIs(val, "state", "ON");
+
+    switch (dev->type) {
+        case DeviceType::LIGHT: {
+            /* JSON schema: {"state":"ON","brightness":42}. Brightness first so
+             * a single message that turns on *and* dims does not flash full. */
+            const int brightness = mqttJsonInt(val, "brightness", -1);
+            if (on && brightness >= 0) {
+                uint8_t pct = static_cast<uint8_t>(brightness > 100 ? 100 : brightness);
+                commandDevice(uid, dev->type, static_cast<uint8_t>(FnLight::SET_BRIGHTNESS), &pct,
+                              1);
+                return;
+            }
+            commandDevice(uid, dev->type, static_cast<uint8_t>(on ? FnLight::ON : FnLight::OFF));
+            return;
         }
-        commandDevice(uid, DeviceType::LIGHT, static_cast<uint8_t>(FnLight::SET_BRIGHTNESS), &pct,
-                      1);
-    }
-    /* Garage */
-    else if (strstr(topic, "smarthome/garage/set")) {
-        const uint16_t uid = findOnlineOfType(DeviceType::GARAGE_DOOR);
-        uint8_t fn         = 0;
-        if (strcmp(val, "OPEN") == 0)
-            fn = static_cast<uint8_t>(FnGarage::OPEN);
-        else if (strcmp(val, "CLOSE") == 0)
-            fn = static_cast<uint8_t>(FnGarage::CLOSE);
-        else if (strcmp(val, "STOP") == 0)
-            fn = static_cast<uint8_t>(FnGarage::STOP);
-        if (fn != 0) {
-            commandDevice(uid, DeviceType::GARAGE_DOOR, fn);
+
+        case DeviceType::SWITCH:
+            commandDevice(uid, dev->type, static_cast<uint8_t>(on ? FnSwitch::ON : FnSwitch::OFF));
+            return;
+
+        case DeviceType::OUTLET:
+            commandDevice(uid, dev->type, static_cast<uint8_t>(on ? FnOutlet::ON : FnOutlet::OFF));
+            return;
+
+        case DeviceType::FAN:
+            commandDevice(uid, dev->type, static_cast<uint8_t>(on ? FnFan::ON : FnFan::OFF));
+            return;
+
+        case DeviceType::LOCK:
+            /* Deliberately explicit: no "anything that is not LOCK unlocks". */
+            if (strcmp(val, "LOCK") == 0) {
+                commandDevice(uid, dev->type, static_cast<uint8_t>(FnLock::LOCK));
+            } else if (strcmp(val, "UNLOCK") == 0) {
+                commandDevice(uid, dev->type, static_cast<uint8_t>(FnLock::UNLOCK));
+            }
+            return;
+
+        case DeviceType::GARAGE_DOOR: {
+            uint8_t fn = 0;
+            if (strcmp(val, "OPEN") == 0)
+                fn = static_cast<uint8_t>(FnGarage::OPEN);
+            else if (strcmp(val, "CLOSE") == 0)
+                fn = static_cast<uint8_t>(FnGarage::CLOSE);
+            else if (strcmp(val, "STOP") == 0)
+                fn = static_cast<uint8_t>(FnGarage::STOP);
+            if (fn != 0) {
+                commandDevice(uid, dev->type, fn);
+            }
+            return;
         }
-    }
-    /* Socket */
-    else if (strstr(topic, "smarthome/socket/set")) {
-        const uint16_t uid = findOnlineOfType(DeviceType::OUTLET);
-        commandDevice(uid, DeviceType::OUTLET,
-                      static_cast<uint8_t>(strcmp(val, "ON") == 0 ? FnOutlet::ON : FnOutlet::OFF));
+
+        case DeviceType::BLINDS: {
+            uint8_t fn = 0;
+            if (strcmp(val, "OPEN") == 0)
+                fn = static_cast<uint8_t>(FnBlinds::OPEN);
+            else if (strcmp(val, "CLOSE") == 0)
+                fn = static_cast<uint8_t>(FnBlinds::CLOSE);
+            else if (strcmp(val, "STOP") == 0)
+                fn = static_cast<uint8_t>(FnBlinds::STOP);
+            if (fn != 0) {
+                commandDevice(uid, dev->type, fn);
+            }
+            return;
+        }
+
+        default:
+            ESP_LOGD(TAG, "no MQTT command mapping for %s", deviceTypeName(dev->type));
+            return;
     }
 }
 
@@ -635,16 +873,20 @@ static void mqtt_event_handler(void* arg, esp_event_base_t base, int32_t event_i
             mqtt_connected = true;
 
             /* Subscribe to command topics */
-            esp_mqtt_client_subscribe(mqtt_client, "smarthome/light/set", 1);
-            esp_mqtt_client_subscribe(mqtt_client, "smarthome/light/brightness/set", 1);
-            esp_mqtt_client_subscribe(mqtt_client, "smarthome/garage/set", 1);
-            esp_mqtt_client_subscribe(mqtt_client, "smarthome/socket/set", 1);
+            /*
+             * One wildcard beats a subscribe per device: it covers everything
+             * paired later without reconnecting, and it cannot drift out of
+             * sync with the directory.
+             */
+            esp_mqtt_client_subscribe(mqtt_client, "smartyy/+/set", 1);
 
-            /* Publish discovery + current state */
+            /* Republish everything: the broker may have restarted, and
+             * retained configs are how HA learns the fleet exists. */
             mqttPublishDiscovery();
-            mqttPublishLightState();
-            mqttPublishGarageState();
-            mqttPublishSensorState();
+            DeviceDirectory::instance().forEach([](const DeviceEntry& dev) {
+                mqttPublishAvailability(dev);
+                return true;
+            });
             break;
 
         case MQTT_EVENT_DISCONNECTED:
@@ -654,7 +896,7 @@ static void mqtt_event_handler(void* arg, esp_event_base_t base, int32_t event_i
             break;
 
         case MQTT_EVENT_DATA:
-            mqttHandleCommand(ev->topic, ev->data, ev->data_len);
+            mqttHandleCommand(ev->topic, ev->topic_len, ev->data, ev->data_len);
             break;
 
         case MQTT_EVENT_ERROR:
@@ -1399,7 +1641,6 @@ static void onPeerState(uint16_t src_uid, DeviceType type, uint8_t function_code
             if (len >= 8) {
                 cached_temp     = protoGetF32(params + 0);
                 cached_humidity = protoGetF32(params + 4);
-                mqttPublishSensorState();
             }
             break;
 
@@ -1408,7 +1649,6 @@ static void onPeerState(uint16_t src_uid, DeviceType type, uint8_t function_code
             if (len >= 2) {
                 cached_light_on    = params[0] != 0;
                 cached_light_level = params[1];
-                mqttPublishLightState();
             }
             break;
 
@@ -1416,12 +1656,21 @@ static void onPeerState(uint16_t src_uid, DeviceType type, uint8_t function_code
             /* [position 0-100][is_moving]; anything off the floor is "open". */
             if (len >= 1) {
                 cached_garage_open = params[0] > 0;
-                mqttPublishGarageState();
             }
             break;
 
         default:
             break;
+    }
+
+    /*
+     * Mirror to MQTT for every type, not just the three the panel caches.
+     * Doing it here rather than in each branch means a new device type is
+     * bridged as soon as the protocol knows about it.
+     */
+    const DeviceEntry* dev = DeviceDirectory::instance().find(src_uid);
+    if (dev != nullptr) {
+        mqttPublishDeviceState(*dev, params, len);
     }
 }
 
@@ -1439,15 +1688,26 @@ static void onDirectoryEvent(DirectoryEvent event, const DeviceEntry& entry) {
         case DirectoryEvent::ADDED:
             ESP_LOGI(TAG, "\"%s\" paired (uid 0x%04X)", entry.name, entry.uid);
             EventLogger::instance().info(EventCat::PAIRING, nullptr, entry.name);
+            /* Appear in Home Assistant straight away rather than at the next
+             * reconnect. */
+            mqttPublishDiscoveryFor(entry);
+            break;
+        case DirectoryEvent::REMOVED:
+            ESP_LOGI(TAG, "\"%s\" unpaired", entry.name);
+            mqttRetractDiscovery(entry);
             break;
         case DirectoryEvent::ONLINE:
             ESP_LOGI(TAG, "\"%s\" online", entry.name);
+            mqttPublishAvailability(entry);
             break;
         case DirectoryEvent::OFFLINE:
             ESP_LOGW(TAG, "\"%s\" offline", entry.name);
             EventLogger::instance().warn(EventCat::SYSTEM, nullptr, entry.name);
+            mqttPublishAvailability(entry);
             break;
-        default:
+        case DirectoryEvent::UPDATED:
+            /* A rename changes the HA entity name. */
+            mqttPublishDiscoveryFor(entry);
             break;
     }
 }

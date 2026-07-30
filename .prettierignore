@@ -5,3 +5,5 @@ package-lock.json
 website/assets/vendor/
 # Generated or vendored
 tests/host/vendor/
+# Alembic's own scaffold file — extensionless, not ours to format.
+cloud-backend/migrations/README

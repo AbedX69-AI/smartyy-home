@@ -11,17 +11,17 @@ about **naming**, which no formatter can decide for you.
 
 ## C++ (firmware)
 
-| Thing | Convention | Example |
-| --- | --- | --- |
-| Types: class, struct, enum | `PascalCase` | `DeviceDirectory`, `PairCandidate`, `AckStatus` |
-| Enum values | `UPPER_SNAKE` | `AckStatus::BAD_PARAMS`, `DeviceType::SMART_LIGHT` |
-| Functions and methods | `camelCase` | `sendHeartbeat()`, `protoPutF32()`, `isLocalDevice()` |
-| Private / protected members | `_snake_case` | `_room_uid`, `_last_seen_us`, `_ready` |
-| Public struct fields | `snake_case` | `pkt.src_uid`, `entry.device_type` |
-| Locals and parameters | `snake_case` | `const uint8_t pct`, `uint16_t room_uid` |
-| Constants, `constexpr`, macros | `UPPER_SNAKE` | `MAX_DEVICES`, `PROTO_PARAM_MAX`, `PIN_RELAY` |
-| Files | `snake_case.cpp/.h` | `room_controller.cpp`, `device_identity.h` |
-| Namespaces | none | the codebase does not use them; `enum class` already scopes |
+| Thing                          | Convention          | Example                                                     |
+| ------------------------------ | ------------------- | ----------------------------------------------------------- |
+| Types: class, struct, enum     | `PascalCase`        | `DeviceDirectory`, `PairCandidate`, `AckStatus`             |
+| Enum values                    | `UPPER_SNAKE`       | `AckStatus::BAD_PARAMS`, `DeviceType::SMART_LIGHT`          |
+| Functions and methods          | `camelCase`         | `sendHeartbeat()`, `protoPutF32()`, `isLocalDevice()`       |
+| Private / protected members    | `_snake_case`       | `_room_uid`, `_last_seen_us`, `_ready`                      |
+| Public struct fields           | `snake_case`        | `pkt.src_uid`, `entry.device_type`                          |
+| Locals and parameters          | `snake_case`        | `const uint8_t pct`, `uint16_t room_uid`                    |
+| Constants, `constexpr`, macros | `UPPER_SNAKE`       | `MAX_DEVICES`, `PROTO_PARAM_MAX`, `PIN_RELAY`               |
+| Files                          | `snake_case.cpp/.h` | `room_controller.cpp`, `device_identity.h`                  |
+| Namespaces                     | none                | the codebase does not use them; `enum class` already scopes |
 
 ### Why `_snake_case` for members
 
@@ -59,24 +59,24 @@ more than the churn of renaming.
 
 Standard PEP 8, enforced by `ruff`:
 
-| Thing | Convention | Example |
-| --- | --- | --- |
-| Classes, Pydantic models | `PascalCase` | `FleetDevice`, `TokenOut` |
-| Functions, variables | `snake_case` | `device_health()`, `owner_ids` |
-| Constants | `UPPER_SNAKE` | `FLEET_HEADER` |
-| Modules | `snake_case.py` | `fleet.py`, `device_directory.py` |
+| Thing                    | Convention      | Example                           |
+| ------------------------ | --------------- | --------------------------------- |
+| Classes, Pydantic models | `PascalCase`    | `FleetDevice`, `TokenOut`         |
+| Functions, variables     | `snake_case`    | `device_health()`, `owner_ids`    |
+| Constants                | `UPPER_SNAKE`   | `FLEET_HEADER`                    |
+| Modules                  | `snake_case.py` | `fleet.py`, `device_directory.py` |
 
 ---
 
 ## JavaScript (admin panel, phone app, website)
 
-| Thing | Convention | Example |
-| --- | --- | --- |
-| Classes, React components | `PascalCase` | `HomeScreen`, `AppState` |
-| Functions, variables | `camelCase` | `startFleetSync()`, `lastSeen` |
-| Constants | `UPPER_SNAKE` | `DEFAULT_INTERVAL_MS` |
-| Files: React components | `PascalCase.js` | `DeviceDetailScreen.js` |
-| Files: everything else | `kebab-case.js` | `fleet-sync.js`, `mock-cloud.js` |
+| Thing                     | Convention      | Example                          |
+| ------------------------- | --------------- | -------------------------------- |
+| Classes, React components | `PascalCase`    | `HomeScreen`, `AppState`         |
+| Functions, variables      | `camelCase`     | `startFleetSync()`, `lastSeen`   |
+| Constants                 | `UPPER_SNAKE`   | `DEFAULT_INTERVAL_MS`            |
+| Files: React components   | `PascalCase.js` | `DeviceDetailScreen.js`          |
+| Files: everything else    | `kebab-case.js` | `fleet-sync.js`, `mock-cloud.js` |
 
 Database columns and JSON payload keys are `snake_case`, because they cross the
 boundary into Python and C++ where that is the convention. A JS object built
@@ -88,5 +88,5 @@ from a SQL row keeps the row's naming rather than translating it twice.
 
 Field names in `protocol_packet.h` and the `Fn*` enums appear in
 `docs/protocol/PROTOCOL-V2.md` and in the phone app's parsing. Renaming one is
-a documentation change as well as a code change. Enum *values* are on the wire
+a documentation change as well as a code change. Enum _values_ are on the wire
 and must never be renumbered — see CONTRIBUTING.md.
