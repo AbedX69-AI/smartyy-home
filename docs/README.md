@@ -11,6 +11,22 @@ to run it. This directory holds the detail.
 | [`architecture/BACKEND-BOUNDARY.md`](architecture/BACKEND-BOUNDARY.md) | Adding an endpoint, or wondering why there are two backends |
 | [`architecture/decisions/`](architecture/decisions/)                   | Wondering why something is the way it is                    |
 
+## Reference
+
+Generated from the tree, not from memory.
+
+| Document                                             | Contents                                            |
+| ---------------------------------------------------- | --------------------------------------------------- |
+| [`reference/COMPONENTS.md`](reference/COMPONENTS.md) | All 39 components, and which have actually been run |
+| [`reference/DEVICES.md`](reference/DEVICES.md)       | All 7 firmwares, their hardware and their behaviour |
+
+## Running it
+
+| Document                                                           | Read it when                                   |
+| ------------------------------------------------------------------ | ---------------------------------------------- |
+| [`guides/DEPLOYMENT.md`](guides/DEPLOYMENT.md)                     | Deploying, configuring, or something is broken |
+| [`integrations/HOME-ASSISTANT.md`](integrations/HOME-ASSISTANT.md) | Wiring up MQTT, Siri, Alexa or Google          |
+
 ## Security
 
 | Document                                         | Contents                                                       |

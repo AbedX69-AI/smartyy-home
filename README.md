@@ -13,7 +13,7 @@ product — no certification, no manufacturing, no warranty. The priorities are
 
 | Piece            | Language            | State                                                                     |
 | ---------------- | ------------------- | ------------------------------------------------------------------------- |
-| `components/`    | C++ / ESP-IDF       | 35 reusable modules — hardware drivers, wireless stacks, system services  |
+| `components/`    | C++ / ESP-IDF       | 39 reusable modules — hardware drivers, wireless stacks, system services  |
 | `devices/`       | C++ / ESP-IDF       | 7 buildable firmwares (see below)                                         |
 | `cloud-backend/` | Python / FastAPI    | Device + app API: auth, claiming, telemetry, OTA, WebSocket, guest access |
 | `admin-panel/`   | Node / Express      | Internal ops tool: customers, installations, support tickets              |
@@ -72,12 +72,21 @@ Local control never depends on the cloud. The backend adds accounts, remote
 access, telemetry history and OTA hosting on top of a system that already
 works on its own.
 
-Two documents worth reading before changing anything:
+Worth reading before changing anything:
 
 - [`docs/protocol/PROTOCOL-V2.md`](docs/protocol/PROTOCOL-V2.md) — the wire
   protocol, and why it is shaped the way it is.
 - [`docs/architecture/BACKEND-BOUNDARY.md`](docs/architecture/BACKEND-BOUNDARY.md)
   — which backend owns what, and why there are two.
+
+Reference and operations:
+
+- [`docs/reference/COMPONENTS.md`](docs/reference/COMPONENTS.md) — all 39
+  components, and which have actually been run rather than merely compiled.
+- [`docs/reference/DEVICES.md`](docs/reference/DEVICES.md) — all 7 firmwares.
+- [`docs/guides/DEPLOYMENT.md`](docs/guides/DEPLOYMENT.md) — configuration,
+  backups, and what to check when something breaks.
+- [`docs/README.md`](docs/README.md) — the full index.
 
 ---
 
