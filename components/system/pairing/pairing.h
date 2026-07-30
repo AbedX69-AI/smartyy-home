@@ -165,7 +165,7 @@ public:
      * Wire this into the device's command handler:
      *
      *     if (fn == static_cast<uint8_t>(FnCommon::PAIR_DEVICE)) {
-     *         return PairingAgent::instance().handlePairCommand(params, len);
+     *         return PairingAgent::instance().handlePairCommand(src_uid, params, len);
      *     }
      *
      * @retval AckStatus::OK            UID accepted and stored.
@@ -173,8 +173,12 @@ public:
      * @retval AckStatus::UNAUTHORISED  Nonce is not ours — meant for another
      *                                  device that happened to be in range.
      * @retval AckStatus::FAIL          Storing the UID failed.
+     *
+     * @param src_uid  Who sent the assignment. Recorded as this device's main
+     *                 controller so its heartbeats have somewhere to go before
+     *                 it is placed in a room.
      */
-    AckStatus handlePairCommand(const uint8_t* params, uint8_t len);
+    AckStatus handlePairCommand(uint16_t src_uid, const uint8_t* params, uint8_t len);
 
     /** True while this device is announcing itself and waiting to be paired. */
     bool isSeeking() const;

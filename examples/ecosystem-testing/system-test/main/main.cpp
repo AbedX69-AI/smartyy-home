@@ -2,422 +2,370 @@
  * =============================================================================
  * FILE:        main.cpp
  * PROJECT:     system-test
- * DESCRIPTION: Full integration: Device Registry + Config Store + Message Protocol.
+ * DESCRIPTION: On-hardware integration check for protocol v2.
  * =============================================================================
- * 
- * This is the "wow" demo. Flash 2-3 boards with different roles:
- * 
- *   Board A: CONTROLLER — discovers devices, sends ON/OFF commands,
- *            queries sensors, displays the network in serial log.
- * 
- *   Board B: LIGHT — receives ON/OFF/SET_LEVEL commands,
- *            toggles LED, sends ACKs, reports state changes.
- * 
- *   Board C: SENSOR — periodically broadcasts temperature,
- *            responds to GET_TEMPERATURE queries.
- * 
- * WHAT HAPPENS:
- *   1. All boards start, begin sending heartbeats via ESP-NOW
- *   2. Within 5s, all boards discover each other
- *   3. Controller finds the light → sends TOGGLE command
- *   4. Light toggles LED → sends ACK back → broadcasts state
- *   5. Controller finds the sensor → sends GET_TEMPERATURE query
- *   6. Sensor replies with current temp
- *   7. Sensor also broadcasts temp every 10s unsolicited
- *   8. Unplug a board → others detect it offline in ~30s
- * 
+ *
+ * The host suite in tests/host covers the logic. This covers the parts it
+ * cannot: real radios, real NVS, real timing, and three boards actually
+ * finding each other.
+ *
+ * Flash two or three boards, one per role:
+ *
+ *   Board A: CONTROLLER — pairs whatever announces itself, then drives it.
+ *   Board B: LIGHT      — takes ON/OFF/TOGGLE/SET_BRIGHTNESS, blinks the LED.
+ *   Board C: SENSOR     — reports a drifting temperature every 10 s.
+ *
+ * Select a role at build time:
+ *
+ *     idf.py -DSYS_TEST_ROLE=CONTROLLER build
+ *     idf.py -DSYS_TEST_ROLE=LIGHT build       (default)
+ *     idf.py -DSYS_TEST_ROLE=SENSOR build
+ *
+ * WHAT TO EXPECT:
+ *   1. Devices boot unpaired and announce every 3 s.
+ *   2. The controller logs each candidate and pairs it, assigning a UID.
+ *   3. Paired devices stop announcing and start heartbeating.
+ *   4. The controller toggles the light every 10 s and logs its state.
+ *   5. The sensor's readings appear on the controller unsolicited.
+ *   6. Unplug a board — the controller marks it offline within ~30 s.
+ *
+ * Most of this file is the light and sensor behaviour. The protocol,
+ * discovery, pairing, retries and transport fallback are all DeviceRuntime's
+ * job, which is the point: if this file were long, something would be wrong.
  * =============================================================================
  */
 
 #include <cstdio>
 #include <cstring>
+
+#include "driver/gpio.h"
+#include "esp_log.h"
+#include "esp_random.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_log.h"
-#include "esp_wifi.h"
-#include "esp_now.h"
-#include "esp_event.h"
-#include "esp_netif.h"
-#include "nvs_flash.h"
-#include "driver/gpio.h"
 
-#include "device_registry.h"
-#include "config_store.h"
-#include "message_protocol.h"
+#include "device_directory.h"
+#include "device_runtime.h"
+#include "pairing.h"
+#include "protocol.h"
+#include "protocol_packet.h"
 
 static const char* TAG = "SysTest";
 
-/* Default to LIGHT mode */
+/* ─── Role selection ─────────────────────────────────────────────────────── */
+
 #if !defined(SYS_TEST_CONTROLLER) && !defined(SYS_TEST_LIGHT) && !defined(SYS_TEST_SENSOR)
 #define SYS_TEST_LIGHT
 #endif
 
 #ifndef LED_PIN
-#define LED_PIN 2       /* Generic ESP32 devkit onboard LED */
+#define LED_PIN 2 /* Generic ESP32 devkit onboard LED */
 #endif
 
-static bool light_state = false;
-static uint8_t light_level = 0;
-static float sensor_temp = 22.5f;
+static constexpr uint16_t FW_VERSION = 0x0200;
+static constexpr uint8_t HW_REVISION = 1;
+static constexpr uint32_t TICK_MS    = 10000;
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * ESP-NOW TRANSPORT LAYER
- * ═══════════════════════════════════════════════════════════════════════════ */
-
-static uint8_t broadcast_mac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-
-/*
- * Single receive callback that feeds BOTH the Device Registry
- * and the Message Protocol. They each check the magic bytes
- * and ignore packets that aren't theirs.
- */
-static void espnow_recv_cb(const esp_now_recv_info_t* info,
-                             const uint8_t* data, int len) {
-    DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
-    MessageProtocol::instance().processMessage(data, (uint8_t)len);
-}
-
-static esp_err_t espnow_broadcast(const uint8_t* data, uint8_t len) {
-    return esp_now_send(broadcast_mac, data, len);
-}
-
-static esp_err_t espnow_unicast(const uint8_t dst[6],
-                                  const uint8_t* data, uint8_t len) {
-    /* Add peer if not already added (ESP-NOW requires it) */
-    if (!esp_now_is_peer_exist(dst)) {
-        esp_now_peer_info_t peer = {};
-        memcpy(peer.peer_addr, dst, 6);
-        peer.channel = 1;
-        peer.encrypt = false;
-        esp_now_add_peer(&peer);
-    }
-    return esp_now_send(dst, data, len);
-}
-
-static void init_espnow() {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-
-    wifi_init_config_t wifi_cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&wifi_cfg));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE));
-
-    ESP_ERROR_CHECK(esp_now_init());
-    ESP_ERROR_CHECK(esp_now_register_recv_cb(espnow_recv_cb));
-
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, broadcast_mac, 6);
-    peer.channel = 1;
-    peer.encrypt = false;
-    ESP_ERROR_CHECK(esp_now_add_peer(&peer));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
- * DEVICE REGISTRY EVENTS
- * ═══════════════════════════════════════════════════════════════════════════ */
-
-static const char* roleName(DeviceRole r) {
-    switch (r) {
-        case DeviceRole::CONTROLLER: return "CONTROLLER";
-        case DeviceRole::LIGHT:      return "LIGHT";
-        case DeviceRole::SENSOR:     return "SENSOR";
-        case DeviceRole::SWITCH:     return "SWITCH";
-        case DeviceRole::SOCKET:     return "SOCKET";
-        case DeviceRole::GARAGE:     return "GARAGE";
-        default:                     return "UNKNOWN";
-    }
-}
-
-static void onRegistryEvent(const RegistryEventInfo* info) {
-    if (!info || !info->device) return;
-
-    switch (info->event) {
-        case RegistryEvent::DEVICE_JOINED:
-            ESP_LOGI(TAG, ">>> JOINED: \"%s\" (%s) MAC=...%02X:%02X",
-                     info->device->name, roleName(info->device->role),
-                     info->device->mac[4], info->device->mac[5]);
-            break;
-        case RegistryEvent::DEVICE_LEFT:
-            ESP_LOGW(TAG, "<<< LEFT: \"%s\"", info->device->name);
-            break;
-        default:
-            break;
-    }
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
- * LIGHT MESSAGE HANDLERS
- * ═══════════════════════════════════════════════════════════════════════════ */
+/* ─── Light ──────────────────────────────────────────────────────────────── */
 
 #if defined(SYS_TEST_LIGHT)
 
-static void initLED() {
-    gpio_config_t io = {};
-    io.pin_bit_mask = (1ULL << LED_PIN);
-    io.mode = GPIO_MODE_OUTPUT;
-    gpio_config(&io);
-    gpio_set_level((gpio_num_t)LED_PIN, 0);
+static bool light_on       = false;
+static uint8_t light_level = 0;
+
+static void applyLed() {
+    gpio_set_level(static_cast<gpio_num_t>(LED_PIN), light_on ? 1 : 0);
 }
 
-static AckStatus onLightCommand(CmdId cmd, const uint8_t* payload,
-                                  uint8_t len, const uint8_t src[6]) {
-    MessageProtocol& msg = MessageProtocol::instance();
+static void initLed() {
+    gpio_config_t io = {};
+    io.pin_bit_mask  = (1ULL << LED_PIN);
+    io.mode          = GPIO_MODE_OUTPUT;
+    gpio_config(&io);
+    applyLed();
+}
 
-    switch (cmd) {
-        case CmdId::ON:
-            light_state = true;
-            gpio_set_level((gpio_num_t)LED_PIN, 1);
-            ESP_LOGI(TAG, "★ Light ON");
-            msg.reportOnOff(true);
-            return AckStatus::OK;
+static AckStatus onLightCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                                uint8_t len) {
+    (void)src_uid;
 
-        case CmdId::OFF:
-            light_state = false;
-            gpio_set_level((gpio_num_t)LED_PIN, 0);
-            ESP_LOGI(TAG, "★ Light OFF");
-            msg.reportOnOff(false);
-            return AckStatus::OK;
+    switch (static_cast<FnLight>(function_code)) {
+        case FnLight::ON:
+            light_on = true;
+            break;
 
-        case CmdId::TOGGLE:
-            light_state = !light_state;
-            gpio_set_level((gpio_num_t)LED_PIN, light_state ? 1 : 0);
-            ESP_LOGI(TAG, "★ Light TOGGLE → %s", light_state ? "ON" : "OFF");
-            msg.reportOnOff(light_state);
-            return AckStatus::OK;
+        case FnLight::OFF:
+            light_on = false;
+            break;
 
-        case CmdId::SET_LEVEL:
-            if (len >= 1) {
-                light_level = payload[0];
-                light_state = (light_level > 0);
-                gpio_set_level((gpio_num_t)LED_PIN, light_state ? 1 : 0);
-                ESP_LOGI(TAG, "★ Level → %d", light_level);
-                msg.reportLevel(light_level);
-                return AckStatus::OK;
+        case FnLight::TOGGLE:
+            light_on = !light_on;
+            break;
+
+        case FnLight::SET_BRIGHTNESS:
+            if (len < 1 || params[0] > 100) {
+                return AckStatus::BAD_PARAMS;
             }
-            return AckStatus::FAIL;
-
-        case CmdId::PING:
-            return AckStatus::OK;
-
-        case CmdId::IDENTIFY:
-            for (int i = 0; i < 3; i++) {
-                gpio_set_level((gpio_num_t)LED_PIN, 1);
-                vTaskDelay(pdMS_TO_TICKS(200));
-                gpio_set_level((gpio_num_t)LED_PIN, 0);
-                vTaskDelay(pdMS_TO_TICKS(200));
-            }
-            gpio_set_level((gpio_num_t)LED_PIN, light_state ? 1 : 0);
-            return AckStatus::OK;
+            light_level = params[0];
+            light_on    = light_level > 0;
+            break;
 
         default:
-            return AckStatus::UNKNOWN_CMD;
+            return AckStatus::NOT_SUPPORTED;
     }
+
+    applyLed();
+    ESP_LOGI(TAG, "light -> %s (%u%%)", light_on ? "ON" : "OFF", light_level);
+
+    /* Tell the runtime the state moved so the next beat carries it. */
+    DeviceRuntime::instance().notifyStateChanged();
+    return AckStatus::OK;
 }
 
-static void onLightQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
-    MessageProtocol& msg = MessageProtocol::instance();
-    if (query == CmdId::GET_STATE) {
-        uint8_t val = light_state ? 1 : 0;
-        msg.sendStateTo(src, CmdId::REPORT_ON_OFF, seq, &val, 1);
+/** STATE_RESPONSE for a LIGHT: [on, brightness, r, g, b, colour_temp]. */
+static uint8_t lightStatus(uint8_t* out, uint8_t max) {
+    if (max < 6) {
+        return 0;
     }
+    out[0] = light_on ? 1 : 0;
+    out[1] = light_level;
+    out[2] = out[3] = out[4] = 0; /* no RGB on a bare devkit LED */
+    out[5]                   = 0;
+    return 6;
+}
+
+static void identifyLight() {
+    for (int i = 0; i < 3; i++) {
+        gpio_set_level(static_cast<gpio_num_t>(LED_PIN), 1);
+        vTaskDelay(pdMS_TO_TICKS(200));
+        gpio_set_level(static_cast<gpio_num_t>(LED_PIN), 0);
+        vTaskDelay(pdMS_TO_TICKS(200));
+    }
+    applyLed();
 }
 
 #endif /* SYS_TEST_LIGHT */
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * SENSOR MESSAGE HANDLERS
- * ═══════════════════════════════════════════════════════════════════════════ */
+/* ─── Sensor ─────────────────────────────────────────────────────────────── */
 
 #if defined(SYS_TEST_SENSOR)
 
-static AckStatus onSensorCommand(CmdId cmd, const uint8_t* payload,
-                                    uint8_t len, const uint8_t src[6]) {
-    if (cmd == CmdId::PING) return AckStatus::OK;
-    if (cmd == CmdId::IDENTIFY) {
-        ESP_LOGI(TAG, "★ IDENTIFY — I'm the sensor!");
-        return AckStatus::OK;
+static float sensor_temp = 22.5f;
+static float sensor_hum  = 45.0f;
+
+static AckStatus onSensorCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                                 uint8_t len) {
+    (void)src_uid;
+    (void)params;
+    (void)len;
+
+    switch (static_cast<FnSensor>(function_code)) {
+        case FnSensor::READ_TEMPERATURE:
+        case FnSensor::READ_HUMIDITY:
+            /* The reading rides on the STATE_RESPONSE the runtime sends. */
+            return AckStatus::OK;
+        default:
+            return AckStatus::NOT_SUPPORTED;
     }
-    return AckStatus::NOT_SUPPORTED;
 }
 
-static void onSensorQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
-    MessageProtocol& msg = MessageProtocol::instance();
-    if (query == CmdId::GET_TEMPERATURE) {
-        int16_t temp_x100 = (int16_t)(sensor_temp * 100);
-        uint8_t payload[2] = {
-            (uint8_t)(temp_x100 >> 8),
-            (uint8_t)(temp_x100 & 0xFF)
-        };
-        msg.sendStateTo(src, CmdId::REPORT_TEMP, seq, payload, 2);
-        ESP_LOGI(TAG, "★ Replied temp: %.1f°C", sensor_temp);
+/** STATE_RESPONSE for a SENSOR: [temp f32][humidity f32][motion][light]. */
+static uint8_t sensorStatus(uint8_t* out, uint8_t max) {
+    if (max < 10) {
+        return 0;
     }
+    protoPutF32(out + 0, sensor_temp);
+    protoPutF32(out + 4, sensor_hum);
+    out[8] = 0;
+    out[9] = 0;
+    return 10;
 }
 
 #endif /* SYS_TEST_SENSOR */
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * CONTROLLER HANDLERS
- * ═══════════════════════════════════════════════════════════════════════════ */
+/* ─── Controller ─────────────────────────────────────────────────────────── */
 
 #if defined(SYS_TEST_CONTROLLER)
 
-static void onControllerState(CmdId state_id, const uint8_t* payload,
-                                uint8_t len, const uint8_t src[6]) {
-    switch (state_id) {
-        case CmdId::REPORT_TEMP:
-            if (len >= 2) {
-                int16_t raw = (payload[0] << 8) | payload[1];
-                ESP_LOGI(TAG, "◆ Temp from ...%02X:%02X = %.1f°C",
-                         src[4], src[5], raw / 100.0f);
+static AckStatus onControllerCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                                     uint8_t len) {
+    (void)src_uid;
+    (void)function_code;
+    (void)params;
+    (void)len;
+    return AckStatus::NOT_SUPPORTED;
+}
+
+static uint8_t controllerStatus(uint8_t* out, uint8_t max) {
+    if (max < 2) {
+        return 0;
+    }
+    out[0] = static_cast<uint8_t>(DeviceDirectory::instance().count());
+    out[1] = static_cast<uint8_t>(DeviceDirectory::instance().onlineCount());
+    return 2;
+}
+
+/** Report anything a paired device tells us. */
+static void onPeerState(uint16_t src_uid, DeviceType type, uint8_t function_code,
+                        const uint8_t* params, uint8_t len) {
+    (void)function_code;
+
+    switch (type) {
+        case DeviceType::SENSOR:
+            if (len >= 8) {
+                ESP_LOGI(TAG, "0x%04X sensor: %.1f C  %.0f%%", src_uid, protoGetF32(params + 0),
+                         protoGetF32(params + 4));
             }
             break;
-        case CmdId::REPORT_ON_OFF:
-            if (len >= 1)
-                ESP_LOGI(TAG, "◆ Light ...%02X:%02X → %s",
-                         src[4], src[5], payload[0] ? "ON" : "OFF");
+
+        case DeviceType::LIGHT:
+            if (len >= 2) {
+                ESP_LOGI(TAG, "0x%04X light: %s %u%%", src_uid, params[0] ? "ON" : "OFF",
+                         params[1]);
+            }
             break;
-        case CmdId::REPORT_LEVEL:
-            if (len >= 1)
-                ESP_LOGI(TAG, "◆ Light ...%02X:%02X level=%d",
-                         src[4], src[5], payload[0]);
+
+        default:
+            ESP_LOGI(TAG, "0x%04X %s reported %u byte(s)", src_uid, deviceTypeName(type), len);
+            break;
+    }
+}
+
+/**
+ * Pair anything that asks.
+ *
+ * Fine for a bench with three boards on it and wrong for a real house, which
+ * is why the shipping controller waits for a button press instead.
+ */
+static void onPairCandidate(const PairCandidate& candidate) {
+    ESP_LOGI(TAG, "candidate: %s fw %u.%u, nonce 0x%08X", deviceTypeName(candidate.type),
+             static_cast<unsigned>(candidate.fw_version >> 8),
+             static_cast<unsigned>(candidate.fw_version & 0xFF),
+             static_cast<unsigned>(candidate.nonce));
+
+    const esp_err_t err = PairingManager::instance().accept(candidate.nonce);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "  paired");
+    } else {
+        ESP_LOGW(TAG, "  pairing failed: %s", esp_err_to_name(err));
+    }
+}
+
+static void onDirectoryEvent(DirectoryEvent event, const DeviceEntry& entry) {
+    switch (event) {
+        case DirectoryEvent::ADDED:
+            ESP_LOGI(TAG, ">>> ADDED  0x%04X %s", entry.uid, deviceTypeName(entry.type));
+            break;
+        case DirectoryEvent::ONLINE:
+            ESP_LOGI(TAG, ">>> ONLINE 0x%04X", entry.uid);
+            break;
+        case DirectoryEvent::OFFLINE:
+            ESP_LOGW(TAG, "<<< OFFLINE 0x%04X", entry.uid);
             break;
         default:
             break;
     }
 }
 
-static void onControllerAck(CmdId cmd, AckStatus status, uint16_t seq,
-                              const uint8_t src[6]) {
-    ESP_LOGI(TAG, "◆ ACK %s: %s (seq=%d) from ...%02X:%02X",
-             MessageProtocol::cmdName(cmd),
-             (status == AckStatus::OK) ? "OK" : "FAIL",
-             seq, src[4], src[5]);
-}
-
 #endif /* SYS_TEST_CONTROLLER */
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * MAIN
- * ═══════════════════════════════════════════════════════════════════════════ */
+/* ─── Main ───────────────────────────────────────────────────────────────── */
 
 extern "C" void app_main(void) {
-
-    /* ── NVS ───────────────────────────────────────────────────────── */
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(ret);
-
-    /* ── Identity ──────────────────────────────────────────────────── */
-    DeviceRole my_role;
-    const char* my_name;
+    DeviceRuntimeConfig cfg;
+    cfg.fw_version  = FW_VERSION;
+    cfg.hw_revision = HW_REVISION;
 
 #if defined(SYS_TEST_CONTROLLER)
-    my_role = DeviceRole::CONTROLLER;
-    my_name = "Controller";
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║  CONTROLLER — commands + queries          ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
+    ESP_LOGI(TAG, "== CONTROLLER: pairs and drives whatever it finds ==");
+    cfg.type       = DeviceType::MAIN_CONTROLLER;
+    cfg.on_command = onControllerCommand;
+    cfg.status     = controllerStatus;
 #elif defined(SYS_TEST_SENSOR)
-    my_role = DeviceRole::SENSOR;
-    my_name = "Temp Sensor";
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║  SENSOR — broadcasts temperature          ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
+    ESP_LOGI(TAG, "== SENSOR: reports climate ==");
+    cfg.type       = DeviceType::SENSOR;
+    cfg.on_command = onSensorCommand;
+    cfg.status     = sensorStatus;
 #else
-    my_role = DeviceRole::LIGHT;
-    my_name = "Kitchen Light";
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║  LIGHT — ON/OFF/LEVEL commands            ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
+    ESP_LOGI(TAG, "== LIGHT: ON/OFF/TOGGLE/SET_BRIGHTNESS ==");
+    initLed();
+    cfg.type        = DeviceType::LIGHT;
+    cfg.on_command  = onLightCommand;
+    cfg.status      = lightStatus;
+    cfg.on_identify = identifyLight;
 #endif
 
-    /* ── Config Store ──────────────────────────────────────────────── */
-    ConfigStore& cfg = ConfigStore::instance();
-    cfg.begin();
+    /* Brings up NVS, identity, the protocol, ESP-NOW, pairing and heartbeat. */
+    ESP_ERROR_CHECK(DeviceRuntime::instance().begin(cfg));
 
-    if (!cfg.getBool(ConfigKeys::CONFIGURED, false)) {
-        cfg.setString(ConfigKeys::DEVICE_NAME, my_name);
-        cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)my_role);
-        cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, 5000);
-        cfg.setBool(ConfigKeys::CONFIGURED, true);
+#if defined(SYS_TEST_CONTROLLER)
+    /* The controller assigns its own UID; nobody else is around to. */
+    DeviceIdentity& me = DeviceIdentity::instance();
+    if (me.uid() != UID_MAIN_CONTROLLER) {
+        me.setUid(UID_MAIN_CONTROLLER);
     }
 
-    char dev_name[32];
-    cfg.getString(ConfigKeys::DEVICE_NAME, dev_name, sizeof(dev_name), "Unnamed");
+    DeviceDirectory::instance().begin();
+    DeviceDirectory::instance().setEventCallback(onDirectoryEvent);
 
-    /* ── ESP-NOW ───────────────────────────────────────────────────── */
-    init_espnow();
+    PairingManager& pm = PairingManager::instance();
+    pm.begin();
+    pm.setCandidateCallback(onPairCandidate);
 
-    /* ── Device Registry ───────────────────────────────────────────── */
-    DeviceRegistry& reg = DeviceRegistry::instance();
-    DeviceIdentity me;
-    me.role = my_role;
-    me.transports = TRANSPORT_ESPNOW;
-    me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
-    me.setName(dev_name);
-
-    reg.setSelf(me);
-    reg.setEventCallback(onRegistryEvent);
-    reg.registerTransport(TRANSPORT_ESPNOW, espnow_broadcast);
-    reg.begin(5000, 30000);
-
-    /* ── Message Protocol ──────────────────────────────────────────── */
-    MessageProtocol& msg = MessageProtocol::instance();
-    msg.begin();
-    msg.registerTransport(TRANSPORT_ESPNOW, espnow_broadcast, espnow_unicast);
-
-#if defined(SYS_TEST_LIGHT)
-    initLED();
-    msg.setCommandHandler(onLightCommand);
-    msg.setQueryHandler(onLightQuery);
-#elif defined(SYS_TEST_SENSOR)
-    msg.setCommandHandler(onSensorCommand);
-    msg.setQueryHandler(onSensorQuery);
-#else
-    msg.setStateHandler(onControllerState);
-    msg.setAckHandler(onControllerAck);
+    Protocol& proto = Protocol::instance();
+    proto.setStateHandler(onPeerState);
+    proto.setPeerLookup([](uint16_t uid, PeerRoute& out) {
+        return DeviceDirectory::instance().route(uid, out);
+    });
+    proto.setAnnounceHandler(
+            [](const AnnouncementPacket& pkt, Transport via, const uint8_t* link_addr) {
+                PairingManager::instance().onAnnouncement(pkt, via, link_addr);
+            });
 #endif
 
-    ESP_LOGI(TAG, "System ready.\n");
+    ESP_LOGI(TAG, "ready, uid 0x%04X", DeviceIdentity::instance().uid());
 
-    /* ── Main Loop ─────────────────────────────────────────────────── */
     uint32_t tick = 0;
-
     while (true) {
-        vTaskDelay(pdMS_TO_TICKS(10000));
-        tick++;
+        /* Announce while unpaired, heartbeat once paired. */
+        DeviceRuntime::instance().tick();
+        vTaskDelay(pdMS_TO_TICKS(100));
 
-        ESP_LOGI(TAG, "── tick %lu │ %d online ──",
-                 (unsigned long)tick, reg.getOnlineCount());
+        if (++tick % (TICK_MS / 100) != 0) {
+            continue;
+        }
 
 #if defined(SYS_TEST_CONTROLLER)
-        const DeviceEntry* light = reg.findByRole(DeviceRole::LIGHT);
-        if (light && light->online) {
-            msg.sendCommand(light->mac, CmdId::TOGGLE);
-        }
-        if (tick % 2 == 0) {
-            const DeviceEntry* sensor = reg.findByRole(DeviceRole::SENSOR);
-            if (sensor && sensor->online) {
-                msg.sendQuery(sensor->mac, CmdId::GET_TEMPERATURE);
+        DeviceDirectory& dir = DeviceDirectory::instance();
+        dir.sweepStale();
+        PairingManager::instance().sweepExpired();
+
+        ESP_LOGI(TAG, "-- %u/%u online --", dir.onlineCount(), dir.count());
+
+        dir.forEach([](const DeviceEntry& dev) {
+            if (dev.type == DeviceType::LIGHT && dev.isOnline()) {
+                Protocol::instance().send(dev.uid, DeviceType::LIGHT,
+                                          static_cast<uint8_t>(FnLight::TOGGLE));
             }
-        }
+            return true;
+        });
 
 #elif defined(SYS_TEST_SENSOR)
-        sensor_temp += ((float)(esp_random() % 100) - 50) / 100.0f;
-        if (sensor_temp < 15.0f) sensor_temp = 15.0f;
-        if (sensor_temp > 35.0f) sensor_temp = 35.0f;
-        msg.reportTemperature(sensor_temp);
+        /* Drift the reading so the controller has something changing to show. */
+        sensor_temp += (static_cast<float>(esp_random() % 100) - 50.0f) / 100.0f;
+        if (sensor_temp < 15.0f) {
+            sensor_temp = 15.0f;
+        }
+        if (sensor_temp > 35.0f) {
+            sensor_temp = 35.0f;
+        }
+        DeviceRuntime::instance().notifyStateChanged();
+        ESP_LOGI(TAG, "temp %.1f C", sensor_temp);
 
 #else
-        ESP_LOGI(TAG, "Light: %s  Level: %d",
-                 light_state ? "ON" : "OFF", light_level);
+        ESP_LOGI(TAG, "light %s %u%%  uid 0x%04X", light_on ? "ON" : "OFF", light_level,
+                 DeviceIdentity::instance().uid());
 #endif
     }
 }

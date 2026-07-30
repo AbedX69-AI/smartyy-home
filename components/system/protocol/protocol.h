@@ -63,7 +63,7 @@
  *     proto.begin();
  *     proto.registerTransport(Transport::ESPNOW, espnowBroadcast, espnowUnicast);
  *     proto.setPeerLookup([](uint16_t uid, PeerRoute& out) {
- *         return DeviceRegistry::instance().route(uid, out);
+ *         return DeviceDirectory::instance().route(uid, out);
  *     });
  *     proto.setCommandHandler(onCommand);
  *

@@ -148,3 +148,21 @@ jobs:
           esp_idf_version: v5.3.2
           target: ${{ matrix.target }}
           path: devices/${{ matrix.device }}
+
+  # ── The on-hardware integration example ───────────────────────────
+  # Built here because nothing else references it, so it silently rotted
+  # against v1 until the v2 port. One role is enough to catch that; the other
+  # two share the same dependency closure.
+  example-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: idf.py build (system-test, CONTROLLER role)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.3.2
+          target: esp32
+          path: examples/ecosystem-testing/system-test
+          extra_docker_args: -e IDF_CI_BUILD=1
+        env:
+          EXTRA_CMAKE_ARGS: -DSYS_TEST_ROLE=CONTROLLER

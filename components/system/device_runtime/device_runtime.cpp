@@ -254,7 +254,7 @@ AckStatus DeviceRuntime::handleCommon(uint16_t src_uid, uint8_t function_code,
         }
 
         case FnCommon::PAIR_DEVICE: {
-            const AckStatus rc = PairingAgent::instance().handlePairCommand(params, len);
+            const AckStatus rc = PairingAgent::instance().handlePairCommand(src_uid, params, len);
             if (rc == AckStatus::OK) {
                 /* Newly paired: report at once so the controller does not wait
                  * a full heartbeat interval to see any state. */

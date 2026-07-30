@@ -76,8 +76,11 @@ CONFIG_NVS_ENCRYPTION=y   (works together with flash encryption)
 - **Encrypt ESP-NOW traffic.** ESP-NOW supports per-peer encryption (PMK + per-peer LMK).
   Turn it on so neighbours can't sniff/spoof device commands. (You already pass `lmk` in
   `esp_now_manager` peer setup — make sure encryption is actually enabled, not left null.)
-- **Authenticate pairing.** `auto_pair` should require a proof (shared install code / button
-  press window), not accept any device that announces itself.
+- **Authenticate pairing.** Partly done: `pairing` (v2) will not pair a device without an
+  explicit accept from the controller, and the PAIR button on the main controller is what
+  supplies it — so a device announcing itself is not enough. Still missing is a *proof*: the
+  nonce identifies a candidate but does not authenticate it, so anything in radio range during
+  the window can be accepted by mistake. Add a shared install code before shipping.
 
 ---
 

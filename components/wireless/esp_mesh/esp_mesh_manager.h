@@ -153,20 +153,18 @@
  * INTEGRATION WITH YOUR ECOSYSTEM
  * =============================================================================
  * 
- * This component plugs into your existing MessageProtocol:
+ * This component registers as a transport with the v2 Protocol, which owns
+ * the fallback chain:
  * 
  *     // In your main.cpp
- *     EspNowManager& espnow = EspNowManager::instance();
  *     EspMeshManager& mesh = EspMeshManager::instance();
- *     MessageProtocol& msg = MessageProtocol::instance();
- *     
- *     // Register both transports
- *     msg.registerTransport(TRANSPORT_ESPNOW, espnow_broadcast, espnow_unicast);
- *     msg.registerTransport(TRANSPORT_MESH, mesh_broadcast, mesh_unicast);
- *     
- *     // Send with fallback
- *     hybrid.sendWithFallback(dest_mac, data, len);
- *     // Tries ESP-NOW first, mesh if ESP-NOW fails
+ *     Protocol& proto = Protocol::instance();
+ * 
+ *     proto.registerTransport(Transport::WIFI, mesh_broadcast, mesh_unicast);
+ * 
+ *     // Protocol::send() walks the chain itself - ESP-NOW, then BLE, then
+ *     // WiFi/mesh - so callers never pick a transport.
+ *     proto.send(uid, DeviceType::LIGHT, (uint8_t)FnLight::ON);
  * 
  * 
  * =============================================================================

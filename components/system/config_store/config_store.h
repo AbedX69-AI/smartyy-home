@@ -51,7 +51,7 @@
  * 
  *     // Write settings
  *     cfg.setString("device_name", "Kitchen Light");
- *     cfg.setU8("device_role", (uint8_t)DeviceRole::LIGHT);
+ *     cfg.setU8("device_type", (uint8_t)DeviceType::LIGHT);
  *     cfg.setU8("group_id", 1);
  *     cfg.setBool("auto_on", true);
  *     cfg.setFloat("brightness_default", 0.75f);

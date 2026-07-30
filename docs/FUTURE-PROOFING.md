@@ -32,9 +32,11 @@ interop. Bake these in **now**:
 7. **Address headroom.** `uint16` UID = 65 k devices per fabric. Fine now; document it as a
    known ceiling so a future "site/fabric id" can extend it.
 
-> Note: the protocol layer (`message_protocol`) currently lives only in your Feb copy, not in
-> this June repo. Land it here **with these rules applied** before the first production run —
-> changing it after units ship is the expensive mistake this section exists to prevent.
+> Status: landed. The protocol layer is `components/system/protocol/` (v2), and the rules
+> above were applied while writing it rather than retrofitted — see `docs/protocol/PROTOCOL-V2.md`
+> for the wire format and `docs/architecture/decisions/` for why each choice was made. Point 7
+> (address headroom) is the one still open: `uint16` UID is documented as the ceiling, with no
+> site/fabric id to extend it.
 
 ---
 

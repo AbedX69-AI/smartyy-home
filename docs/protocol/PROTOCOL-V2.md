@@ -203,9 +203,10 @@ Upgrading means flashing every device and re-pairing. On a POC with a handful
 of nodes that is minutes of work; a translation layer would be permanent
 complexity to avoid it.
 
-Both stacks currently exist in the tree. `components/system/message_protocol/`
-(v1) and `components/system/device_registry/` (v1) are deleted once
-`devices/*/main.cpp` has been ported.
+v1 is gone. All six device firmwares are on v2, and the components that
+implemented v1 — `message_protocol`, `device_registry`, `room_registry`,
+`scene_engine`, `scheduler`, `auto_pair` and `provision_portal` — were deleted
+along with their host tests. Git history is the only place they still exist.
 
 ---
 

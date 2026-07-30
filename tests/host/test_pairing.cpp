@@ -373,11 +373,36 @@ static void test_device_accepts_a_pair_command_for_its_own_nonce(void) {
 
     uint8_t p[PAIR_PARAM_LEN];
     pairEncodeParams(p, 0x0150, 0x0300, mine);
-    TEST_ASSERT_EQUAL_INT((int)AckStatus::OK, (int)agent().handlePairCommand(p, sizeof(p)));
+    TEST_ASSERT_EQUAL_INT((int)AckStatus::OK,
+                          (int)agent().handlePairCommand(UID_MAIN_CONTROLLER, p, sizeof(p)));
 
     DeviceIdentity& me = DeviceIdentity::instance();
     TEST_ASSERT_EQUAL_UINT16(0x0150, me.uid());
     TEST_ASSERT_EQUAL_UINT16(0x0300, me.roomUid());
+}
+
+static void test_device_records_who_paired_it(void) {
+    /*
+     * A device with no room sends its heartbeat to the main controller. If it
+     * never learns that UID it broadcasts instead, and every node in range
+     * pays to receive and discard the beat.
+     */
+    agent().begin();
+    uint8_t p[PAIR_PARAM_LEN];
+    pairEncodeParams(p, 0x0151, UID_NONE, agent().nonce());
+    TEST_ASSERT_EQUAL_INT((int)AckStatus::OK, (int)agent().handlePairCommand(0x0007, p, sizeof(p)));
+    TEST_ASSERT_EQUAL_UINT16(0x0007, DeviceIdentity::instance().mainUid());
+}
+
+static void test_device_ignores_a_non_controller_as_main(void) {
+    /* Only a controller UID may claim to be in charge. */
+    agent().begin();
+    DeviceIdentity::instance().setMainUid(UID_NONE);
+
+    uint8_t p[PAIR_PARAM_LEN];
+    pairEncodeParams(p, 0x0152, UID_NONE, agent().nonce());
+    TEST_ASSERT_EQUAL_INT((int)AckStatus::OK, (int)agent().handlePairCommand(0x0400, p, sizeof(p)));
+    TEST_ASSERT_EQUAL_UINT16(UID_NONE, DeviceIdentity::instance().mainUid());
 }
 
 static void test_device_ignores_a_pair_command_for_another_nonce(void) {
@@ -392,7 +417,7 @@ static void test_device_ignores_a_pair_command_for_another_nonce(void) {
     uint8_t p[PAIR_PARAM_LEN];
     pairEncodeParams(p, 0x0199, UID_NONE, agent().nonce() ^ 0xFFFFFFFFu);
     TEST_ASSERT_EQUAL_INT((int)AckStatus::UNAUTHORISED,
-                          (int)agent().handlePairCommand(p, sizeof(p)));
+                          (int)agent().handlePairCommand(UID_MAIN_CONTROLLER, p, sizeof(p)));
     TEST_ASSERT_EQUAL_UINT16(before, DeviceIdentity::instance().uid());
 }
 
@@ -400,13 +425,15 @@ static void test_device_rejects_a_reserved_uid(void) {
     agent().begin();
     uint8_t p[PAIR_PARAM_LEN];
     pairEncodeParams(p, UID_BROADCAST, UID_NONE, agent().nonce());
-    TEST_ASSERT_EQUAL_INT((int)AckStatus::BAD_PARAMS, (int)agent().handlePairCommand(p, sizeof(p)));
+    TEST_ASSERT_EQUAL_INT((int)AckStatus::BAD_PARAMS,
+                          (int)agent().handlePairCommand(UID_MAIN_CONTROLLER, p, sizeof(p)));
 }
 
 static void test_device_rejects_a_short_pair_command(void) {
     agent().begin();
     uint8_t p[PAIR_PARAM_LEN] = {0};
-    TEST_ASSERT_EQUAL_INT((int)AckStatus::BAD_PARAMS, (int)agent().handlePairCommand(p, 4));
+    TEST_ASSERT_EQUAL_INT((int)AckStatus::BAD_PARAMS,
+                          (int)agent().handlePairCommand(UID_MAIN_CONTROLLER, p, 4));
 }
 
 /* ─── Runner ─────────────────────────────────────────────────────────────── */
@@ -436,6 +463,8 @@ int main(void) {
     RUN_TEST(test_reject_removes_without_pairing);
 
     RUN_TEST(test_device_accepts_a_pair_command_for_its_own_nonce);
+    RUN_TEST(test_device_records_who_paired_it);
+    RUN_TEST(test_device_ignores_a_non_controller_as_main);
     RUN_TEST(test_device_ignores_a_pair_command_for_another_nonce);
     RUN_TEST(test_device_rejects_a_reserved_uid);
     RUN_TEST(test_device_rejects_a_short_pair_command);

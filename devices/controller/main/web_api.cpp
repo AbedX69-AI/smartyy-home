@@ -15,17 +15,17 @@
 #include "esp_event.h"
 #include "esp_netif.h"
 
-static const char* TAG = "WebAPI";
+static const char* TAG       = "WebAPI";
 static httpd_handle_t server = nullptr;
 
 /* ── Constants ────────────────────────────────────────────────────────── */
 
-static constexpr uint8_t  LEVEL_MAX          = 255; /**< Max light brightness. */
-static constexpr uint8_t  AP_CHANNEL         = 1;   /**< AP channel (must match ESP-NOW). */
-static constexpr uint8_t  AP_MAX_CONNECTIONS = 4;   /**< Max simultaneous AP clients. */
-static constexpr uint16_t WEB_MAX_URI_HANDLERS = 10;  /**< URI handler slots. */
-static constexpr size_t   WEB_HTTPD_STACK_SIZE   = 8192; /**< HTTP server task stack. */
-static constexpr size_t   WPA2_MIN_PASS_LEN  = 8;   /**< Minimum WPA2 password length. */
+static constexpr int BRIGHTNESS_MAX            = 100;  /**< v2 brightness is a percentage. */
+static constexpr uint8_t AP_CHANNEL            = 1;    /**< AP channel (must match ESP-NOW). */
+static constexpr uint8_t AP_MAX_CONNECTIONS    = 4;    /**< Max simultaneous AP clients. */
+static constexpr uint16_t WEB_MAX_URI_HANDLERS = 10;   /**< URI handler slots. */
+static constexpr size_t WEB_HTTPD_STACK_SIZE   = 8192; /**< HTTP server task stack. */
+static constexpr size_t WPA2_MIN_PASS_LEN      = 8;    /**< Minimum WPA2 password length. */
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * HELPER: Simple JSON builder (no external dependency)
@@ -53,57 +53,82 @@ static esp_err_t handle_root(httpd_req_t* req) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+ * SHARED PLUMBING
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * @brief First online device of a given type.
+ *
+ * The REST API predates rooms and speaks in singulars - "the light", "the
+ * garage". That stays true for the built-in dashboard; anything that needs to
+ * address a specific device uses its UID via /api/devices.
+ *
+ * @return Its UID, or UID_BROADCAST if there is none online.
+ */
+static uint16_t firstOnlineOfType(DeviceType type) {
+    uint16_t found = UID_BROADCAST;
+    DeviceDirectory::instance().forEach([&](const DeviceEntry& d) {
+        if (d.type == type && d.isOnline()) {
+            found = d.uid;
+            return false;
+        }
+        return true;
+    });
+    return found;
+}
+
+/** @brief Send one command to a device found by type. */
+static bool sendToType(DeviceType type, uint8_t fn, const uint8_t* params = nullptr,
+                       uint8_t len = 0) {
+    const uint16_t uid = firstOnlineOfType(type);
+    if (!uidIsAssignable(uid)) {
+        return false;
+    }
+    return Protocol::instance().send(uid, type, fn, params, len) == ESP_OK;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
  * GET /api/devices → JSON device list
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * @brief Map a DeviceRole to a human-readable string.
- */
-static const char* roleStr(DeviceRole r) {
-    switch (r) {
-        case DeviceRole::CONTROLLER: return "Controller";
-        case DeviceRole::LIGHT:      return "Light";
-        case DeviceRole::SENSOR:     return "Sensor";
-        case DeviceRole::SWITCH:     return "Switch";
-        case DeviceRole::SOCKET:     return "Socket";
-        case DeviceRole::GATEWAY:    return "Gateway";
-        case DeviceRole::CAMERA:     return "Camera";
-        case DeviceRole::AUDIO:      return "Audio";
-        case DeviceRole::GARAGE:     return "Garage";
-        default:                     return "Unknown";
-    }
-}
-
-/**
- * @brief GET /api/devices — JSON list of registered devices.
+ * @brief GET /api/devices — JSON list of paired devices.
+ *
+ * Streamed in chunks rather than assembled in one buffer. The old version
+ * wrote into a fixed 1 KB array with `snprintf(buf + pos, sizeof(buf) - pos,
+ * ...)`; once pos passed 1024 that length argument underflowed (size_t) to a
+ * huge value and snprintf would happily write past the end. With v1's 32-device
+ * cap it stayed under the line by luck. v2 allows 256, so it would not have.
  */
 static esp_err_t handle_devices(httpd_req_t* req) {
-    DeviceRegistry& reg = DeviceRegistry::instance();
-    const DeviceEntry* devs[MAX_DEVICES];
-    uint8_t count = reg.getDevices(devs, MAX_DEVICES);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
 
-    /* Build JSON manually (no cJSON dependency) */
-    char buf[1024];
-    int pos = 0;
-    pos += snprintf(buf + pos, sizeof(buf) - pos, "{\"devices\":[");
+    httpd_resp_sendstr_chunk(req, "{\"devices\":[");
 
-    for (uint8_t i = 0; i < count; i++) {
-        if (i > 0) pos += snprintf(buf + pos, sizeof(buf) - pos, ",");
-        pos += snprintf(buf + pos, sizeof(buf) - pos,
-            "{\"name\":\"%s\",\"role\":\"%s\",\"online\":%s,"
-            "\"mac\":\"%02X:%02X:%02X:%02X:%02X:%02X\","
-            "\"fw\":\"%d.%d\",\"heartbeats\":%lu}",
-            devs[i]->name,
-            roleStr(devs[i]->role),
-            devs[i]->online ? "true" : "false",
-            devs[i]->mac[0], devs[i]->mac[1], devs[i]->mac[2],
-            devs[i]->mac[3], devs[i]->mac[4], devs[i]->mac[5],
-            devs[i]->fw_version >> 8, devs[i]->fw_version & 0xFF,
-            (unsigned long)devs[i]->heartbeat_count);
-    }
+    bool first = true;
+    DeviceDirectory::instance().forEach([&](const DeviceEntry& dev) {
+        char item[256];
+        const int n = snprintf(item, sizeof(item),
+                               "%s{\"uid\":%u,\"name\":\"%s\",\"type\":\"%s\",\"online\":%s,"
+                               "\"room\":%u,\"fw\":\"%u.%u\",\"transport\":\"%s\"}",
+                               first ? "" : ",", dev.uid, dev.name, deviceTypeName(dev.type),
+                               dev.isOnline() ? "true" : "false", dev.room_uid,
+                               static_cast<unsigned>(dev.fw_version >> 8),
+                               static_cast<unsigned>(dev.fw_version & 0xFF),
+                               transportName(dev.default_transport));
+        first       = false;
 
-    pos += snprintf(buf + pos, sizeof(buf) - pos, "]}");
-    return send_json(req, buf);
+        /* Truncated entries are dropped rather than sent malformed - a
+         * half-written object breaks the whole JSON document. */
+        if (n > 0 && static_cast<size_t>(n) < sizeof(item)) {
+            httpd_resp_sendstr_chunk(req, item);
+        }
+        return true;
+    });
+
+    httpd_resp_sendstr_chunk(req, "]}");
+    return httpd_resp_sendstr_chunk(req, nullptr); /* end of chunked response */
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -115,14 +140,12 @@ static esp_err_t handle_devices(httpd_req_t* req) {
  * @brief GET /api/light — cached light state.
  */
 static esp_err_t handle_light_get(httpd_req_t* req) {
-    const DeviceEntry* light = DeviceRegistry::instance().findByRole(DeviceRole::LIGHT);
-    char buf[128];
-    snprintf(buf, sizeof(buf),
-        "{\"on\":%s,\"level\":%d,\"name\":\"%s\",\"online\":%s}",
-        cached_light_on ? "true" : "false",
-        cached_light_level,
-        light ? light->name : "No light",
-        (light && light->online) ? "true" : "false");
+    const uint16_t uid       = firstOnlineOfType(DeviceType::LIGHT);
+    const DeviceEntry* light = DeviceDirectory::instance().find(uid);
+    char buf[160];
+    snprintf(buf, sizeof(buf), "{\"on\":%s,\"level\":%u,\"name\":\"%s\",\"online\":%s}",
+             cached_light_on ? "true" : "false", cached_light_level,
+             light ? light->name : "No light", light ? "true" : "false");
     return send_json(req, buf);
 }
 
@@ -131,35 +154,45 @@ static esp_err_t handle_light_get(httpd_req_t* req) {
  */
 static esp_err_t handle_light_post(httpd_req_t* req) {
     char body[128] = {};
-    int received = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (received <= 0) return send_json(req, "{\"error\":\"no body\"}");
+    int received   = httpd_req_recv(req, body, sizeof(body) - 1);
+    if (received <= 0)
+        return send_json(req, "{\"error\":\"no body\"}");
 
-    const DeviceEntry* light = DeviceRegistry::instance().findByRole(DeviceRole::LIGHT);
-    if (!light || !light->online) {
+    if (!uidIsAssignable(firstOnlineOfType(DeviceType::LIGHT))) {
         return send_json(req, "{\"error\":\"no light online\"}");
     }
 
-    MessageProtocol& msg = MessageProtocol::instance();
-
     /* Parse command (simple string search, no JSON parser needed) */
+    bool ok = false;
     if (strstr(body, "\"toggle\"")) {
-        msg.sendCommand(light->mac, CmdId::TOGGLE);
+        ok = sendToType(DeviceType::LIGHT, static_cast<uint8_t>(FnLight::TOGGLE));
     } else if (strstr(body, "\"on\"")) {
-        msg.sendCommand(light->mac, CmdId::ON);
+        ok = sendToType(DeviceType::LIGHT, static_cast<uint8_t>(FnLight::ON));
     } else if (strstr(body, "\"off\"")) {
-        msg.sendCommand(light->mac, CmdId::OFF);
+        ok = sendToType(DeviceType::LIGHT, static_cast<uint8_t>(FnLight::OFF));
     } else if (strstr(body, "\"level\"")) {
-        /* Extract value */
         char* vp = strstr(body, "\"value\"");
         if (vp) {
             int val = 0;
             sscanf(vp, "\"value\":%d", &val);
-            uint8_t level = (uint8_t)(val > LEVEL_MAX ? LEVEL_MAX : (val < 0 ? 0 : val));
-            msg.sendCommand(light->mac, CmdId::SET_LEVEL, &level, 1);
+            if (val < 0) {
+                val = 0;
+            }
+            if (val > BRIGHTNESS_MAX) {
+                val = BRIGHTNESS_MAX;
+            }
+            const uint8_t level = static_cast<uint8_t>(val);
+            ok = sendToType(DeviceType::LIGHT, static_cast<uint8_t>(FnLight::SET_BRIGHTNESS),
+                            &level, 1);
         }
+    } else {
+        return send_json(req, "{\"error\":\"unknown command\"}");
     }
 
-    return send_json(req, "{\"ok\":true}");
+    /* Report what actually happened. The old handler always claimed success,
+     * so a dashboard button looked like it worked even when the send failed on
+     * every transport. */
+    return send_json(req, ok ? "{\"ok\":true}" : "{\"error\":\"send failed\"}");
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -170,13 +203,12 @@ static esp_err_t handle_light_post(httpd_req_t* req) {
  * @brief GET /api/sensor — cached temperature/humidity readings.
  */
 static esp_err_t handle_sensor(httpd_req_t* req) {
-    const DeviceEntry* sensor = DeviceRegistry::instance().findByRole(DeviceRole::SENSOR);
-    char buf[128];
-    snprintf(buf, sizeof(buf),
-        "{\"temp\":%.1f,\"humidity\":%.1f,\"name\":\"%s\",\"online\":%s}",
-        cached_temp, cached_humidity,
-        sensor ? sensor->name : "No sensor",
-        (sensor && sensor->online) ? "true" : "false");
+    const uint16_t uid        = firstOnlineOfType(DeviceType::SENSOR);
+    const DeviceEntry* sensor = DeviceDirectory::instance().find(uid);
+    char buf[160];
+    snprintf(buf, sizeof(buf), "{\"temp\":%.1f,\"humidity\":%.1f,\"name\":\"%s\",\"online\":%s}",
+             cached_temp, cached_humidity, sensor ? sensor->name : "No sensor",
+             sensor ? "true" : "false");
     return send_json(req, buf);
 }
 
@@ -191,22 +223,22 @@ static esp_err_t handle_garage_post(httpd_req_t* req) {
     char body[64] = {};
     httpd_req_recv(req, body, sizeof(body) - 1);
 
-    const DeviceEntry* garage = DeviceRegistry::instance().findByRole(DeviceRole::GARAGE);
-    if (!garage || !garage->online) {
+    if (!uidIsAssignable(firstOnlineOfType(DeviceType::GARAGE_DOOR))) {
         return send_json(req, "{\"error\":\"no garage online\"}");
     }
 
-    MessageProtocol& msg = MessageProtocol::instance();
-
+    bool ok = false;
     if (strstr(body, "\"open\"")) {
-        msg.sendCommand(garage->mac, CmdId::GARAGE_OPEN);
+        ok = sendToType(DeviceType::GARAGE_DOOR, static_cast<uint8_t>(FnGarage::OPEN));
     } else if (strstr(body, "\"close\"")) {
-        msg.sendCommand(garage->mac, CmdId::GARAGE_CLOSE);
+        ok = sendToType(DeviceType::GARAGE_DOOR, static_cast<uint8_t>(FnGarage::CLOSE));
     } else if (strstr(body, "\"stop\"")) {
-        msg.sendCommand(garage->mac, CmdId::GARAGE_STOP);
+        ok = sendToType(DeviceType::GARAGE_DOOR, static_cast<uint8_t>(FnGarage::STOP));
+    } else {
+        return send_json(req, "{\"error\":\"unknown command\"}");
     }
 
-    return send_json(req, "{\"ok\":true}");
+    return send_json(req, ok ? "{\"ok\":true}" : "{\"error\":\"send failed\"}");
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -231,7 +263,7 @@ esp_err_t web_api_start(const char* ssid, const char* password) {
     } else {
         ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
     }
-    ap_cfg.ap.channel = AP_CHANNEL;
+    ap_cfg.ap.channel        = AP_CHANNEL;
     ap_cfg.ap.max_connection = AP_MAX_CONNECTIONS;
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
@@ -242,25 +274,23 @@ esp_err_t web_api_start(const char* ssid, const char* password) {
     ESP_LOGI(TAG, "WiFi AP started: \"%s\" (192.168.4.1)", ssid);
 
     /* ── HTTP Server ───────────────────────────────────────────────── */
-    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    httpd_config_t config   = HTTPD_DEFAULT_CONFIG();
     config.max_uri_handlers = WEB_MAX_URI_HANDLERS;
-    config.stack_size = WEB_HTTPD_STACK_SIZE;
+    config.stack_size       = WEB_HTTPD_STACK_SIZE;
 
     ESP_ERROR_CHECK(httpd_start(&server, &config));
 
     /* Register routes */
-    httpd_uri_t uri_root = { .uri = "/", .method = HTTP_GET,
-                              .handler = handle_root };
-    httpd_uri_t uri_devices = { .uri = "/api/devices", .method = HTTP_GET,
-                                 .handler = handle_devices };
-    httpd_uri_t uri_light_get = { .uri = "/api/light", .method = HTTP_GET,
-                                   .handler = handle_light_get };
-    httpd_uri_t uri_light_post = { .uri = "/api/light", .method = HTTP_POST,
-                                    .handler = handle_light_post };
-    httpd_uri_t uri_sensor = { .uri = "/api/sensor", .method = HTTP_GET,
-                                .handler = handle_sensor };
-    httpd_uri_t uri_garage = { .uri = "/api/garage", .method = HTTP_POST,
-                                .handler = handle_garage_post };
+    httpd_uri_t uri_root    = {.uri = "/", .method = HTTP_GET, .handler = handle_root};
+    httpd_uri_t uri_devices = {
+            .uri = "/api/devices", .method = HTTP_GET, .handler = handle_devices};
+    httpd_uri_t uri_light_get = {
+            .uri = "/api/light", .method = HTTP_GET, .handler = handle_light_get};
+    httpd_uri_t uri_light_post = {
+            .uri = "/api/light", .method = HTTP_POST, .handler = handle_light_post};
+    httpd_uri_t uri_sensor = {.uri = "/api/sensor", .method = HTTP_GET, .handler = handle_sensor};
+    httpd_uri_t uri_garage = {
+            .uri = "/api/garage", .method = HTTP_POST, .handler = handle_garage_post};
 
     httpd_register_uri_handler(server, &uri_root);
     httpd_register_uri_handler(server, &uri_devices);

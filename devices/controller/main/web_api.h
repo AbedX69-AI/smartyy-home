@@ -24,14 +24,14 @@
 
 #include "esp_err.h"
 #include "esp_http_server.h"
-#include "device_registry.h"
-#include "message_protocol.h"
+#include "device_directory.h"
+#include "protocol.h"
 
 /* External state references (set by main.cpp) */
-extern bool     cached_light_on;
-extern uint8_t  cached_light_level;
-extern float    cached_temp;
-extern float    cached_humidity;
+extern bool cached_light_on;
+extern uint8_t cached_light_level;
+extern float cached_temp;
+extern float cached_humidity;
 
 /**
  * @brief Start WiFi AP + HTTP server with REST API.
@@ -45,4 +45,4 @@ esp_err_t web_api_start(const char* ssid, const char* password);
 /** @brief Stop the HTTP server */
 void web_api_stop();
 
-#endif // WEB_API_H
+#endif  // WEB_API_H

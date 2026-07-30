@@ -94,9 +94,9 @@
 #include <cstdint>
 #include "esp_err.h"
 #include "lvgl.h"
-#include "device_registry.h"
 #include "config_store.h"
-#include "room_registry.h"
+#include "device_directory.h"
+#include "room_directory.h"
 
 /* ─── Wizard State ───────────────────────────────────────────────────────── */
 
@@ -111,14 +111,14 @@ enum class WizardStep : uint8_t {
 
 /* ─── Completion callback ────────────────────────────────────────────────── */
 
-using WizardDoneCb = void(*)(void);
+using WizardDoneCb = void (*)(void);
 
 /* ─── Main Class ─────────────────────────────────────────────────────────── */
 
 class SetupWizard {
 public:
     static SetupWizard& instance();
-    SetupWizard(const SetupWizard&) = delete;
+    SetupWizard(const SetupWizard&)            = delete;
     SetupWizard& operator=(const SetupWizard&) = delete;
 
     /**
@@ -162,9 +162,9 @@ private:
     static void onFinishBtn(lv_event_t* e);
     static void onAddRoomBtn(lv_event_t* e);
 
-    WizardStep      _step;
-    WizardDoneCb    _done_cb;
-    lv_obj_t*       _screen;
+    WizardStep _step;
+    WizardDoneCb _done_cb;
+    lv_obj_t* _screen;
 
     /* Network config (captured in step 2) */
     char _ssid[32];
@@ -172,9 +172,9 @@ private:
 
     /* Device naming (captured in step 4) */
     struct DeviceNameEntry {
-        uint8_t mac[6];
-        char name[DEVICE_NAME_LEN];
-        DeviceRole role;
+        uint16_t uid;
+        char name[REGISTRY_NAME_LEN];
+        DeviceType type;
         bool active;
     };
     static const uint8_t MAX_WIZARD_DEVICES = 8;
@@ -182,13 +182,13 @@ private:
     uint8_t _device_count;
 
     /* Room creation (captured in step 5) */
-    struct RoomEntry {
+    struct WizardRoom {
         char name[ROOM_NAME_LEN];
         bool device_assigned[MAX_WIZARD_DEVICES];
         bool active;
     };
     static const uint8_t MAX_WIZARD_ROOMS = 4;
-    RoomEntry _wizard_rooms[MAX_WIZARD_ROOMS];
+    WizardRoom _wizard_rooms[MAX_WIZARD_ROOMS];
     uint8_t _room_count;
 
     /* LVGL refs for text input */
@@ -200,4 +200,4 @@ private:
     lv_obj_t* _keyboard;
 };
 
-#endif // SETUP_WIZARD_H
+#endif  // SETUP_WIZARD_H

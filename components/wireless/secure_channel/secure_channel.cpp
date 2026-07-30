@@ -1,5 +1,5 @@
 /*
- * secure_channel.cpp — AES-256-GCM authenticated encryption for MessageProtocol.
+ * secure_channel.cpp — AES-256-GCM authenticated encryption for the v2 protocol.
  * See secure_channel.h for the design and wire format.
  */
 #include "secure_channel.h"

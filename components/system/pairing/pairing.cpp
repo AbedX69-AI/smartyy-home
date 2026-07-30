@@ -90,7 +90,7 @@ void PairingAgent::update() {
     ESP_LOGD(TAG, "announced (nonce 0x%08X)", static_cast<unsigned>(_nonce));
 }
 
-AckStatus PairingAgent::handlePairCommand(const uint8_t* params, uint8_t len) {
+AckStatus PairingAgent::handlePairCommand(uint16_t src_uid, const uint8_t* params, uint8_t len) {
     uint16_t uid      = UID_BROADCAST;
     uint16_t room_uid = UID_NONE;
     uint32_t nonce    = 0;
@@ -123,7 +123,16 @@ AckStatus PairingAgent::handlePairCommand(const uint8_t* params, uint8_t len) {
     }
     me.setRoomUid(room_uid);
 
-    ESP_LOGI(TAG, "paired: uid=0x%04X room=0x%04X", uid, room_uid);
+    /*
+     * Remember who paired us. Without this a device with no room has no
+     * heartbeat destination and falls back to broadcast, which every node in
+     * range then has to receive and discard.
+     */
+    if (uidIsController(src_uid)) {
+        me.setMainUid(src_uid);
+    }
+
+    ESP_LOGI(TAG, "paired: uid=0x%04X room=0x%04X main=0x%04X", uid, room_uid, me.mainUid());
     return AckStatus::OK;
 }
 
