@@ -3,7 +3,10 @@
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr
+from sqlalchemy import Index
 from sqlmodel import Field, SQLModel
+
+from .clock import utcnow
 
 
 # ----------------------------- DB tables -----------------------------
@@ -12,7 +15,7 @@ class User(SQLModel, table=True):
     email: str = Field(index=True, unique=True)
     hashed_password: str
     is_admin: bool = False
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class Device(SQLModel, table=True):
@@ -23,12 +26,12 @@ class Device(SQLModel, table=True):
     room: str = ""
     owner_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     claim_code: str = Field(index=True)  # printed on the device / QR for pairing
-    device_key: str  # secret the device uses to authenticate
+    device_key: str  # SHA-256 of the device's secret, never the secret itself
     fw_version: str = "0.0.0"
     hw_revision: str = "A"
     online: bool = False
     last_seen: datetime | None = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class GuestGrant(SQLModel, table=True):
@@ -38,7 +41,7 @@ class GuestGrant(SQLModel, table=True):
     label: str = ""  # e.g. "Dog sitter"
     device_uids: str = ""  # comma-separated allowed uids
     expires_at: datetime
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class PushToken(SQLModel, table=True):
@@ -46,15 +49,24 @@ class PushToken(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", index=True)
     expo_token: str = Field(index=True, unique=True)
     platform: str = ""  # "ios" | "android"
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 class Telemetry(SQLModel, table=True):
+    """A single reading. This is the table that actually grows.
+
+    Every read of it filters on device_uid and orders by ts descending, so the
+    composite index is what that query needs — with only the two separate
+    single-column indexes the planner picks one and sorts the rest by hand.
+    """
+
+    __table_args__ = (Index("ix_telemetry_device_ts", "device_uid", "ts"),)
+
     id: int | None = Field(default=None, primary_key=True)
     device_uid: str = Field(index=True)
     metric: str  # "temperature", "co2", "occupancy", ...
     value: float
-    ts: datetime = Field(default_factory=datetime.utcnow, index=True)
+    ts: datetime = Field(default_factory=utcnow, index=True)
 
 
 class Firmware(SQLModel, table=True):
@@ -64,7 +76,7 @@ class Firmware(SQLModel, table=True):
     filename: str
     min_compatible: str = "0.0.0"  # future-proofing: oldest interop version
     notes: str = ""
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
 
 
 # --------------------------- API schemas -----------------------------

@@ -8,6 +8,7 @@ Docs: http://localhost:8000/docs
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -26,6 +27,9 @@ log = logging.getLogger("smartyy")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    # Was a side effect of importing the ota router, which meant importing the
+    # app for any reason - a test, a script - created a directory.
+    os.makedirs(settings.FIRMWARE_DIR, exist_ok=True)
     if settings.is_dev_secret:
         log.warning("Using the DEV secret key. Set SMARTYY_SECRET_KEY in production!")
     if settings.is_dev_provision_key:

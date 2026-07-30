@@ -6,15 +6,16 @@ as the credential; the grant auto-expires. Owners can list and revoke codes.
 """
 
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
+from ..clock import utcnow
 from ..database import get_session
 from ..models import Device, GuestCommandIn, GuestCreate, GuestGrant, GuestOut, User
 from ..security import get_current_user
-from ..state import pending_commands, ws_manager
+from ..state import queue_command, ws_manager
 
 router = APIRouter(prefix="/guests", tags=["guests"])
 
@@ -45,7 +46,7 @@ def create_grant(
         code=secrets.token_urlsafe(6),
         label=body.label,
         device_uids=",".join(body.device_uids),
-        expires_at=datetime.utcnow() + timedelta(hours=hours),
+        expires_at=utcnow() + timedelta(hours=hours),
     )
     session.add(grant)
     session.commit()
@@ -56,7 +57,7 @@ def create_grant(
 @router.get("", response_model=list[GuestOut])
 def list_grants(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     """List the caller's active (non-expired) grants."""
-    now = datetime.utcnow()
+    now = utcnow()
     rows = session.exec(select(GuestGrant).where(GuestGrant.owner_id == user.id)).all()
     return [_to_out(g) for g in rows if g.expires_at > now]
 
@@ -76,7 +77,7 @@ def _valid_grant(code: str, session: Session) -> GuestGrant:
     g = session.exec(select(GuestGrant).where(GuestGrant.code == code)).first()
     if not g:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid code")
-    if g.expires_at <= datetime.utcnow():
+    if g.expires_at <= utcnow():
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Code expired")
     return g
 
@@ -95,6 +96,9 @@ async def guest_command(code: str, body: GuestCommandIn, session: Session = Depe
     allowed = {u for u in g.device_uids.split(",") if u}
     if body.uid not in allowed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Device not in this grant")
-    pending_commands[body.uid].append({"cmd": body.cmd, "params": body.params})
-    await ws_manager.broadcast({"type": "command_queued", "uid": body.uid, "cmd": body.cmd})
-    return {"queued": True, "pending": len(pending_commands[body.uid])}
+    depth = queue_command(body.uid, {"cmd": body.cmd, "params": body.params})
+    # The grant's owner is the one entitled to see their device being driven.
+    await ws_manager.send_to_user(
+        g.owner_id, {"type": "command_queued", "uid": body.uid, "cmd": body.cmd}
+    )
+    return {"queued": True, "pending": depth}

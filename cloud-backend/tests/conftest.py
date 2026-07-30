@@ -44,9 +44,11 @@ def client(engine):
 
     app.dependency_overrides[get_session] = _session_override
     state.pending_commands.clear()
+    state.ws_manager.clear()
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+    state.ws_manager.clear()
 
 
 @pytest.fixture()

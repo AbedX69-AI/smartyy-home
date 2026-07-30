@@ -19,11 +19,12 @@ from ..models import (
 from ..security import (
     get_current_device,
     get_current_user,
+    hash_device_key,
     new_claim_code,
     new_secret,
     require_provision_key,
 )
-from ..state import pending_commands, ws_manager
+from ..state import pending_commands, queue_command, ws_manager
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -42,17 +43,20 @@ def provision(body: ProvisionIn, session: Session = Depends(get_session)):
     """Manufacturing step: mint a device identity + secret. Requires the
     X-Provision-Key header (shared manufacturing secret). The device_key is
     returned ONCE here and flashed into the unit (never stored in plaintext app-side)."""
+    # The plaintext key exists only in this function and in the response. Only
+    # its hash is persisted, so this is the one and only chance to read it.
+    device_key = new_secret()
     dev = Device(
         uid=_uid(),
         device_type=body.device_type,
         hw_revision=body.hw_revision,
         claim_code=new_claim_code(),
-        device_key=new_secret(),
+        device_key=hash_device_key(device_key),
     )
     session.add(dev)
     session.commit()
     session.refresh(dev)
-    return ProvisionOut(uid=dev.uid, claim_code=dev.claim_code, device_key=dev.device_key)
+    return ProvisionOut(uid=dev.uid, claim_code=dev.claim_code, device_key=device_key)
 
 
 @router.post("/claim", response_model=DeviceOut)
@@ -123,9 +127,9 @@ async def send_command(
     """Queue a command for the device (remote-control path). When on the same
     LAN the app talks to the device directly; this is the away-from-home relay."""
     _owned(uid, user, session)
-    pending_commands[uid].append({"cmd": body.cmd, "params": body.params})
-    await ws_manager.broadcast({"type": "command_queued", "uid": uid, "cmd": body.cmd})
-    return {"queued": True, "pending": len(pending_commands[uid])}
+    depth = queue_command(uid, {"cmd": body.cmd, "params": body.params})
+    await ws_manager.send_to_user(user.id, {"type": "command_queued", "uid": uid, "cmd": body.cmd})
+    return {"queued": True, "pending": depth}
 
 
 @router.get("/{uid}/pending")

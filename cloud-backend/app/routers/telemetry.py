@@ -1,10 +1,9 @@
 """Telemetry: devices push readings (device-auth); app reads history (user-auth)."""
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
+from ..clock import utcnow
 from ..database import get_session
 from ..models import Device, Telemetry, TelemetryIn, User
 from ..security import get_current_device, get_current_user
@@ -20,7 +19,7 @@ async def push_telemetry(
     session: Session = Depends(get_session),
 ):
     """Called by the device with its X-Device-Uid / X-Device-Key headers."""
-    now = datetime.utcnow()
+    now = utcnow()
     for metric, value in body.readings.items():
         try:
             v = float(value)
@@ -33,8 +32,11 @@ async def push_telemetry(
         device.fw_version = body.fw_version
     session.add(device)
     session.commit()
-    await ws_manager.broadcast(
-        {"type": "telemetry", "uid": device.uid, "readings": body.readings, "ts": now.isoformat()}
+    # To the owner only. Broadcasting this put every household's readings on
+    # every open socket.
+    await ws_manager.send_to_user(
+        device.owner_id,
+        {"type": "telemetry", "uid": device.uid, "readings": body.readings, "ts": now.isoformat()},
     )
     return {"ok": True}
 

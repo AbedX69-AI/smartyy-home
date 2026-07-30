@@ -139,11 +139,11 @@ npm --prefix admin-panel test   # admin panel
 node phone-app/scripts/parse-check.js
 ```
 
-| Suite                 | Count | Covers                                                                           |
-| --------------------- | ----- | -------------------------------------------------------------------------------- |
-| `tests/host`          | 95    | Protocol v2 wire format, transport fallback, UID registries, scenes, v1 protocol |
-| `cloud-backend/tests` | 70    | Auth, devices, telemetry, OTA, push, guests, WebSocket, fleet                    |
-| `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                           |
+| Suite                 | Count | Covers                                                                                      |
+| --------------------- | ----- | ------------------------------------------------------------------------------------------- |
+| `tests/host`          | 211   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation     |
+| `cloud-backend/tests` | 91    | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device-key storage, fleet |
+| `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                                      |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -197,18 +197,27 @@ See [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 
 Being honest about these is more useful than a green checklist:
 
-- **Protocol v2 is built but not yet wired into the device firmwares.** The
-  protocol, registries and tests are done and passing; `devices/*/main.cpp`
-  still uses v1. Until that port lands, both protocol stacks exist in the tree.
 - **Not compile-verified locally.** There is no ESP-IDF toolchain in the
   development sandbox, so firmware correctness rests on the host test suite and
   a syntax check against real IDF headers. The real `idf.py build` runs in
   GitHub Actions.
+- **MQTT and HomeKit bridges are designed, not built.** The controller has an
+  MQTT bridge to Home Assistant; the HomeKit side is a plan only — see
+  [`docs/planning/REDESIGN-PLAN.md`](docs/planning/REDESIGN-PLAN.md).
+- **Pairing is confirmed, not authenticated.** A device must be accepted by a
+  button press on the controller, so it cannot pair itself. But the nonce only
+  identifies a candidate — it does not prove anything — so anything in radio
+  range during the window can be accepted by mistake. A shared install code is
+  the fix; see [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **`devices/intercom/` is empty.**
-- **Room modes, MQTT and HomeKit bridges are designed, not built** — see
-  [`docs/planning/REDESIGN-PLAN.md`](docs/planning/REDESIGN-PLAN.md).
+- **The cloud backend has no migrations.** Schema comes from
+  `SQLModel.create_all`, so a column change means recreating the database.
+  Fine for a POC, not for anything with real users.
+- **In-memory server state.** Command queues and socket registries live in the
+  process, so the backend runs as a single worker. Redis or a broker is the
+  answer before scaling out.
 
 ---
 

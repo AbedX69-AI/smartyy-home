@@ -37,7 +37,7 @@ pytest -q                     # runs the end-to-end smoke test
 | Control   | `POST /devices/{uid}/command` (app, relay), `GET /devices/{uid}/pending` (device pulls)                          |
 | Telemetry | `POST /telemetry` (device push), `GET /devices/{uid}/telemetry` (app history)                                    |
 | OTA       | `POST /ota/{type}` (upload), `GET /ota/{type}/manifest.json`, `GET /ota/{type}/{file}`                           |
-| Realtime  | `WS /ws/app` (live telemetry + command events)                                                                   |
+| Realtime  | `WS /ws/app?token=<jwt>` (live telemetry + command events, owner-scoped)                                         |
 
 ## Auth model
 
@@ -45,7 +45,13 @@ pytest -q                     # runs the end-to-end smoke test
 - **Devices** authenticate with two headers: `X-Device-Uid` and `X-Device-Key`. The
   `device_key` is minted once at `POST /devices/provision` and flashed into the unit — it is
   never exposed to the app. (This realises the "per-device secret" rule from
-  `docs/FUTURE-PROOFING.md`.)
+  `docs/FUTURE-PROOFING.md`.) Only its SHA-256 is stored, so a dump of the `device` table is
+  not a set of working credentials. SHA-256 rather than bcrypt on purpose: the key is 192
+  random bits, so a slow KDF buys nothing and would cost ~100 ms on every telemetry POST.
+- **The realtime socket** authenticates too. `WS /ws/app` requires `?token=<jwt>` — a
+  handshake cannot carry an `Authorization` header — and closes with 1008 without one. Every
+  push is addressed to the user who owns the device it concerns; there is no broadcast.
+  Serve it as `wss://` in production or the token ends up in proxy access logs.
 
 ## How the device lifecycle works
 

@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from ..clock import utcnow
 from ..database import get_session
 from ..models import Device, Telemetry, User
 from ..security import require_fleet_key
@@ -157,7 +158,7 @@ def device_health(uid: str, session: Session = Depends(get_session)):
         # something wrong, and an empty health record reads better than an error.
         return FleetHealth(uid=uid, online=False, readings_24h=0, metrics=[])
 
-    since = datetime.utcnow() - timedelta(hours=24)
+    since = utcnow() - timedelta(hours=24)
     recent = session.exec(
         select(Telemetry).where(Telemetry.device_uid == uid).where(Telemetry.ts >= since)
     ).all()

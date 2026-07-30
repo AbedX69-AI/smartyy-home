@@ -54,10 +54,11 @@ def test_list_and_revoke(client, auth, claimed_device):
 
 
 def test_expired_grant_rejected(client, auth, claimed_device, engine):
-    from datetime import datetime, timedelta
+    from datetime import timedelta
 
     from sqlmodel import Session, select
 
+    from app.clock import utcnow
     from app.models import GuestGrant
 
     uid = claimed_device["uid"]
@@ -65,7 +66,7 @@ def test_expired_grant_rejected(client, auth, claimed_device, engine):
     # force-expire it
     with Session(engine) as s:
         g = s.exec(select(GuestGrant).where(GuestGrant.code == code)).first()
-        g.expires_at = datetime.utcnow() - timedelta(hours=1)
+        g.expires_at = utcnow() - timedelta(hours=1)
         s.add(g)
         s.commit()
     r = client.post(f"/guests/{code}/command", json={"uid": uid, "cmd": "ON"})
