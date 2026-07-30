@@ -45,6 +45,9 @@ bool modeTypeIsControllable(DeviceType type) {
          * a mode would store a target that can never be commanded. */
         case DeviceType::SENSOR:
         case DeviceType::CAMERA:
+        /* A doorbell reports and is answered; there is no target state a mode
+         * could restore it to. Muting the chime is a setting, not a scene. */
+        case DeviceType::DOORBELL:
         case DeviceType::SPEAKER:
         case DeviceType::ROOM_CONTROLLER:
         case DeviceType::MAIN_CONTROLLER:

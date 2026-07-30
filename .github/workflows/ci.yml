@@ -131,7 +131,8 @@ jobs:
         run: make
 
   # ── Firmware compile check — real idf.py build per device ─────────
-  # devices/intercom is excluded: the folder exists but has no source yet.
+  # All seven devices build here. intercom pulls espressif/esp32-camera from
+  # the component registry via its idf_component.yml.
   firmware-build:
     runs-on: ubuntu-latest
     strategy:
@@ -150,6 +151,8 @@ jobs:
             target: esp32
           - device: smart-socket
             target: esp32
+          - device: intercom
+            target: esp32s3
     steps:
       - uses: actions/checkout@v4
       - name: idf.py build (${{ matrix.device }} → ${{ matrix.target }})

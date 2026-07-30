@@ -1,7 +1,7 @@
 # Smartyy Home
 
 A DIY smart-home ecosystem built from scratch on ESP32: a custom wireless
-protocol, six device firmwares, a cloud API, a phone app, and an ops panel.
+protocol, seven device firmwares, a cloud API, a phone app, and an ops panel.
 
 **Status: proof of concept.** It works and it is tested, but it is not a
 product — no certification, no manufacturing, no warranty. The priorities are
@@ -14,7 +14,7 @@ product — no certification, no manufacturing, no warranty. The priorities are
 | Piece            | Language            | State                                                                     |
 | ---------------- | ------------------- | ------------------------------------------------------------------------- |
 | `components/`    | C++ / ESP-IDF       | 35 reusable modules — hardware drivers, wireless stacks, system services  |
-| `devices/`       | C++ / ESP-IDF       | 6 buildable firmwares (see below)                                         |
+| `devices/`       | C++ / ESP-IDF       | 7 buildable firmwares (see below)                                         |
 | `cloud-backend/` | Python / FastAPI    | Device + app API: auth, claiming, telemetry, OTA, WebSocket, guest access |
 | `admin-panel/`   | Node / Express      | Internal ops tool: customers, installations, support tickets              |
 | `phone-app/`     | React Native / Expo | Login, pairing, room control, scenes, energy, sharing, OTA                |
@@ -34,9 +34,11 @@ Roughly 47k lines of firmware, 2k of Python, 3k of app JavaScript.
 | `smart-socket`    | ESP32    | Switched outlet                                       |
 | `garage-door`     | ESP32    | Door control with position sensing                    |
 | `sensor-node`     | ESP32    | Temperature, humidity, motion, light                  |
+| `intercom`        | ESP32-S3 | Doorbell: camera, two-way audio, door strike          |
 
-`devices/intercom/` is an empty placeholder — there is no firmware for it yet,
-only test harnesses in `examples/intercom-tests/`.
+All seven build. The intercom is the newest and the least proven: its button
+and motion logic have host tests, but the camera, streaming and audio have
+never been compiled or heard.
 
 ---
 
@@ -141,7 +143,7 @@ node phone-app/scripts/parse-check.js
 
 | Suite                 | Count | Covers                                                                                                         |
 | --------------------- | ----- | -------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 211   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation                        |
+| `tests/host`          | 235   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion      |
 | `cloud-backend/tests` | 105   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, fleet |
 | `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                                                         |
 
@@ -173,6 +175,7 @@ without hardware.
 | SK6812 / WS2812B addressable LEDs, MOSFET + PWM dimming      | smart-light                 |
 | Relays                                                       | smart-socket, garage-door   |
 | SX1262 LoRa                                                  | long-range links            |
+| OV2640 camera, INMP441 mic, door strike relay                | intercom                    |
 
 Enclosure STLs live in `../3d models/`.
 
@@ -213,7 +216,6 @@ Being honest about these is more useful than a green checklist:
   the fix; see [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
-- **`devices/intercom/` is empty.**
 - **Redis is untested against a real server.** The shared-state backend that
   lets the API run multiple workers is covered by `fakeredis`, which implements
   the lists and pub/sub it uses but is not the real thing. Worth one run

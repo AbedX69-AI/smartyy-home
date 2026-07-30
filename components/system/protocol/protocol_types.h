@@ -113,6 +113,7 @@ enum class DeviceType : uint8_t {
     FAN             = 0x0B,
     HEATER          = 0x0C,
     HUMIDIFIER      = 0x0D,
+    DOORBELL        = 0x0E,
     ROOM_CONTROLLER = 0xFE,
     MAIN_CONTROLLER = 0xFF,
 };
@@ -247,6 +248,31 @@ enum class FnFan : uint8_t {
     SET_SPEED = 0x03,  ///< params[0] = 0-100 (%)
 };
 
+/** DOORBELL (0x0E) — the outdoor intercom unit. */
+enum class FnDoorbell : uint8_t {
+    /* Controller -> doorbell */
+    STREAM_ON    = 0x01,  ///< Start the MJPEG stream.
+    STREAM_OFF   = 0x02,
+    SNAPSHOT     = 0x03,  ///< Capture one still.
+    ANSWER       = 0x04,  ///< Someone picked up: open the talk path.
+    HANG_UP      = 0x05,
+    RELEASE_DOOR = 0x06,  ///< Energise the strike. params[0..1] = ms LE.
+    SET_CHIME    = 0x07,  ///< params[0] = 0 (mute) or 1 (chime).
+
+    /* Doorbell -> controller (unsolicited) */
+    REPORT_RING   = 0x10,  ///< params[0] = press count this session
+    REPORT_MOTION = 0x11,  ///< params[0] = 0/1
+};
+/*
+ * STATE_RESPONSE payload (6B):
+ *   [0] ringing 0/1
+ *   [1] streaming 0/1
+ *   [2] motion 0/1
+ *   [3] door released 0/1
+ *   [4] chime enabled 0/1
+ *   [5] talk path open 0/1
+ */
+
 /** ROOM_CONTROLLER (0xFE) / MAIN_CONTROLLER (0xFF) */
 enum class FnController : uint8_t {
     APPLY_MODE      = 0x01,  ///< params[0..1] = mode id LE
@@ -334,6 +360,10 @@ static inline bool fnIsStateReport(DeviceType type, uint8_t fn) {
         return fn == static_cast<uint8_t>(FnSensor::REPORT_CLIMATE) ||
                fn == static_cast<uint8_t>(FnSensor::REPORT_MOTION) ||
                fn == static_cast<uint8_t>(FnSensor::REPORT_LIGHT);
+    }
+    if (type == DeviceType::DOORBELL) {
+        return fn == static_cast<uint8_t>(FnDoorbell::REPORT_RING) ||
+               fn == static_cast<uint8_t>(FnDoorbell::REPORT_MOTION);
     }
     return false;
 }

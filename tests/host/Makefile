@@ -13,7 +13,7 @@ BUILD    := build
 COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET -DDEVICE_RUNTIME_HAS_ESPNOW=0
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -23,10 +23,12 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
                $(BUILD)/device_directory.o $(BUILD)/room_directory.o \
                $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o \
                $(BUILD)/room_controller.o $(BUILD)/automation.o \
-               $(BUILD)/device_runtime.o
+               $(BUILD)/device_runtime.o \
+               $(BUILD)/doorbell.o $(BUILD)/motion_detector.o
 
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
-          test_encoder_velocity test_room_controller test_automation test_device_runtime
+          test_encoder_velocity test_room_controller test_automation test_device_runtime \
+          test_doorbell test_motion_detector
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -85,6 +87,14 @@ $(BUILD)/room_modes.o: $(COMP)/modes/room_modes.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/heartbeat.o: $(COMP)/heartbeat/heartbeat.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/doorbell.o: $(COMP)/doorbell/doorbell.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/motion_detector.o: $(COMP)/motion_detector/motion_detector.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 

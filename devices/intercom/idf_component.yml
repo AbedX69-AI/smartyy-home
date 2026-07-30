@@ -1,0 +1,8 @@
+## Managed components pulled from the Espressif registry.
+##
+## esp32-camera is not part of ESP-IDF; without this the camera component
+## will not find esp_camera.h.
+dependencies:
+  espressif/esp32-camera: '^2.0.4'
+  idf:
+    version: '>=5.3.0'
