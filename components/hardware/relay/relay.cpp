@@ -73,12 +73,10 @@
 #include "relay.h"
 #include <esp_log.h>
 
-
 /*
  * Logging tag for ESP_LOGI, ESP_LOGE, etc.
  */
-static const char *TAG = "Relay";
-
+static const char* TAG = "Relay";
 
 /* ============================= Constructor / Destructor ============================= */
 
@@ -97,14 +95,11 @@ static const char *TAG = "Relay";
  * Same pattern as all other components.
  * Stores config, starts in OFF state. Hardware setup in init().
  */
-Relay::Relay(gpio_num_t pin, bool activeLow)
-    : pin(pin),
-      activeLow(activeLow),
-      currentState(false),          // Start OFF
-      initialized(false)
-{
-}
-
+Relay::Relay(gpio_num_t pin, bool active_low)
+    : _pin(pin),
+      _active_low(active_low),
+      _current_state(false),  // Start OFF
+      _initialized(false) {}
 
 /**
  * @brief Destructor.
@@ -123,7 +118,6 @@ Relay::~Relay() {
         off();
     }
 }
-
 
 /* ============================= Initialization ============================= */
 
@@ -150,8 +144,7 @@ Relay::~Relay() {
  * ACTIVE HIGH: OFF state = GPIO LOW  (0V)
  */
 bool Relay::init() {
-    ESP_LOGI(TAG, "Initializing relay on GPIO %d (active %s)",
-             pin, activeLow ? "LOW" : "HIGH");
+    ESP_LOGI(TAG, "Initializing relay on GPIO %d (active %s)", pin, active_low ? "LOW" : "HIGH");
 
     /*
      * Step 1: Pre-set the GPIO level to OFF state BEFORE configuring.
@@ -159,27 +152,26 @@ bool Relay::init() {
      * For active LOW:  OFF = HIGH level (relay needs LOW to trigger)
      * For active HIGH: OFF = LOW level  (relay needs HIGH to trigger)
      */
-    gpio_set_level(pin, activeLow ? 1 : 0);
+    gpio_set_level(pin, active_low ? 1 : 0);
 
     /*
      * Step 2: Configure GPIO as output.
      */
     gpio_config_t io_conf = {};
-    io_conf.pin_bit_mask = (1ULL << pin);
-    io_conf.mode         = GPIO_MODE_OUTPUT;
-    io_conf.pull_up_en   = GPIO_PULLUP_DISABLE;
-    io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    io_conf.intr_type    = GPIO_INTR_DISABLE;
+    io_conf.pin_bit_mask  = (1ULL << _pin);
+    io_conf.mode          = GPIO_MODE_OUTPUT;
+    io_conf.pull_up_en    = GPIO_PULLUP_DISABLE;
+    io_conf.pull_down_en  = GPIO_PULLDOWN_DISABLE;
+    io_conf.intr_type     = GPIO_INTR_DISABLE;
 
     gpio_config(&io_conf);
 
-    currentState = false;   // Relay starts OFF
-    initialized = true;
+    _current_state = false;  // Relay starts OFF
+    _initialized   = true;
 
     ESP_LOGI(TAG, "Relay initialized on GPIO %d (OFF)", pin);
     return true;
 }
-
 
 /* ============================= Internal Helpers ============================= */
 
@@ -223,10 +215,9 @@ void Relay::applyState() {
      *   false XOR false = false (LOW)  = OFF for active-high
      *   false XOR true  = true  (HIGH) = ON  for active-high
      */
-    int level = activeLow ? !currentState : currentState;
+    int level = _active_low ? !_current_state : _current_state;
     gpio_set_level(pin, level);
 }
-
 
 /* ============================= Public API ============================= */
 
@@ -249,11 +240,10 @@ void Relay::on() {
         return;
     }
 
-    currentState = true;
+    _current_state = true;
     applyState();
     ESP_LOGI(TAG, "GPIO %d: ON", pin);
 }
-
 
 /**
  * @brief Turn relay OFF.
@@ -270,11 +260,10 @@ void Relay::off() {
         return;
     }
 
-    currentState = false;
+    _current_state = false;
     applyState();
     ESP_LOGI(TAG, "GPIO %d: OFF", pin);
 }
-
 
 /**
  * @brief Toggle state.
@@ -294,11 +283,10 @@ void Relay::toggle() {
         return;
     }
 
-    currentState = !currentState;
+    _current_state = !_current_state;
     applyState();
-    ESP_LOGI(TAG, "GPIO %d: %s (toggled)", pin, currentState ? "ON" : "OFF");
+    ESP_LOGI(TAG, "GPIO %d: %s (toggled)", pin, current_state ? "ON" : "OFF");
 }
-
 
 /**
  * @brief Set specific state.
@@ -320,7 +308,6 @@ void Relay::set(bool state) {
     }
 }
 
-
 /**
  * @brief Check if relay is ON.
  *
@@ -337,5 +324,5 @@ void Relay::set(bool state) {
  * of whether it's an active-LOW or active-HIGH module.
  */
 bool Relay::isOn() const {
-    return currentState;
+    return _current_state;
 }

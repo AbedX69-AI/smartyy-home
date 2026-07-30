@@ -31,9 +31,7 @@
 #include "touch.h"
 #include <esp_log.h>
 
-
 static const char* TAG = "TouchSensor";
-
 
 /**
  * @brief Constructor.
@@ -50,18 +48,16 @@ static const char* TAG = "TouchSensor";
  *     true  = Module outputs HIGH when touched (most common)
  *     false = Module outputs LOW when touched
  */
-TouchSensor::TouchSensor(gpio_num_t pin, bool activeHigh)
-    : pin(pin),
-      activeHigh(activeHigh),
-      currentState(false),
-      lastState(false),
-      touchStartTime(0),
-      touchedFlag(false),
-      releasedFlag(false)
-{
+TouchSensor::TouchSensor(gpio_num_t pin, bool active_high)
+    : _pin(pin),
+      _active_high(active_high),
+      _current_state(false),
+      _last_state(false),
+      _touch_start_time(0),
+      _touched_flag(false),
+      _released_flag(false) {
     // Nothing else - init() sets up hardware
 }
-
 
 /**
  * @brief Destructor.
@@ -69,7 +65,6 @@ TouchSensor::TouchSensor(gpio_num_t pin, bool activeHigh)
 TouchSensor::~TouchSensor() {
     // Nothing to clean up
 }
-
 
 /**
  * @brief Initialize GPIO.
@@ -87,42 +82,41 @@ TouchSensor::~TouchSensor() {
  * Adding a pull resistor could interfere with it.
  */
 bool TouchSensor::init() {
-    ESP_LOGI(TAG, "Initializing touch sensor on GPIO %d (active %s)", 
-             pin, activeHigh ? "HIGH" : "LOW");
+    ESP_LOGI(TAG, "Initializing touch sensor on GPIO %d (active %s)", pin,
+             active_high ? "HIGH" : "LOW");
 
     gpio_config_t io_conf = {};
-    
-    io_conf.pin_bit_mask = (1ULL << pin);
-    io_conf.mode = GPIO_MODE_INPUT;
-    
+
+    io_conf.pin_bit_mask = (1ULL << _pin);
+    io_conf.mode         = GPIO_MODE_INPUT;
+
     /*
      * NO pull-up or pull-down!
      * The module drives the output actively.
      */
-    io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
+    io_conf.pull_up_en   = GPIO_PULLUP_DISABLE;
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    
+
     io_conf.intr_type = GPIO_INTR_DISABLE;
-    
+
     gpio_config(&io_conf);
 
     /*
      * Read initial state.
      * Convert GPIO level to touched/not-touched based on activeHigh setting.
      */
-    bool level = (gpio_get_level(pin) == 1);
-    currentState = (activeHigh) ? level : !level;
-    lastState = currentState;
+    bool level     = (gpio_get_level(pin) == 1);
+    _current_state = (_active_high) ? level : !level;
+    _last_state    = _current_state;
 
-    if (currentState) {
-        touchStartTime = esp_timer_get_time();
+    if (current_state) {
+        _touch_start_time = esp_timer_get_time();
     }
 
-    ESP_LOGI(TAG, "Touch sensor initialized (initial state: %s)", 
-             currentState ? "TOUCHED" : "not touched");
+    ESP_LOGI(TAG, "Touch sensor initialized (initial state: %s)",
+             current_state ? "TOUCHED" : "not touched");
     return true;
 }
-
 
 /**
  * @brief Update touch state.
@@ -157,73 +151,68 @@ void TouchSensor::update() {
      *     HIGH level → not touched
      *     LOW level  → touched
      */
-    bool newState = (activeHigh) ? level : !level;
+    bool newState = (_active_high) ? level : !level;
 
     /*
      * Check if state changed.
      */
-    if (newState != currentState) {
+    if (newState != current_state) {
         // Save previous state
-        lastState = currentState;
-        
+        _last_state = _current_state;
+
         // Update current state
-        currentState = newState;
+        _current_state = newState;
 
         // Set edge flags
-        if (currentState && !lastState) {
+        if (current_state && !last_state) {
             // Just touched!
-            touchedFlag = true;
-            touchStartTime = esp_timer_get_time();
-        }
-        else if (!currentState && lastState) {
+            _touched_flag     = true;
+            _touch_start_time = esp_timer_get_time();
+        } else if (!current_state && last_state) {
             // Just released!
-            releasedFlag = true;
+            _released_flag = true;
         }
     }
 }
-
 
 /**
  * @brief Check if currently touched.
  */
 bool TouchSensor::isTouched() const {
-    return currentState;
+    return _current_state;
 }
-
 
 /**
  * @brief Check if just touched (edge).
  */
 bool TouchSensor::wasTouched() {
-    if (touchedFlag) {
-        touchedFlag = false;
+    if (touched_flag) {
+        _touched_flag = false;
         return true;
     }
     return false;
 }
-
 
 /**
  * @brief Check if just released (edge).
  */
 bool TouchSensor::wasReleased() {
-    if (releasedFlag) {
-        releasedFlag = false;
+    if (released_flag) {
+        _released_flag = false;
         return true;
     }
     return false;
 }
 
-
 /**
  * @brief Get touch duration.
  */
 uint32_t TouchSensor::getTouchedDuration() const {
-    if (!currentState) {
+    if (!current_state) {
         return 0;
     }
-    
-    uint64_t now = esp_timer_get_time();
-    uint64_t durationUs = now - touchStartTime;
-    return (uint32_t)(durationUs / 1000);   // Convert to milliseconds
+
+    uint64_t now        = esp_timer_get_time();
+    uint64_t durationUs = now - _touch_start_time;
+    return (uint32_t)(durationUs / 1000);  // Convert to milliseconds
 }

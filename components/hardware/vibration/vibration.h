@@ -195,7 +195,6 @@
 #include "freertos/semphr.h"
 #include <stdint.h>
 
-
 /**
  * @brief Single step in a vibration pattern.
  *
@@ -204,10 +203,9 @@
  * Set intensity to 0 for a rest (pause between pulses).
  */
 struct VibrationStep {
-    uint16_t durationMs;    /**< Duration in milliseconds */
-    uint8_t  intensity;     /**< Intensity 0-100% (0 = rest/pause) */
+    uint16_t durationMs; /**< Duration in milliseconds */
+    uint8_t intensity;   /**< Intensity 0-100% (0 = rest/pause) */
 };
-
 
 /**
  * @class Vibration
@@ -218,9 +216,7 @@ struct VibrationStep {
  * and preset haptic patterns. All playback is non-blocking.
  */
 class Vibration {
-
 public:
-
     /**
      * @brief Construct a new Vibration instance.
      *
@@ -231,7 +227,6 @@ public:
      */
     Vibration(gpio_num_t pin);
 
-
     /**
      * @brief Destroy the Vibration instance.
      *
@@ -239,7 +234,6 @@ public:
      * Stops any active vibration and releases resources.
      */
     ~Vibration();
-
 
     /**
      * @brief Initialize LEDC peripheral for vibration output.
@@ -255,7 +249,6 @@ public:
      */
     bool init();
 
-
     // =========================== Core Functions ===========================
 
     /**
@@ -269,14 +262,12 @@ public:
      */
     void vibrate(uint32_t durationMs, uint8_t intensity = 100);
 
-
     /**
      * @brief Stop vibration immediately.
      *
      * @note Safe to call at any time, even if nothing is active.
      */
     void stop();
-
 
     // =========================== Preset Patterns ===========================
 
@@ -288,7 +279,6 @@ public:
      */
     void tap();
 
-
     /**
      * @brief Double tap pattern.
      *
@@ -296,7 +286,6 @@ public:
      *          Like a "message received" haptic.
      */
     void doubleTap();
-
 
     /**
      * @brief Triple tap pattern.
@@ -306,7 +295,6 @@ public:
      */
     void tripleTap();
 
-
     /**
      * @brief Heartbeat pattern.
      *
@@ -314,7 +302,6 @@ public:
      *          Feels like "ba-BUM".
      */
     void heartbeat();
-
 
     /**
      * @brief Alarm / urgent buzz.
@@ -324,7 +311,6 @@ public:
      */
     void alarm();
 
-
     /**
      * @brief Gentle ramp-up pulse.
      *
@@ -332,7 +318,6 @@ public:
      *          Smooth, non-jarring feedback.
      */
     void pulse();
-
 
     // =========================== Advanced ===========================
 
@@ -346,8 +331,7 @@ public:
      *
      * @note Non-blocking. The steps array is copied internally.
      */
-    bool playPattern(const VibrationStep *steps, int count);
-
+    bool playPattern(const VibrationStep* steps, int count);
 
     /**
      * @brief Check if vibration is currently active.
@@ -356,14 +340,12 @@ public:
      */
     bool isVibrating() const;
 
-
 private:
+    gpio_num_t _pin;            // GPIO pin number
+    bool _initialized;          // True after init()
+    TaskHandle_t _task_handle;  // Current background vibration task
+    SemaphoreHandle_t _mutex;   // Thread safety mutex
 
-    gpio_num_t pin;                 // GPIO pin number
-    bool initialized;               // True after init()
-    TaskHandle_t taskHandle;        // Current background vibration task
-    SemaphoreHandle_t mutex;        // Thread safety mutex
-    
     /*
      * -------------------------------------------------------------------------
      * GRACEFUL TASK TERMINATION
@@ -372,7 +354,7 @@ private:
      * The stopRequested flag allows tasks to exit cleanly instead of being
      * killed with vTaskDelete() while potentially holding the mutex.
      */
-    volatile bool stopRequested;    // Flag to signal task to stop
+    volatile bool _stop_requested;  // Flag to signal task to stop
 
     // --- Internal helpers ---
 
@@ -395,6 +377,6 @@ private:
 
     // --- Background task functions (static, called via FreeRTOS) ---
 
-    static void vibrateTask(void *pvParameters);
-    static void patternTask(void *pvParameters);
+    static void vibrateTask(void* pvParameters);
+    static void patternTask(void* pvParameters);
 };

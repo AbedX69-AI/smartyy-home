@@ -161,7 +161,6 @@
 #include <esp_timer.h>
 #include <stdint.h>
 
-
 /**
  * @class TouchSensor
  * @brief Capacitive touch sensor driver (TTP223, HTTM, etc.)
@@ -172,9 +171,7 @@
  * processing is needed - just read the GPIO!
  */
 class TouchSensor {
-
 public:
-
     /**
      * @brief Construct a new TouchSensor instance.
      *
@@ -186,14 +183,12 @@ public:
      * Most TTP223 modules are active HIGH by default.
      * Check your module's documentation or test it!
      */
-    TouchSensor(gpio_num_t pin, bool activeHigh = true);
-
+    TouchSensor(gpio_num_t pin, bool active_high = true);
 
     /**
      * @brief Destroy the TouchSensor instance.
      */
     ~TouchSensor();
-
 
     /**
      * @brief Initialize GPIO for the touch sensor.
@@ -203,7 +198,6 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Update touch state (call this regularly in your loop).
      *
@@ -212,14 +206,12 @@ public:
      */
     void update();
 
-
     /**
      * @brief Check if sensor is currently being touched.
      *
      * @return true if touched right now.
      */
     bool isTouched() const;
-
 
     /**
      * @brief Check if sensor was just touched (edge detection).
@@ -228,14 +220,12 @@ public:
      */
     bool wasTouched();
 
-
     /**
      * @brief Check if sensor was just released (edge detection).
      *
      * @return true once when touch ends.
      */
     bool wasReleased();
-
 
     /**
      * @brief Get how long the sensor has been touched (milliseconds).
@@ -244,17 +234,15 @@ public:
      */
     uint32_t getTouchedDuration() const;
 
-
 private:
+    gpio_num_t _pin;    // GPIO pin number
+    bool _active_high;  // true = HIGH when touched
 
-    gpio_num_t pin;             // GPIO pin number
-    bool activeHigh;            // true = HIGH when touched
+    bool _current_state;  // Current state (true = touched)
+    bool _last_state;     // Previous state (for edge detection)
 
-    bool currentState;          // Current state (true = touched)
-    bool lastState;             // Previous state (for edge detection)
+    uint64_t _touch_start_time;  // When touch began
 
-    uint64_t touchStartTime;    // When touch began
-
-    bool touchedFlag;           // Flag: just touched
-    bool releasedFlag;          // Flag: just released
+    bool _touched_flag;   // Flag: just touched
+    bool _released_flag;  // Flag: just released
 };

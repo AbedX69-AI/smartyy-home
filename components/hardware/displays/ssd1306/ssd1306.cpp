@@ -91,9 +91,7 @@
 #include <esp_log.h>
 #include "font_5x7.h"
 
-
 static const char* TAG = "SSD1306";
-
 
 /*
  * =============================================================================
@@ -105,48 +103,46 @@ static const char* TAG = "SSD1306";
  */
 
 // Fundamental commands
-#define SSD1306_CMD_DISPLAY_OFF         0xAE
-#define SSD1306_CMD_DISPLAY_ON          0xAF
-#define SSD1306_CMD_SET_CONTRAST        0x81
-#define SSD1306_CMD_NORMAL_DISPLAY      0xA6
-#define SSD1306_CMD_INVERT_DISPLAY      0xA7
-#define SSD1306_CMD_DISPLAY_ALL_ON      0xA5
+#define SSD1306_CMD_DISPLAY_OFF           0xAE
+#define SSD1306_CMD_DISPLAY_ON            0xAF
+#define SSD1306_CMD_SET_CONTRAST          0x81
+#define SSD1306_CMD_NORMAL_DISPLAY        0xA6
+#define SSD1306_CMD_INVERT_DISPLAY        0xA7
+#define SSD1306_CMD_DISPLAY_ALL_ON        0xA5
 #define SSD1306_CMD_DISPLAY_ALL_ON_RESUME 0xA4
 
 // Scrolling commands (not used here, but available)
-#define SSD1306_CMD_SCROLL_RIGHT        0x26
-#define SSD1306_CMD_SCROLL_LEFT         0x27
-#define SSD1306_CMD_SCROLL_STOP         0x2E
-#define SSD1306_CMD_SCROLL_START        0x2F
+#define SSD1306_CMD_SCROLL_RIGHT 0x26
+#define SSD1306_CMD_SCROLL_LEFT  0x27
+#define SSD1306_CMD_SCROLL_STOP  0x2E
+#define SSD1306_CMD_SCROLL_START 0x2F
 
 // Addressing commands
-#define SSD1306_CMD_SET_MEMORY_MODE     0x20
-#define SSD1306_CMD_SET_COLUMN_ADDR     0x21
-#define SSD1306_CMD_SET_PAGE_ADDR       0x22
-#define SSD1306_CMD_SET_START_LINE      0x40
-#define SSD1306_CMD_SET_PAGE_START      0xB0
+#define SSD1306_CMD_SET_MEMORY_MODE 0x20
+#define SSD1306_CMD_SET_COLUMN_ADDR 0x21
+#define SSD1306_CMD_SET_PAGE_ADDR   0x22
+#define SSD1306_CMD_SET_START_LINE  0x40
+#define SSD1306_CMD_SET_PAGE_START  0xB0
 
 // Hardware configuration
-#define SSD1306_CMD_SET_SEGMENT_REMAP   0xA0
-#define SSD1306_CMD_SET_MULTIPLEX       0xA8
-#define SSD1306_CMD_SET_COM_SCAN_INC    0xC0
-#define SSD1306_CMD_SET_COM_SCAN_DEC    0xC8
-#define SSD1306_CMD_SET_DISPLAY_OFFSET  0xD3
-#define SSD1306_CMD_SET_COM_PINS        0xDA
+#define SSD1306_CMD_SET_SEGMENT_REMAP  0xA0
+#define SSD1306_CMD_SET_MULTIPLEX      0xA8
+#define SSD1306_CMD_SET_COM_SCAN_INC   0xC0
+#define SSD1306_CMD_SET_COM_SCAN_DEC   0xC8
+#define SSD1306_CMD_SET_DISPLAY_OFFSET 0xD3
+#define SSD1306_CMD_SET_COM_PINS       0xDA
 
 // Timing & driving
-#define SSD1306_CMD_SET_CLOCK_DIV       0xD5
-#define SSD1306_CMD_SET_PRECHARGE       0xD9
-#define SSD1306_CMD_SET_VCOM_DESELECT   0xDB
-#define SSD1306_CMD_CHARGE_PUMP         0x8D
-
+#define SSD1306_CMD_SET_CLOCK_DIV     0xD5
+#define SSD1306_CMD_SET_PRECHARGE     0xD9
+#define SSD1306_CMD_SET_VCOM_DESELECT 0xDB
+#define SSD1306_CMD_CHARGE_PUMP       0x8D
 
 /*
  * Built-in 5x7 font now lives in the shared component (see font_5x7.h,
  * included above) instead of a local copy here — this was previously a
  * duplicated ~475-byte table across six display drivers.
  */
-
 
 /*
  * =============================================================================
@@ -156,21 +152,18 @@ static const char* TAG = "SSD1306";
  * Creates a display that owns its own I2C bus using the legacy API.
  * Use this when the display is the only device on the bus.
  */
-SSD1306::SSD1306(gpio_num_t sdaPin, gpio_num_t sclPin, 
-                 uint8_t address, i2c_port_t i2cPort)
-    : address(address),
-      initialized(false),
-      sdaPin(sdaPin),
-      sclPin(sclPin),
-      i2cPort(i2cPort),
-      useSharedBus(false),
-      extBusHandle(nullptr),
-      devHandle(nullptr)
-{
+SSD1306::SSD1306(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address, i2c_port_t i2c_port)
+    : _address(address),
+      _initialized(false),
+      _sda_pin(sda_pin),
+      _scl_pin(scl_pin),
+      _i2c_port(i2c_port),
+      _use_shared_bus(false),
+      _ext_bus_handle(nullptr),
+      _dev_handle(nullptr) {
     // Clear frame buffer
     memset(buffer, 0, SSD1306_BUFFER_SIZE);
 }
-
 
 /*
  * =============================================================================
@@ -181,19 +174,17 @@ SSD1306::SSD1306(gpio_num_t sdaPin, gpio_num_t sclPin,
  * Use this when sharing a bus with PCA9548A or other devices.
  */
 SSD1306::SSD1306(i2c_master_bus_handle_t busHandle, uint8_t address)
-    : address(address),
-      initialized(false),
-      sdaPin(GPIO_NUM_NC),
-      sclPin(GPIO_NUM_NC),
-      i2cPort(I2C_NUM_0),
-      useSharedBus(true),
-      extBusHandle(busHandle),
-      devHandle(nullptr)
-{
+    : _address(address),
+      _initialized(false),
+      _sda_pin(GPIO_NUM_NC),
+      _scl_pin(GPIO_NUM_NC),
+      _i2c_port(I2C_NUM_0),
+      _use_shared_bus(true),
+      _ext_bus_handle(busHandle),
+      _dev_handle(nullptr) {
     // Clear frame buffer
     memset(buffer, 0, SSD1306_BUFFER_SIZE);
 }
-
 
 /*
  * =============================================================================
@@ -202,18 +193,17 @@ SSD1306::SSD1306(i2c_master_bus_handle_t busHandle, uint8_t address)
  */
 SSD1306::~SSD1306() {
     if (initialized) {
-        if (useSharedBus) {
+        if (use_shared_bus) {
             // Shared bus mode: remove our device, but don't delete the bus
-            if (devHandle) {
-                i2c_master_bus_rm_device(devHandle);
+            if (dev_handle) {
+                i2c_master_bus_rm_device(dev_handle);
             }
         } else {
             // Standalone mode: delete the I2C driver we created
-            i2c_driver_delete(i2cPort);
+            i2c_driver_delete(i2c_port);
         }
     }
 }
-
 
 /*
  * =============================================================================
@@ -226,7 +216,7 @@ SSD1306::~SSD1306() {
 bool SSD1306::init() {
     esp_err_t err;
 
-    if (useSharedBus) {
+    if (use_shared_bus) {
         /*
          * ---------------------------------------------------------------------
          * SHARED BUS MODE: Add device to existing bus
@@ -234,18 +224,18 @@ bool SSD1306::init() {
          */
         ESP_LOGI(TAG, "Initializing SSD1306 on shared I2C bus (addr=0x%02X)", address);
 
-        if (!extBusHandle) {
+        if (!ext_bus_handle) {
             ESP_LOGE(TAG, "Invalid bus handle");
             return false;
         }
 
         // Add SSD1306 as a device on the existing bus
         i2c_device_config_t devConfig = {};
-        devConfig.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        devConfig.device_address = address;
-        devConfig.scl_speed_hz = 400000;  // 400kHz
+        devConfig.dev_addr_length     = I2C_ADDR_BIT_LEN_7;
+        devConfig.device_address      = _address;
+        devConfig.scl_speed_hz        = 400000;  // 400kHz
 
-        err = i2c_master_bus_add_device(extBusHandle, &devConfig, &devHandle);
+        err = i2c_master_bus_add_device(ext_bus_handle, &devConfig, &dev_handle);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to add device to bus: %s", esp_err_to_name(err));
             return false;
@@ -257,24 +247,24 @@ bool SSD1306::init() {
          * STANDALONE MODE: Create our own I2C bus (legacy API)
          * ---------------------------------------------------------------------
          */
-        ESP_LOGI(TAG, "Initializing SSD1306 on I2C (SDA=%d, SCL=%d, addr=0x%02X)",
-                 sdaPin, sclPin, address);
+        ESP_LOGI(TAG, "Initializing SSD1306 on I2C (SDA=%d, SCL=%d, addr=0x%02X)", sda_pin, scl_pin,
+                 address);
 
-        i2c_config_t conf = {};
-        conf.mode = I2C_MODE_MASTER;
-        conf.sda_io_num = sdaPin;
-        conf.scl_io_num = sclPin;
-        conf.sda_pullup_en = GPIO_PULLUP_ENABLE;
-        conf.scl_pullup_en = GPIO_PULLUP_ENABLE;
+        i2c_config_t conf     = {};
+        conf.mode             = I2C_MODE_MASTER;
+        conf.sda_io_num       = _sda_pin;
+        conf.scl_io_num       = _scl_pin;
+        conf.sda_pullup_en    = GPIO_PULLUP_ENABLE;
+        conf.scl_pullup_en    = GPIO_PULLUP_ENABLE;
         conf.master.clk_speed = 400000;  // 400kHz
 
-        err = i2c_param_config(i2cPort, &conf);
+        err = i2c_param_config(i2c_port, &conf);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "I2C param config failed: %s", esp_err_to_name(err));
             return false;
         }
 
-        err = i2c_driver_install(i2cPort, I2C_MODE_MASTER, 0, 0, 0);
+        err = i2c_driver_install(i2c_port, I2C_MODE_MASTER, 0, 0, 0);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "I2C driver install failed: %s", esp_err_to_name(err));
             return false;
@@ -284,20 +274,19 @@ bool SSD1306::init() {
     // Initialize the display hardware
     if (!initDisplay()) {
         // Cleanup on failure
-        if (useSharedBus && devHandle) {
-            i2c_master_bus_rm_device(devHandle);
-            devHandle = nullptr;
-        } else if (!useSharedBus) {
-            i2c_driver_delete(i2cPort);
+        if (use_shared_bus && dev_handle) {
+            i2c_master_bus_rm_device(dev_handle);
+            _dev_handle = nullptr;
+        } else if (!use_shared_bus) {
+            i2c_driver_delete(i2c_port);
         }
         return false;
     }
 
-    initialized = true;
+    _initialized = true;
     ESP_LOGI(TAG, "SSD1306 initialized successfully");
     return true;
 }
-
 
 /*
  * =============================================================================
@@ -311,37 +300,46 @@ bool SSD1306::initDisplay() {
      * Order matters for some commands!
      */
     const uint8_t initCmds[] = {
-        SSD1306_CMD_DISPLAY_OFF,            // Display OFF during setup
-        
-        SSD1306_CMD_SET_CLOCK_DIV, 0x80,    // Clock divider (default)
-        
-        SSD1306_CMD_SET_MULTIPLEX, 0x3F,    // Multiplex ratio: 64 rows (0x3F = 63)
-        
-        SSD1306_CMD_SET_DISPLAY_OFFSET, 0x00,  // No display offset
-        
-        SSD1306_CMD_SET_START_LINE | 0x00,  // Start line = 0
-        
-        SSD1306_CMD_CHARGE_PUMP, 0x14,      // Enable charge pump (REQUIRED!)
-        
-        SSD1306_CMD_SET_MEMORY_MODE, 0x00,  // Horizontal addressing mode
-        
-        SSD1306_CMD_SET_SEGMENT_REMAP | 0x01,  // Segment remap (flip horizontally)
-        
-        SSD1306_CMD_SET_COM_SCAN_DEC,       // COM scan direction (flip vertically)
-        
-        SSD1306_CMD_SET_COM_PINS, 0x12,     // COM pins configuration for 128x64
-        
-        SSD1306_CMD_SET_CONTRAST, 0xCF,     // Contrast (0x00-0xFF)
-        
-        SSD1306_CMD_SET_PRECHARGE, 0xF1,    // Pre-charge period
-        
-        SSD1306_CMD_SET_VCOM_DESELECT, 0x40,// VCOMH deselect level
-        
-        SSD1306_CMD_DISPLAY_ALL_ON_RESUME,  // Display follows RAM content
-        
-        SSD1306_CMD_NORMAL_DISPLAY,         // Normal display (not inverted)
-        
-        SSD1306_CMD_DISPLAY_ON              // Display ON!
+            SSD1306_CMD_DISPLAY_OFF,  // Display OFF during setup
+
+            SSD1306_CMD_SET_CLOCK_DIV,
+            0x80,  // Clock divider (default)
+
+            SSD1306_CMD_SET_MULTIPLEX,
+            0x3F,  // Multiplex ratio: 64 rows (0x3F = 63)
+
+            SSD1306_CMD_SET_DISPLAY_OFFSET,
+            0x00,  // No display offset
+
+            SSD1306_CMD_SET_START_LINE | 0x00,  // Start line = 0
+
+            SSD1306_CMD_CHARGE_PUMP,
+            0x14,  // Enable charge pump (REQUIRED!)
+
+            SSD1306_CMD_SET_MEMORY_MODE,
+            0x00,  // Horizontal addressing mode
+
+            SSD1306_CMD_SET_SEGMENT_REMAP | 0x01,  // Segment remap (flip horizontally)
+
+            SSD1306_CMD_SET_COM_SCAN_DEC,  // COM scan direction (flip vertically)
+
+            SSD1306_CMD_SET_COM_PINS,
+            0x12,  // COM pins configuration for 128x64
+
+            SSD1306_CMD_SET_CONTRAST,
+            0xCF,  // Contrast (0x00-0xFF)
+
+            SSD1306_CMD_SET_PRECHARGE,
+            0xF1,  // Pre-charge period
+
+            SSD1306_CMD_SET_VCOM_DESELECT,
+            0x40,  // VCOMH deselect level
+
+            SSD1306_CMD_DISPLAY_ALL_ON_RESUME,  // Display follows RAM content
+
+            SSD1306_CMD_NORMAL_DISPLAY,  // Normal display (not inverted)
+
+            SSD1306_CMD_DISPLAY_ON  // Display ON!
     };
 
     sendCommands(initCmds, sizeof(initCmds));
@@ -353,7 +351,6 @@ bool SSD1306::initDisplay() {
     return true;
 }
 
-
 /*
  * =============================================================================
  * SEND COMMAND / DATA
@@ -363,22 +360,20 @@ bool SSD1306::initDisplay() {
 void SSD1306::sendCommand(uint8_t cmd) {
     uint8_t data[2] = {0x00, cmd};  // 0x00 = command mode
 
-    if (useSharedBus) {
+    if (use_shared_bus) {
         // New API
-        i2c_master_transmit(devHandle, data, 2, pdMS_TO_TICKS(100));
+        i2c_master_transmit(dev_handle, data, 2, pdMS_TO_TICKS(100));
     } else {
         // Legacy API
-        i2c_master_write_to_device(i2cPort, address, data, 2, pdMS_TO_TICKS(100));
+        i2c_master_write_to_device(i2c_port, address, data, 2, pdMS_TO_TICKS(100));
     }
 }
-
 
 void SSD1306::sendCommands(const uint8_t* cmds, size_t len) {
     for (size_t i = 0; i < len; i++) {
         sendCommand(cmds[i]);
     }
 }
-
 
 void SSD1306::sendData(const uint8_t* data, size_t len) {
     /*
@@ -391,21 +386,20 @@ void SSD1306::sendData(const uint8_t* data, size_t len) {
         ESP_LOGE(TAG, "Failed to allocate TX buffer");
         return;
     }
-    
+
     txBuffer[0] = 0x40;  // Data mode
     memcpy(txBuffer + 1, data, len);
-    
-    if (useSharedBus) {
+
+    if (use_shared_bus) {
         // New API
-        i2c_master_transmit(devHandle, txBuffer, len + 1, pdMS_TO_TICKS(100));
+        i2c_master_transmit(dev_handle, txBuffer, len + 1, pdMS_TO_TICKS(100));
     } else {
         // Legacy API
-        i2c_master_write_to_device(i2cPort, address, txBuffer, len + 1, pdMS_TO_TICKS(100));
+        i2c_master_write_to_device(i2c_port, address, txBuffer, len + 1, pdMS_TO_TICKS(100));
     }
-    
+
     delete[] txBuffer;
 }
-
 
 /*
  * =============================================================================
@@ -415,18 +409,17 @@ void SSD1306::sendData(const uint8_t* data, size_t len) {
 void SSD1306::update() {
     // Set column address range (0 to 127)
     sendCommand(SSD1306_CMD_SET_COLUMN_ADDR);
-    sendCommand(0);                         // Start column
-    sendCommand(SSD1306_WIDTH - 1);         // End column
-    
+    sendCommand(0);                  // Start column
+    sendCommand(SSD1306_WIDTH - 1);  // End column
+
     // Set page address range (0 to 7)
     sendCommand(SSD1306_CMD_SET_PAGE_ADDR);
-    sendCommand(0);                         // Start page
-    sendCommand(SSD1306_PAGES - 1);         // End page
-    
+    sendCommand(0);                  // Start page
+    sendCommand(SSD1306_PAGES - 1);  // End page
+
     // Send entire buffer
     sendData(buffer, SSD1306_BUFFER_SIZE);
 }
-
 
 /*
  * =============================================================================
@@ -438,11 +431,9 @@ void SSD1306::clear() {
     memset(buffer, 0x00, SSD1306_BUFFER_SIZE);
 }
 
-
 void SSD1306::fill() {
     memset(buffer, 0xFF, SSD1306_BUFFER_SIZE);
 }
-
 
 /*
  * =============================================================================
@@ -477,16 +468,15 @@ void SSD1306::drawPixel(int16_t x, int16_t y, bool on) {
 
     // Calculate buffer position
     uint16_t byteIndex = (y / 8) * SSD1306_WIDTH + x;
-    uint8_t bitMask = 1 << (y % 8);
+    uint8_t bitMask    = 1 << (y % 8);
 
     // Set or clear the bit
     if (on) {
-        buffer[byteIndex] |= bitMask;   // Set bit (pixel on)
+        _buffer[byteIndex] |= bitMask;  // Set bit (pixel on)
     } else {
-        buffer[byteIndex] &= ~bitMask;  // Clear bit (pixel off)
+        _buffer[byteIndex] &= ~bitMask;  // Clear bit (pixel off)
     }
 }
-
 
 /*
  * =============================================================================
@@ -500,30 +490,29 @@ void SSD1306::drawHLine(int16_t x, int16_t y, int16_t width, bool on) {
     }
 }
 
-
 void SSD1306::drawVLine(int16_t x, int16_t y, int16_t height, bool on) {
     for (int16_t i = 0; i < height; i++) {
         drawPixel(x, y + i, on);
     }
 }
 
-
 void SSD1306::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, bool on) {
     /*
      * Bresenham's line algorithm
      * Draws a line between any two points using only integer math.
      */
-    int16_t dx = abs(x1 - x0);
-    int16_t dy = abs(y1 - y0);
-    int16_t sx = (x0 < x1) ? 1 : -1;
-    int16_t sy = (y0 < y1) ? 1 : -1;
+    int16_t dx  = abs(x1 - x0);
+    int16_t dy  = abs(y1 - y0);
+    int16_t sx  = (x0 < x1) ? 1 : -1;
+    int16_t sy  = (y0 < y1) ? 1 : -1;
     int16_t err = dx - dy;
 
     while (true) {
         drawPixel(x0, y0, on);
-        
-        if (x0 == x1 && y0 == y1) break;
-        
+
+        if (x0 == x1 && y0 == y1)
+            break;
+
         int16_t e2 = 2 * err;
         if (e2 > -dy) {
             err -= dy;
@@ -536,7 +525,6 @@ void SSD1306::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, bool on) 
     }
 }
 
-
 /*
  * =============================================================================
  * DRAW RECTANGLES
@@ -544,19 +532,17 @@ void SSD1306::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, bool on) 
  */
 
 void SSD1306::drawRect(int16_t x, int16_t y, int16_t width, int16_t height, bool on) {
-    drawHLine(x, y, width, on);                     // Top
-    drawHLine(x, y + height - 1, width, on);        // Bottom
-    drawVLine(x, y, height, on);                    // Left
-    drawVLine(x + width - 1, y, height, on);        // Right
+    drawHLine(x, y, width, on);               // Top
+    drawHLine(x, y + height - 1, width, on);  // Bottom
+    drawVLine(x, y, height, on);              // Left
+    drawVLine(x + width - 1, y, height, on);  // Right
 }
-
 
 void SSD1306::fillRect(int16_t x, int16_t y, int16_t width, int16_t height, bool on) {
     for (int16_t i = 0; i < height; i++) {
         drawHLine(x, y + i, width, on);
     }
 }
-
 
 /*
  * =============================================================================
@@ -569,8 +555,8 @@ void SSD1306::drawCircle(int16_t cx, int16_t cy, int16_t radius, bool on) {
      * Midpoint circle algorithm
      * Draws a circle using 8-way symmetry.
      */
-    int16_t x = radius;
-    int16_t y = 0;
+    int16_t x   = radius;
+    int16_t y   = 0;
     int16_t err = 0;
 
     while (x >= y) {
@@ -594,12 +580,11 @@ void SSD1306::drawCircle(int16_t cx, int16_t cy, int16_t radius, bool on) {
     }
 }
 
-
 void SSD1306::fillCircle(int16_t cx, int16_t cy, int16_t radius, bool on) {
     drawVLine(cx, cy - radius, 2 * radius + 1, on);
-    
-    int16_t x = radius;
-    int16_t y = 0;
+
+    int16_t x   = radius;
+    int16_t y   = 0;
     int16_t err = 0;
 
     while (x >= y) {
@@ -619,7 +604,6 @@ void SSD1306::fillCircle(int16_t cx, int16_t cy, int16_t radius, bool on) {
     }
 }
 
-
 /*
  * =============================================================================
  * DRAW TEXT
@@ -638,7 +622,7 @@ uint8_t SSD1306::drawChar(int16_t x, int16_t y, char c, bool on) {
     // Draw 5 columns
     for (uint8_t col = 0; col < 5; col++) {
         uint8_t colData = charData[col];
-        
+
         for (uint8_t row = 0; row < 7; row++) {
             if (colData & (1 << row)) {
                 drawPixel(x + col, y + row, on);
@@ -656,10 +640,9 @@ uint8_t SSD1306::drawChar(int16_t x, int16_t y, char c, bool on) {
     return 6;  // Character width including spacing
 }
 
-
 void SSD1306::drawString(int16_t x, int16_t y, const char* str, bool on) {
     int16_t cursorX = x;
-    
+
     while (*str) {
         if (*str == '\n') {
             // Newline: move down 8 pixels, reset X
@@ -672,7 +655,6 @@ void SSD1306::drawString(int16_t x, int16_t y, const char* str, bool on) {
     }
 }
 
-
 /*
  * =============================================================================
  * DISPLAY CONTROL
@@ -684,11 +666,9 @@ void SSD1306::setContrast(uint8_t contrast) {
     sendCommand(contrast);
 }
 
-
 void SSD1306::setInverted(bool invert) {
     sendCommand(invert ? SSD1306_CMD_INVERT_DISPLAY : SSD1306_CMD_NORMAL_DISPLAY);
 }
-
 
 void SSD1306::setDisplayOn(bool on) {
     sendCommand(on ? SSD1306_CMD_DISPLAY_ON : SSD1306_CMD_DISPLAY_OFF);

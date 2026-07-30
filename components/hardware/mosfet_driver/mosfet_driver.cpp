@@ -45,9 +45,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-
 static const char* TAG = "MOSFET";
-
 
 /*
  * =============================================================================
@@ -67,23 +65,19 @@ static const char* TAG = "MOSFET";
  */
 #include "gamma_correction.h"
 
-
 /*
  * =============================================================================
  * CONSTRUCTOR
  * =============================================================================
  */
 MosfetDriver::MosfetDriver(gpio_num_t pin, ledc_channel_t channel, ledc_timer_t timer)
-    : pin(pin),
-      channel(channel),
-      timer(timer),
-      resolution(MOSFET_DEFAULT_RES),
-      maxDuty(0),
-      currentLevel(0),
-      initialized(false)
-{
-}
-
+    : _pin(pin),
+      _channel(channel),
+      _timer(timer),
+      _resolution(MOSFET_DEFAULT_RES),
+      _max_duty(0),
+      _current_level(0),
+      _initialized(false) {}
 
 /*
  * =============================================================================
@@ -96,7 +90,6 @@ MosfetDriver::~MosfetDriver() {
         ledc_stop(LEDC_LOW_SPEED_MODE, channel, 0);
     }
 }
-
 
 /*
  * =============================================================================
@@ -112,21 +105,21 @@ MosfetDriver::~MosfetDriver() {
  * HIGH_SPEED_MODE only exists on original ESP32.
  */
 bool MosfetDriver::init(uint32_t frequency, ledc_timer_bit_t res) {
-    ESP_LOGI(TAG, "Initializing MOSFET driver (GPIO=%d, Freq=%luHz, Res=%d-bit)",
-             pin, frequency, res);
+    ESP_LOGI(TAG, "Initializing MOSFET driver (GPIO=%d, Freq=%luHz, Res=%d-bit)", pin, frequency,
+             res);
 
-    resolution = res;
-    maxDuty = (1 << res) - 1;  // e.g., 10-bit = 1023
+    _resolution = res;
+    _max_duty   = (1 << res) - 1;  // e.g., 10-bit = 1023
 
     /*
      * Configure LEDC timer
      */
     ledc_timer_config_t timerConfig = {};
-    timerConfig.speed_mode = LEDC_LOW_SPEED_MODE;
-    timerConfig.duty_resolution = resolution;
-    timerConfig.timer_num = timer;
-    timerConfig.freq_hz = frequency;
-    timerConfig.clk_cfg = LEDC_AUTO_CLK;
+    timerConfig.speed_mode          = LEDC_LOW_SPEED_MODE;
+    timerConfig.duty_resolution     = _resolution;
+    timerConfig.timer_num           = _timer;
+    timerConfig.freq_hz             = frequency;
+    timerConfig.clk_cfg             = LEDC_AUTO_CLK;
 
     esp_err_t err = ledc_timer_config(&timerConfig);
     if (err != ESP_OK) {
@@ -138,12 +131,12 @@ bool MosfetDriver::init(uint32_t frequency, ledc_timer_bit_t res) {
      * Configure LEDC channel
      */
     ledc_channel_config_t channelConfig = {};
-    channelConfig.speed_mode = LEDC_LOW_SPEED_MODE;
-    channelConfig.channel = channel;
-    channelConfig.timer_sel = timer;
-    channelConfig.gpio_num = pin;
-    channelConfig.duty = 0;  // Start off
-    channelConfig.hpoint = 0;
+    channelConfig.speed_mode            = LEDC_LOW_SPEED_MODE;
+    channelConfig._channel              = _channel;
+    channelConfig.timer_sel             = _timer;
+    channelConfig.gpio_num              = _pin;
+    channelConfig.duty                  = 0;  // Start off
+    channelConfig.hpoint                = 0;
 
     err = ledc_channel_config(&channelConfig);
     if (err != ESP_OK) {
@@ -156,11 +149,10 @@ bool MosfetDriver::init(uint32_t frequency, ledc_timer_bit_t res) {
      */
     ledc_fade_func_install(0);
 
-    initialized = true;
-    ESP_LOGI(TAG, "MOSFET driver initialized (maxDuty=%lu)", maxDuty);
+    _initialized = true;
+    ESP_LOGI(TAG, "MOSFET driver initialized (maxDuty=%lu)", max_duty);
     return true;
 }
-
 
 /*
  * =============================================================================
@@ -172,25 +164,25 @@ bool MosfetDriver::init(uint32_t frequency, ledc_timer_bit_t res) {
  * With useGamma=true: Gamma-corrected (good for LEDs)
  */
 void MosfetDriver::setLevel(uint8_t percent, bool useGamma) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (percent > 100) percent = 100;
+    if (percent > 100)
+        percent = 100;
 
     uint32_t duty;
     if (useGamma) {
         duty = applyGamma(percent);
     } else {
         // Linear mapping
-        duty = (uint32_t)percent * maxDuty / 100;
+        duty = (uint32_t)percent * _max_duty / 100;
     }
 
     setDuty(duty);
-    currentLevel = percent;
+    _current_level = percent;
 
-    ESP_LOGD(TAG, "Level set to %d%% (duty=%lu, gamma=%s)", 
-             percent, duty, useGamma ? "on" : "off");
+    ESP_LOGD(TAG, "Level set to %d%% (duty=%lu, gamma=%s)", percent, duty, useGamma ? "on" : "off");
 }
-
 
 /*
  * =============================================================================
@@ -198,14 +190,15 @@ void MosfetDriver::setLevel(uint8_t percent, bool useGamma) {
  * =============================================================================
  */
 void MosfetDriver::setDuty(uint32_t duty) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (duty > maxDuty) duty = maxDuty;
+    if (duty > _max_duty)
+        duty = _max_duty;
 
     ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
 }
-
 
 /*
  * =============================================================================
@@ -213,10 +206,10 @@ void MosfetDriver::setDuty(uint32_t duty) {
  * =============================================================================
  */
 uint32_t MosfetDriver::getDuty() const {
-    if (!initialized) return 0;
+    if (!_initialized)
+        return 0;
     return ledc_get_duty(LEDC_LOW_SPEED_MODE, channel);
 }
-
 
 /*
  * =============================================================================
@@ -227,11 +220,9 @@ void MosfetDriver::on() {
     setLevel(100);
 }
 
-
 void MosfetDriver::off() {
     setLevel(0);
 }
-
 
 void MosfetDriver::toggle() {
     if (isOn()) {
@@ -240,7 +231,6 @@ void MosfetDriver::toggle() {
         on();
     }
 }
-
 
 /*
  * =============================================================================
@@ -258,20 +248,24 @@ void MosfetDriver::toggle() {
  *     - Minimum 20 steps for smooth ramp
  */
 void MosfetDriver::softStart(uint8_t targetPercent, uint32_t durationMs, bool useGamma) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (targetPercent > 100) targetPercent = 100;
+    if (targetPercent > 100)
+        targetPercent = 100;
 
-    ESP_LOGI(TAG, "Soft start: 0%% -> %d%% over %lums (gamma=%s)", 
-             targetPercent, durationMs, useGamma ? "on" : "off");
+    ESP_LOGI(TAG, "Soft start: 0%% -> %d%% over %lums (gamma=%s)", targetPercent, durationMs,
+             useGamma ? "on" : "off");
 
     // Make sure we start from 0
     setLevel(0, useGamma);
 
     // Calculate number of steps (aim for ~10ms per step, minimum 20 steps)
     uint32_t numSteps = durationMs / 10;
-    if (numSteps < 20) numSteps = 20;
-    if (numSteps > 100) numSteps = 100;  // Cap at 100 steps
+    if (numSteps < 20)
+        numSteps = 20;
+    if (numSteps > 100)
+        numSteps = 100;  // Cap at 100 steps
 
     uint32_t stepDelayMs = durationMs / numSteps;
 
@@ -288,11 +282,9 @@ void MosfetDriver::softStart(uint8_t targetPercent, uint32_t durationMs, bool us
     ESP_LOGI(TAG, "Soft start complete");
 }
 
-
 void MosfetDriver::softStartFull(uint32_t durationMs, bool useGamma) {
     softStart(100, durationMs, useGamma);
 }
-
 
 /*
  * =============================================================================
@@ -303,42 +295,37 @@ void MosfetDriver::softStartFull(uint32_t durationMs, bool useGamma) {
  * The LEDC peripheral handles the fade in the background.
  */
 void MosfetDriver::fadeTo(uint8_t targetPercent, uint32_t durationMs, bool useGamma) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (targetPercent > 100) targetPercent = 100;
+    if (targetPercent > 100)
+        targetPercent = 100;
 
     uint32_t targetDuty;
     if (useGamma) {
         targetDuty = applyGamma(targetPercent);
     } else {
-        targetDuty = (uint32_t)targetPercent * maxDuty / 100;
+        targetDuty = (uint32_t)targetPercent * _max_duty / 100;
     }
 
-    ESP_LOGI(TAG, "Fading to %d%% over %lums (gamma=%s)", 
-             targetPercent, durationMs, useGamma ? "on" : "off");
+    ESP_LOGI(TAG, "Fading to %d%% over %lums (gamma=%s)", targetPercent, durationMs,
+             useGamma ? "on" : "off");
 
-    ledc_set_fade_time_and_start(
-        LEDC_LOW_SPEED_MODE,
-        channel,
-        targetDuty,
-        durationMs,
-        LEDC_FADE_NO_WAIT  // Non-blocking
+    ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, channel, targetDuty, durationMs,
+                                 LEDC_FADE_NO_WAIT  // Non-blocking
     );
 
-    currentLevel = targetPercent;
+    _current_level = targetPercent;
 }
-
 
 void MosfetDriver::fadeIn(uint32_t durationMs, bool useGamma) {
     setLevel(0, useGamma);  // Start from 0
     fadeTo(100, durationMs, useGamma);
 }
 
-
 void MosfetDriver::fadeOut(uint32_t durationMs) {
     fadeTo(0, durationMs, false);  // No gamma needed for fade to 0
 }
-
 
 /*
  * =============================================================================
@@ -354,7 +341,8 @@ void MosfetDriver::fadeOut(uint32_t durationMs) {
  *     - 20000 Hz: Above human hearing (for audio-sensitive applications)
  */
 bool MosfetDriver::setFrequency(uint32_t frequency) {
-    if (!initialized) return false;
+    if (!_initialized)
+        return false;
 
     esp_err_t err = ledc_set_freq(LEDC_LOW_SPEED_MODE, timer, frequency);
     if (err != ESP_OK) {
@@ -366,7 +354,6 @@ bool MosfetDriver::setFrequency(uint32_t frequency) {
     return true;
 }
 
-
 /*
  * =============================================================================
  * GAMMA CORRECTION
@@ -376,14 +363,15 @@ bool MosfetDriver::setFrequency(uint32_t frequency) {
  * Makes LED dimming look more natural to human eyes.
  */
 uint32_t MosfetDriver::applyGamma(uint8_t percent) {
-    if (percent > 100) percent = 100;
+    if (percent > 100)
+        percent = 100;
 
     // Look up gamma-corrected value (0-1304 range)
     uint32_t gammaValue = GAMMA_TABLE_100[percent];
 
     // Scale to actual maxDuty
     // gammaTable max is ~1304, so scale: duty = gammaValue * maxDuty / 1304
-    uint32_t duty = (gammaValue * maxDuty) / 1304;
+    uint32_t duty = (gammaValue * _max_duty) / 1304;
 
     return duty;
 }

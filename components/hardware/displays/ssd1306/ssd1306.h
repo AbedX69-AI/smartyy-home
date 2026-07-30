@@ -203,22 +203,19 @@
 #include <stdint.h>
 #include <string.h>
 
-
 /**
  * @brief SSD1306 I2C address options
  */
-#define SSD1306_ADDR_DEFAULT    0x3C    // Most common
-#define SSD1306_ADDR_ALTERNATE  0x3D    // Some modules
-
+#define SSD1306_ADDR_DEFAULT   0x3C  // Most common
+#define SSD1306_ADDR_ALTERNATE 0x3D  // Some modules
 
 /**
  * @brief Display dimensions
  */
-#define SSD1306_WIDTH           128
-#define SSD1306_HEIGHT          64
-#define SSD1306_PAGES           (SSD1306_HEIGHT / 8)    // 8 pages for 64px height
-#define SSD1306_BUFFER_SIZE     (SSD1306_WIDTH * SSD1306_PAGES)  // 1024 bytes
-
+#define SSD1306_WIDTH       128
+#define SSD1306_HEIGHT      64
+#define SSD1306_PAGES       (SSD1306_HEIGHT / 8)             // 8 pages for 64px height
+#define SSD1306_BUFFER_SIZE (SSD1306_WIDTH * SSD1306_PAGES)  // 1024 bytes
 
 /**
  * @class SSD1306
@@ -236,9 +233,7 @@
  * - Shared bus: uses an existing i2c_master_bus_handle_t (new API)
  */
 class SSD1306 {
-
 public:
-
     /**
      * @brief Construct a new SSD1306 display instance (STANDALONE MODE).
      *
@@ -252,10 +247,8 @@ public:
      * Use this when the display is the only device on the bus.
      * Call init() to set up I2C and display.
      */
-    SSD1306(gpio_num_t sdaPin, gpio_num_t sclPin, 
-            uint8_t address = SSD1306_ADDR_DEFAULT,
-            i2c_port_t i2cPort = I2C_NUM_0);
-
+    SSD1306(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address = SSD1306_ADDR_DEFAULT,
+            i2c_port_t i2c_port = I2C_NUM_0);
 
     /**
      * @brief Construct a new SSD1306 display instance (SHARED BUS MODE).
@@ -279,9 +272,7 @@ public:
      *     display.init();
      * @endcode
      */
-    SSD1306(i2c_master_bus_handle_t busHandle,
-            uint8_t address = SSD1306_ADDR_DEFAULT);
-
+    SSD1306(i2c_master_bus_handle_t busHandle, uint8_t address = SSD1306_ADDR_DEFAULT);
 
     /**
      * @brief Destroy the SSD1306 instance.
@@ -291,7 +282,6 @@ public:
      * - In shared bus mode: removes device from bus but does NOT delete the bus.
      */
     ~SSD1306();
-
 
     /**
      * @brief Initialize I2C and display.
@@ -306,7 +296,6 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Send frame buffer to display.
      *
@@ -316,7 +305,6 @@ public:
      */
     void update();
 
-
     /**
      * @brief Clear the frame buffer (all pixels off).
      *
@@ -324,14 +312,12 @@ public:
      */
     void clear();
 
-
     /**
      * @brief Fill the frame buffer (all pixels on).
      *
      * @note Call update() to see the change on display.
      */
     void fill();
-
 
     /**
      * @brief Set or clear a single pixel.
@@ -344,7 +330,6 @@ public:
      */
     void drawPixel(int16_t x, int16_t y, bool on);
 
-
     /**
      * @brief Draw a horizontal line.
      *
@@ -355,7 +340,6 @@ public:
      */
     void drawHLine(int16_t x, int16_t y, int16_t width, bool on);
 
-
     /**
      * @brief Draw a vertical line.
      *
@@ -365,7 +349,6 @@ public:
      * @param on true = white, false = black.
      */
     void drawVLine(int16_t x, int16_t y, int16_t height, bool on);
-
 
     /**
      * @brief Draw a line between two points.
@@ -378,7 +361,6 @@ public:
      */
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, bool on);
 
-
     /**
      * @brief Draw a rectangle outline.
      *
@@ -389,7 +371,6 @@ public:
      * @param on true = white, false = black.
      */
     void drawRect(int16_t x, int16_t y, int16_t width, int16_t height, bool on);
-
 
     /**
      * @brief Draw a filled rectangle.
@@ -402,7 +383,6 @@ public:
      */
     void fillRect(int16_t x, int16_t y, int16_t width, int16_t height, bool on);
 
-
     /**
      * @brief Draw a circle outline.
      *
@@ -413,7 +393,6 @@ public:
      */
     void drawCircle(int16_t cx, int16_t cy, int16_t radius, bool on);
 
-
     /**
      * @brief Draw a filled circle.
      *
@@ -423,7 +402,6 @@ public:
      * @param on true = white, false = black.
      */
     void fillCircle(int16_t cx, int16_t cy, int16_t radius, bool on);
-
 
     /**
      * @brief Draw a single character.
@@ -439,7 +417,6 @@ public:
      */
     uint8_t drawChar(int16_t x, int16_t y, char c, bool on);
 
-
     /**
      * @brief Draw a string.
      *
@@ -450,14 +427,12 @@ public:
      */
     void drawString(int16_t x, int16_t y, const char* str, bool on = true);
 
-
     /**
      * @brief Set display contrast.
      *
      * @param contrast Value 0-255 (higher = brighter).
      */
     void setContrast(uint8_t contrast);
-
 
     /**
      * @brief Invert display colors.
@@ -466,7 +441,6 @@ public:
      */
     void setInverted(bool invert);
 
-
     /**
      * @brief Turn display on or off.
      *
@@ -474,50 +448,43 @@ public:
      */
     void setDisplayOn(bool on);
 
-
     /**
      * @brief Check if using shared bus mode.
      *
      * @return true if using external bus handle, false if standalone.
      */
-    bool isSharedBusMode() const { return useSharedBus; }
-
+    bool isSharedBusMode() const { return _use_shared_bus; }
 
 private:
-
     // Common configuration
-    uint8_t address;                // I2C address
-    bool initialized;               // Track if init() was called
-    uint8_t buffer[SSD1306_BUFFER_SIZE];    // Frame buffer
+    uint8_t _address;                      // I2C address
+    bool _initialized;                     // Track if init() was called
+    uint8_t _buffer[SSD1306_BUFFER_SIZE];  // Frame buffer
 
     // Standalone mode (legacy API)
-    gpio_num_t sdaPin;              // I2C data pin
-    gpio_num_t sclPin;              // I2C clock pin
-    i2c_port_t i2cPort;             // I2C port (0 or 1)
+    gpio_num_t _sda_pin;   // I2C data pin
+    gpio_num_t _scl_pin;   // I2C clock pin
+    i2c_port_t _i2c_port;  // I2C port (0 or 1)
 
     // Shared bus mode (new API)
-    bool useSharedBus;              // true = shared bus mode
-    i2c_master_bus_handle_t extBusHandle;   // External bus handle (not owned)
-    i2c_master_dev_handle_t devHandle;      // Device handle (owned in shared mode)
-
+    bool _use_shared_bus;                     // true = shared bus mode
+    i2c_master_bus_handle_t _ext_bus_handle;  // External bus handle (not owned)
+    i2c_master_dev_handle_t _dev_handle;      // Device handle (owned in shared mode)
 
     /**
      * @brief Send a command byte to the display.
      */
     void sendCommand(uint8_t cmd);
 
-
     /**
      * @brief Send multiple command bytes.
      */
     void sendCommands(const uint8_t* cmds, size_t len);
 
-
     /**
      * @brief Send data bytes to display RAM.
      */
     void sendData(const uint8_t* data, size_t len);
-
 
     /**
      * @brief Initialize display hardware (common to both modes).

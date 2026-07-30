@@ -110,21 +110,19 @@
 #include <stdint.h>
 #include <string.h>
 
-
 /**
  * @brief Common RGB565 colors
  */
-#define COLOR_BLACK     0x0000
-#define COLOR_WHITE     0xFFFF
-#define COLOR_RED       0xF800
-#define COLOR_GREEN     0x07E0
-#define COLOR_BLUE      0x001F
-#define COLOR_YELLOW    0xFFE0
-#define COLOR_CYAN      0x07FF
-#define COLOR_MAGENTA   0xF81F
-#define COLOR_ORANGE    0xFD20
-#define COLOR_GRAY      0x8410
-
+#define COLOR_BLACK   0x0000
+#define COLOR_WHITE   0xFFFF
+#define COLOR_RED     0xF800
+#define COLOR_GREEN   0x07E0
+#define COLOR_BLUE    0x001F
+#define COLOR_YELLOW  0xFFE0
+#define COLOR_CYAN    0x07FF
+#define COLOR_MAGENTA 0xF81F
+#define COLOR_ORANGE  0xFD20
+#define COLOR_GRAY    0x8410
 
 /**
  * @class ST7789
@@ -140,9 +138,7 @@
  * - Configurable resolution and memory offset
  */
 class ST7789 {
-
 public:
-
     /**
      * @brief Construct a new ST7789 display instance.
      *
@@ -156,17 +152,14 @@ public:
      * @param blkPin GPIO for Backlight (-1 to skip).
      * @param spiHost SPI host (default: SPI2_HOST).
      */
-    ST7789(uint16_t width, uint16_t height,
-           gpio_num_t mosiPin, gpio_num_t sckPin, gpio_num_t csPin,
-           gpio_num_t dcPin, gpio_num_t rstPin, gpio_num_t blkPin = GPIO_NUM_NC,
-           spi_host_device_t spiHost = SPI2_HOST);
-
+    ST7789(uint16_t width, uint16_t height, gpio_num_t mosi_pin, gpio_num_t sck_pin,
+           gpio_num_t cs_pin, gpio_num_t dc_pin, gpio_num_t rst_pin,
+           gpio_num_t blk_pin = GPIO_NUM_NC, spi_host_device_t spi_host = SPI2_HOST);
 
     /**
      * @brief Destroy the ST7789 instance.
      */
     ~ST7789();
-
 
     /**
      * @brief Initialize SPI and display.
@@ -175,15 +168,13 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Set memory offset for displays that don't start at (0,0).
      *
      * @param xOffset X offset in pixels.
      * @param yOffset Y offset in pixels.
      */
-    void setOffset(int16_t xOffset, int16_t yOffset);
-
+    void setOffset(int16_t x_offset, int16_t y_offset);
 
     /**
      * @brief Fill entire screen with a color.
@@ -191,7 +182,6 @@ public:
      * @param color RGB565 color value.
      */
     void fillScreen(uint16_t color);
-
 
     /**
      * @brief Draw a single pixel.
@@ -201,7 +191,6 @@ public:
      * @param color RGB565 color value.
      */
     void drawPixel(int16_t x, int16_t y, uint16_t color);
-
 
     /**
      * @brief Draw a horizontal line.
@@ -213,7 +202,6 @@ public:
      */
     void drawHLine(int16_t x, int16_t y, int16_t w, uint16_t color);
 
-
     /**
      * @brief Draw a vertical line.
      *
@@ -223,7 +211,6 @@ public:
      * @param color RGB565 color value.
      */
     void drawVLine(int16_t x, int16_t y, int16_t h, uint16_t color);
-
 
     /**
      * @brief Draw a line between two points.
@@ -236,7 +223,6 @@ public:
      */
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
 
-
     /**
      * @brief Draw a rectangle outline.
      *
@@ -247,7 +233,6 @@ public:
      * @param color RGB565 color value.
      */
     void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
-
 
     /**
      * @brief Draw a filled rectangle.
@@ -260,7 +245,6 @@ public:
      */
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
 
-
     /**
      * @brief Draw a circle outline.
      *
@@ -271,7 +255,6 @@ public:
      */
     void drawCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color);
 
-
     /**
      * @brief Draw a filled circle.
      *
@@ -281,7 +264,6 @@ public:
      * @param color RGB565 color value.
      */
     void fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color);
-
 
     /**
      * @brief Draw a single character.
@@ -297,7 +279,6 @@ public:
      */
     uint8_t drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg, uint8_t size = 1);
 
-
     /**
      * @brief Draw a string.
      *
@@ -308,8 +289,8 @@ public:
      * @param bg Background color (RGB565), use same as color for transparent.
      * @param size Font scale (1 = 5x7, 2 = 10x14, etc.)
      */
-    void drawString(int16_t x, int16_t y, const char* str, uint16_t color, uint16_t bg = COLOR_BLACK, uint8_t size = 1);
-
+    void drawString(int16_t x, int16_t y, const char* str, uint16_t color,
+                    uint16_t bg = COLOR_BLACK, uint8_t size = 1);
 
     /**
      * @brief Set backlight brightness.
@@ -318,7 +299,6 @@ public:
      */
     void setBacklight(bool on);
 
-
     /**
      * @brief Set display rotation.
      *
@@ -326,14 +306,12 @@ public:
      */
     void setRotation(uint8_t rotation);
 
-
     /**
      * @brief Invert display colors.
      *
      * @param invert true = inverted, false = normal.
      */
     void setInverted(bool invert);
-
 
     /**
      * @brief Enable partial display mode (only refresh specified rows).
@@ -356,12 +334,10 @@ public:
      */
     void setPartialArea(uint16_t startRow, uint16_t endRow);
 
-
     /**
      * @brief Return to normal full-display mode.
      */
     void setNormalMode();
-
 
     /**
      * @brief Check if currently in partial display mode.
@@ -369,7 +345,6 @@ public:
      * @return true if partial mode active, false if normal mode.
      */
     bool isPartialMode() const;
-
 
     /**
      * @brief Set up hardware vertical scrolling.
@@ -397,7 +372,6 @@ public:
      */
     void setupScroll(uint16_t topFixedRows, uint16_t bottomFixedRows);
 
-
     /**
      * @brief Scroll display by offset.
      *
@@ -407,12 +381,10 @@ public:
      */
     void scroll(uint16_t scrollOffset);
 
-
     /**
      * @brief Stop scrolling and reset to normal display.
      */
     void stopScroll();
-
 
     /**
      * @brief Get height of scrollable area.
@@ -420,7 +392,6 @@ public:
      * @return Scroll area height in pixels.
      */
     uint16_t getScrollHeight() const;
-
 
     /**
      * @brief Convert 24-bit RGB to RGB565.
@@ -432,70 +403,61 @@ public:
      */
     static uint16_t color565(uint8_t r, uint8_t g, uint8_t b);
 
-
     /**
      * @brief Get display width.
      */
-    uint16_t getWidth() const { return dispWidth; }
-
+    uint16_t getWidth() const { return _disp_width; }
 
     /**
      * @brief Get display height.
      */
-    uint16_t getHeight() const { return dispHeight; }
-
+    uint16_t getHeight() const { return _disp_height; }
 
 private:
+    uint16_t _disp_width;
+    uint16_t _disp_height;
+    int16_t _x_offset;
+    int16_t _y_offset;
 
-    uint16_t dispWidth;
-    uint16_t dispHeight;
-    int16_t xOffset;
-    int16_t yOffset;
+    gpio_num_t _mosi_pin;
+    gpio_num_t _sck_pin;
+    gpio_num_t _cs_pin;
+    gpio_num_t _dc_pin;
+    gpio_num_t _rst_pin;
+    gpio_num_t _blk_pin;
+    spi_host_device_t _spi_host;
+    spi_device_handle_t _spi_device;
+    bool _initialized;
 
-    gpio_num_t mosiPin;
-    gpio_num_t sckPin;
-    gpio_num_t csPin;
-    gpio_num_t dcPin;
-    gpio_num_t rstPin;
-    gpio_num_t blkPin;
-    spi_host_device_t spiHost;
-    spi_device_handle_t spiDevice;
-    bool initialized;
+    uint8_t _rotation;
+    uint16_t _width;   // Current width (may change with rotation)
+    uint16_t _height;  // Current height (may change with rotation)
 
-    uint8_t rotation;
-    uint16_t width;     // Current width (may change with rotation)
-    uint16_t height;    // Current height (may change with rotation)
-
-    bool partialMode;               // Track if partial mode is active
-    bool scrollEnabled;             // Track if scrolling is set up
-    uint16_t scrollTopFixed;        // Top fixed area height
-    uint16_t scrollBottomFixed;     // Bottom fixed area height
-    uint16_t scrollHeight;          // Scrollable area height
-
+    bool _partial_mode;             // Track if partial mode is active
+    bool _scroll_enabled;           // Track if scrolling is set up
+    uint16_t _scroll_top_fixed;     // Top fixed area height
+    uint16_t _scroll_bottom_fixed;  // Bottom fixed area height
+    uint16_t _scroll_height;        // Scrollable area height
 
     /**
      * @brief Send a command byte.
      */
     void sendCommand(uint8_t cmd);
 
-
     /**
      * @brief Send a data byte.
      */
     void sendData(uint8_t data);
-
 
     /**
      * @brief Send multiple data bytes.
      */
     void sendData(const uint8_t* data, size_t len);
 
-
     /**
      * @brief Send 16-bit data (for colors).
      */
     void sendData16(uint16_t data);
-
 
     /**
      * @brief Set the drawing window.
@@ -506,7 +468,6 @@ private:
      * @param y1 End Y.
      */
     void setWindow(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
-
 
     /**
      * @brief Hardware reset the display.

@@ -82,7 +82,6 @@
  */
 static const char* TAG = "Button";
 
-
 /**
  * @brief Construct a Button instance.
  *
@@ -104,19 +103,17 @@ static const char* TAG = "Button";
  *     50ms = 50,000 microseconds
  */
 Button::Button(gpio_num_t pin, uint32_t debounceMs)
-    : pin(pin),
-      debounceTimeUs(debounceMs * 1000),    // Convert ms to µs
-      currentState(false),
-      lastState(false),
-      lastRawState(false),
-      lastChangeTime(0),
-      pressStartTime(0),
-      pressedFlag(false),
-      releasedFlag(false)
-{
+    : _pin(pin),
+      _debounce_time_us(debounceMs * 1000),  // Convert ms to µs
+      _current_state(false),
+      _last_state(false),
+      _last_raw_state(false),
+      _last_change_time(0),
+      _press_start_time(0),
+      _pressed_flag(false),
+      _released_flag(false) {
     // Nothing else to do - init() sets up hardware
 }
-
 
 /**
  * @brief Destructor.
@@ -136,7 +133,6 @@ Button::Button(gpio_num_t pin, uint32_t debounceMs)
 Button::~Button() {
     // Nothing to clean up for a simple polled button
 }
-
 
 /**
  * @brief Initialize GPIO.
@@ -160,34 +156,34 @@ bool Button::init() {
      * Same approach as the encoder, but simpler (no interrupts).
      */
     gpio_config_t io_conf = {};
-    
+
     /*
      * pin_bit_mask: Which pin(s) to configure.
      * (1ULL << pin) creates a bitmask with just our pin set.
      */
-    io_conf.pin_bit_mask = (1ULL << pin);
-    
+    io_conf.pin_bit_mask = (1ULL << _pin);
+
     /*
      * mode: Input (we read the button state).
      */
     io_conf.mode = GPIO_MODE_INPUT;
-    
+
     /*
      * pull_up_en: Enable internal pull-up resistor.
      * This keeps the pin HIGH when the button is not pressed.
      */
     io_conf.pull_up_en = GPIO_PULLUP_ENABLE;
-    
+
     /*
      * pull_down_en: Disable pull-down (we're using pull-up).
      */
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    
+
     /*
      * intr_type: No interrupts (we poll the button).
      */
     io_conf.intr_type = GPIO_INTR_DISABLE;
-    
+
     /*
      * Apply the configuration.
      */
@@ -199,24 +195,22 @@ bool Button::init() {
      * So: pressed = (level == 0)
      */
     bool initialState = (gpio_get_level(pin) == 0);
-    currentState = initialState;
-    lastState = initialState;
-    lastRawState = initialState;
+    _current_state    = initialState;
+    _last_state       = initialState;
+    _last_raw_state   = initialState;
 
     /*
      * Initialize timing.
      */
-    uint64_t now = esp_timer_get_time();
-    lastChangeTime = now;
+    uint64_t now      = esp_timer_get_time();
+    _last_change_time = now;
     if (initialState) {
-        pressStartTime = now;
+        _press_start_time = now;
     }
 
-    ESP_LOGI(TAG, "Button initialized (initial state: %s)", 
-             initialState ? "PRESSED" : "released");
+    ESP_LOGI(TAG, "Button initialized (initial state: %s)", initialState ? "PRESSED" : "released");
     return true;
 }
-
 
 /**
  * @brief Update button state (call regularly).
@@ -257,9 +251,9 @@ void Button::update() {
      * If the raw reading is different from last time, the button might be
      * changing state (or it might be bouncing). Start the debounce timer.
      */
-    if (rawState != lastRawState) {
-        lastChangeTime = now;       // Reset debounce timer
-        lastRawState = rawState;    // Remember this reading
+    if (rawState != last_raw_state) {
+        _last_change_time = now;       // Reset debounce timer
+        _last_raw_state   = rawState;  // Remember this reading
     }
 
     /*
@@ -270,44 +264,42 @@ void Button::update() {
      * Only update the debounced state if the raw reading has been STABLE
      * (unchanged) for at least debounceTimeUs microseconds.
      */
-    if ((now - lastChangeTime) >= debounceTimeUs) {
+    if ((now - last_change_time) >= debounce_time_us) {
         /*
          * Raw state has been stable long enough.
          * Check if the debounced state actually changed.
          */
-        if (rawState != currentState) {
+        if (rawState != current_state) {
             /*
              * -----------------------------------------------------------------
              * STEP 3: State actually changed - update and set flags
              * -----------------------------------------------------------------
              */
-            
+
             // Save previous state for edge detection
-            lastState = currentState;
-            
+            _last_state = _current_state;
+
             // Update to new state
-            currentState = rawState;
+            _current_state = rawState;
 
             // Set edge flags
-            if (currentState && !lastState) {
+            if (current_state && !last_state) {
                 /*
                  * Transition: released → pressed
                  * Button was just pressed!
                  */
-                pressedFlag = true;
-                pressStartTime = now;
-            }
-            else if (!currentState && lastState) {
+                _pressed_flag     = true;
+                _press_start_time = now;
+            } else if (!current_state && last_state) {
                 /*
                  * Transition: pressed → released
                  * Button was just released!
                  */
-                releasedFlag = true;
+                _released_flag = true;
             }
         }
     }
 }
-
 
 /**
  * @brief Check if button is currently pressed.
@@ -328,9 +320,8 @@ void Button::update() {
  *     - Continuous actions while holding (like scrolling)
  */
 bool Button::isPressed() const {
-    return currentState;
+    return _current_state;
 }
-
 
 /**
  * @brief Check if button was just pressed.
@@ -351,13 +342,12 @@ bool Button::isPressed() const {
  *     - Single actions on button press (toggle, select, etc.)
  */
 bool Button::wasPressed() {
-    if (pressedFlag) {
-        pressedFlag = false;    // Clear the flag
+    if (pressed_flag) {
+        _pressed_flag = false;  // Clear the flag
         return true;
     }
     return false;
 }
-
 
 /**
  * @brief Check if button was just released.
@@ -378,13 +368,12 @@ bool Button::wasPressed() {
  *     - Actions that should happen when releasing (like stopping movement)
  */
 bool Button::wasReleased() {
-    if (releasedFlag) {
-        releasedFlag = false;   // Clear the flag
+    if (released_flag) {
+        _released_flag = false;  // Clear the flag
         return true;
     }
     return false;
 }
-
 
 /**
  * @brief Get how long button has been held.
@@ -418,16 +407,16 @@ bool Button::wasReleased() {
  *     }
  */
 uint32_t Button::getPressedDuration() const {
-    if (!currentState) {
-        return 0;   // Not pressed, no duration
+    if (!current_state) {
+        return 0;  // Not pressed, no duration
     }
-    
+
     /*
      * Calculate duration in milliseconds.
      * esp_timer_get_time() returns microseconds.
      * Divide by 1000 to get milliseconds.
      */
-    uint64_t now = esp_timer_get_time();
-    uint64_t durationUs = now - pressStartTime;
+    uint64_t now        = esp_timer_get_time();
+    uint64_t durationUs = now - _press_start_time;
     return (uint32_t)(durationUs / 1000);
 }

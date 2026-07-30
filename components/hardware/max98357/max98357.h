@@ -122,13 +122,11 @@
 #include <driver/gpio.h>
 #include <stdint.h>
 
-
 /**
  * @brief Default I2S configuration
  */
-#define MAX98357_DEFAULT_SAMPLE_RATE    44100
-#define MAX98357_DEFAULT_BITS           16
-
+#define MAX98357_DEFAULT_SAMPLE_RATE 44100
+#define MAX98357_DEFAULT_BITS        16
 
 /**
  * @class MAX98357
@@ -143,9 +141,7 @@
  * - Shutdown control
  */
 class MAX98357 {
-
 public:
-
     /**
      * @brief Construct a new MAX98357 instance.
      *
@@ -155,15 +151,13 @@ public:
      * @param sdPin GPIO for Shutdown control (-1 to skip).
      * @param i2sPort I2S port number (default: I2S_NUM_0).
      */
-    MAX98357(gpio_num_t dinPin, gpio_num_t bclkPin, gpio_num_t lrcPin,
-             gpio_num_t sdPin = GPIO_NUM_NC, i2s_port_t i2sPort = I2S_NUM_0);
-
+    MAX98357(gpio_num_t din_pin, gpio_num_t bclk_pin, gpio_num_t lrc_pin,
+             gpio_num_t sd_pin = GPIO_NUM_NC, i2s_port_t i2s_port = I2S_NUM_0);
 
     /**
      * @brief Destroy the MAX98357 instance.
      */
     ~MAX98357();
-
 
     /**
      * @brief Initialize I2S for audio output.
@@ -172,9 +166,8 @@ public:
      * @param bitsPerSample Bits per sample (default: 16).
      * @return true if successful, false on error.
      */
-    bool init(uint32_t sampleRate = MAX98357_DEFAULT_SAMPLE_RATE,
+    bool init(uint32_t sampleRate   = MAX98357_DEFAULT_SAMPLE_RATE,
               uint8_t bitsPerSample = MAX98357_DEFAULT_BITS);
-
 
     /**
      * @brief Write audio samples to the amplifier.
@@ -185,7 +178,6 @@ public:
      */
     size_t writeSamples(const int16_t* samples, size_t numSamples);
 
-
     /**
      * @brief Play a sine wave tone.
      *
@@ -195,7 +187,6 @@ public:
      */
     void playTone(uint32_t frequency, uint32_t durationMs, float volume = 0.5f);
 
-
     /**
      * @brief Play a simple beep.
      *
@@ -203,12 +194,10 @@ public:
      */
     void beep(uint32_t durationMs = 100);
 
-
     /**
      * @brief Stop audio output and clear buffer.
      */
     void stop();
-
 
     /**
      * @brief Enable or disable the amplifier.
@@ -217,12 +206,10 @@ public:
      */
     void setEnabled(bool enable);
 
-
     /**
      * @brief Check if amplifier is enabled.
      */
-    bool isEnabled() const { return enabled; }
-
+    bool isEnabled() const { return _enabled; }
 
     /**
      * @brief Set the sample rate.
@@ -232,23 +219,20 @@ public:
      */
     bool setSampleRate(uint32_t sampleRate);
 
-
     /**
      * @brief Get current sample rate.
      */
-    uint32_t getSampleRate() const { return currentSampleRate; }
-
+    uint32_t getSampleRate() const { return _current_sample_rate; }
 
 private:
-
-    gpio_num_t dinPin;
-    gpio_num_t bclkPin;
-    gpio_num_t lrcPin;
-    gpio_num_t sdPin;
-    i2s_port_t i2sPort;
-    i2s_chan_handle_t txHandle;
-    bool initialized;
-    bool enabled;
-    uint32_t currentSampleRate;
-    uint8_t currentBits;
+    gpio_num_t _din_pin;
+    gpio_num_t _bclk_pin;
+    gpio_num_t _lrc_pin;
+    gpio_num_t _sd_pin;
+    i2s_port_t _i2s_port;
+    i2s_chan_handle_t _tx_handle;
+    bool _initialized;
+    bool _enabled;
+    uint32_t _current_sample_rate;
+    uint8_t _current_bits;
 };

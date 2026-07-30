@@ -205,18 +205,15 @@
 #include <freertos/semphr.h>
 #include <stdint.h>
 
-
 /**
  * @brief Default I2C address (A0=A1=A2=GND)
  */
-#define PCA9548A_DEFAULT_ADDR   0x70
-
+#define PCA9548A_DEFAULT_ADDR 0x70
 
 /**
  * @brief Number of channels
  */
-#define PCA9548A_NUM_CHANNELS   8
-
+#define PCA9548A_NUM_CHANNELS 8
 
 /**
  * @class PCA9548A
@@ -233,9 +230,7 @@
  * Uses the NEW ESP-IDF I2C master API (i2c_master.h).
  */
 class PCA9548A {
-
 public:
-
     /**
      * @brief Construct a new PCA9548A instance.
      *
@@ -248,11 +243,8 @@ public:
      * @note
      * Does not initialize hardware. Call init() to set up I2C and mux.
      */
-    PCA9548A(gpio_num_t sdaPin, gpio_num_t sclPin,
-             uint8_t address = PCA9548A_DEFAULT_ADDR,
-             gpio_num_t rstPin = GPIO_NUM_NC,
-             i2c_port_t i2cPort = I2C_NUM_0);
-
+    PCA9548A(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address = PCA9548A_DEFAULT_ADDR,
+             gpio_num_t rst_pin = GPIO_NUM_NC, i2c_port_t i2c_port = I2C_NUM_0);
 
     /**
      * @brief Destroy the PCA9548A instance.
@@ -262,7 +254,6 @@ public:
      * Any devices using getBusHandle() will become invalid!
      */
     ~PCA9548A();
-
 
     /**
      * @brief Initialize I2C and multiplexer.
@@ -277,7 +268,6 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Select a single channel (disables all others).
      *
@@ -289,7 +279,6 @@ public:
      * traffic goes to the selected channel only.
      */
     bool selectChannel(uint8_t channel);
-
 
     /**
      * @brief Enable specific channels (bitmask).
@@ -307,7 +296,6 @@ public:
      */
     bool enableChannels(uint8_t channelMask);
 
-
     /**
      * @brief Disable all channels.
      *
@@ -318,14 +306,12 @@ public:
      */
     bool disableAll();
 
-
     /**
      * @brief Get currently enabled channels.
      *
      * @return Bitmask of enabled channels, or 0xFF on error.
      */
     uint8_t getEnabledChannels() const;
-
 
     /**
      * @brief Check if a specific channel is enabled.
@@ -335,7 +321,6 @@ public:
      */
     bool isChannelEnabled(uint8_t channel) const;
 
-
     /**
      * @brief Hardware reset the multiplexer.
      *
@@ -344,7 +329,6 @@ public:
      * After reset, all channels are disabled.
      */
     void reset();
-
 
     /**
      * @brief Scan for devices on a specific channel.
@@ -359,7 +343,6 @@ public:
      * Useful for debugging and discovering connected devices.
      */
     uint8_t scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAddresses);
-
 
     /**
      * @brief Get the I2C bus handle for sharing with other drivers.
@@ -377,30 +360,26 @@ public:
      * The returned handle is only valid while this PCA9548A object exists.
      * Do not delete the PCA9548A while other devices are using the bus!
      */
-    i2c_master_bus_handle_t getBusHandle() const { return busHandle; }
-
+    i2c_master_bus_handle_t getBusHandle() const { return _bus_handle; }
 
     /**
      * @brief Check if the multiplexer is initialized.
      *
      * @return true if init() succeeded, false otherwise.
      */
-    bool isInitialized() const { return initialized; }
-
+    bool isInitialized() const { return _initialized; }
 
 private:
-
-    gpio_num_t sdaPin;              // I2C SDA pin
-    gpio_num_t sclPin;              // I2C SCL pin
-    uint8_t address;                // I2C address (0x70-0x77)
-    gpio_num_t rstPin;              // Reset pin (or GPIO_NUM_NC)
-    i2c_port_t i2cPort;             // I2C port number
-    i2c_master_bus_handle_t busHandle;  // I2C bus handle (owned)
-    i2c_master_dev_handle_t devHandle;  // PCA9548A device handle
-    bool initialized;               // Initialization state
-    uint8_t currentChannels;        // Currently enabled channels (bitmask)
-    SemaphoreHandle_t mutex;        // Thread safety mutex for I2C operations
-
+    gpio_num_t _sda_pin;                  // I2C SDA pin
+    gpio_num_t _scl_pin;                  // I2C SCL pin
+    uint8_t _address;                     // I2C address (0x70-0x77)
+    gpio_num_t _rst_pin;                  // Reset pin (or GPIO_NUM_NC)
+    i2c_port_t _i2c_port;                 // I2C port number
+    i2c_master_bus_handle_t _bus_handle;  // I2C bus handle (owned)
+    i2c_master_dev_handle_t _dev_handle;  // PCA9548A device handle
+    bool _initialized;                    // Initialization state
+    uint8_t _current_channels;            // Currently enabled channels (bitmask)
+    SemaphoreHandle_t _mutex;             // Thread safety mutex for I2C operations
 
     /**
      * @brief Write channel selection register.
@@ -409,7 +388,6 @@ private:
      * @return true if I2C write succeeded.
      */
     bool writeRegister(uint8_t value);
-
 
     /**
      * @brief Read channel selection register.

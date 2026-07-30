@@ -12,9 +12,7 @@
 #include <freertos/task.h>
 #include "font_5x7.h"
 
-
 static const char* TAG = "ILI9341";
-
 
 /*
  * =============================================================================
@@ -22,84 +20,80 @@ static const char* TAG = "ILI9341";
  * =============================================================================
  */
 
-#define ILI9341_NOP         0x00
-#define ILI9341_SWRESET     0x01    // Software reset
-#define ILI9341_RDDID       0x04    // Read display ID
-#define ILI9341_RDDST       0x09    // Read display status
-#define ILI9341_SLPIN       0x10    // Sleep in
-#define ILI9341_SLPOUT      0x11    // Sleep out
-#define ILI9341_PTLON       0x12    // Partial mode on
-#define ILI9341_NORON       0x13    // Normal display mode on
-#define ILI9341_RDMODE      0x0A    // Read display power mode
-#define ILI9341_RDMADCTL    0x0B    // Read display MADCTL
-#define ILI9341_RDPIXFMT    0x0C    // Read display pixel format
-#define ILI9341_RDIMGFMT    0x0D    // Read display image format
-#define ILI9341_RDSELFDIAG  0x0F    // Read display self-diagnostic
-#define ILI9341_INVOFF      0x20    // Inversion off
-#define ILI9341_INVON       0x21    // Inversion on
-#define ILI9341_GAMMASET    0x26    // Gamma set
-#define ILI9341_DISPOFF     0x28    // Display off
-#define ILI9341_DISPON      0x29    // Display on
-#define ILI9341_CASET       0x2A    // Column address set
-#define ILI9341_PASET       0x2B    // Page address set
-#define ILI9341_RAMWR       0x2C    // Memory write
-#define ILI9341_RAMRD       0x2E    // Memory read
-#define ILI9341_PTLAR       0x30    // Partial area
-#define ILI9341_VSCRDEF     0x33    // Vertical scrolling definition
-#define ILI9341_MADCTL      0x36    // Memory access control
-#define ILI9341_VSCRSADD    0x37    // Vertical scrolling start address
-#define ILI9341_PIXFMT      0x3A    // Pixel format set
-#define ILI9341_FRMCTR1     0xB1    // Frame rate control 1
-#define ILI9341_FRMCTR2     0xB2    // Frame rate control 2
-#define ILI9341_FRMCTR3     0xB3    // Frame rate control 3
-#define ILI9341_INVCTR      0xB4    // Display inversion control
-#define ILI9341_DFUNCTR     0xB6    // Display function control
-#define ILI9341_PWCTR1      0xC0    // Power control 1
-#define ILI9341_PWCTR2      0xC1    // Power control 2
-#define ILI9341_PWCTR3      0xC2    // Power control 3
-#define ILI9341_PWCTR4      0xC3    // Power control 4
-#define ILI9341_PWCTR5      0xC4    // Power control 5
-#define ILI9341_VMCTR1      0xC5    // VCOM control 1
-#define ILI9341_VMCTR2      0xC7    // VCOM control 2
-#define ILI9341_RDID1       0xDA    // Read ID 1
-#define ILI9341_RDID2       0xDB    // Read ID 2
-#define ILI9341_RDID3       0xDC    // Read ID 3
-#define ILI9341_RDID4       0xDD    // Read ID 4
-#define ILI9341_GMCTRP1     0xE0    // Positive gamma correction
-#define ILI9341_GMCTRN1     0xE1    // Negative gamma correction
-
+#define ILI9341_NOP        0x00
+#define ILI9341_SWRESET    0x01  // Software reset
+#define ILI9341_RDDID      0x04  // Read display ID
+#define ILI9341_RDDST      0x09  // Read display status
+#define ILI9341_SLPIN      0x10  // Sleep in
+#define ILI9341_SLPOUT     0x11  // Sleep out
+#define ILI9341_PTLON      0x12  // Partial mode on
+#define ILI9341_NORON      0x13  // Normal display mode on
+#define ILI9341_RDMODE     0x0A  // Read display power mode
+#define ILI9341_RDMADCTL   0x0B  // Read display MADCTL
+#define ILI9341_RDPIXFMT   0x0C  // Read display pixel format
+#define ILI9341_RDIMGFMT   0x0D  // Read display image format
+#define ILI9341_RDSELFDIAG 0x0F  // Read display self-diagnostic
+#define ILI9341_INVOFF     0x20  // Inversion off
+#define ILI9341_INVON      0x21  // Inversion on
+#define ILI9341_GAMMASET   0x26  // Gamma set
+#define ILI9341_DISPOFF    0x28  // Display off
+#define ILI9341_DISPON     0x29  // Display on
+#define ILI9341_CASET      0x2A  // Column address set
+#define ILI9341_PASET      0x2B  // Page address set
+#define ILI9341_RAMWR      0x2C  // Memory write
+#define ILI9341_RAMRD      0x2E  // Memory read
+#define ILI9341_PTLAR      0x30  // Partial area
+#define ILI9341_VSCRDEF    0x33  // Vertical scrolling definition
+#define ILI9341_MADCTL     0x36  // Memory access control
+#define ILI9341_VSCRSADD   0x37  // Vertical scrolling start address
+#define ILI9341_PIXFMT     0x3A  // Pixel format set
+#define ILI9341_FRMCTR1    0xB1  // Frame rate control 1
+#define ILI9341_FRMCTR2    0xB2  // Frame rate control 2
+#define ILI9341_FRMCTR3    0xB3  // Frame rate control 3
+#define ILI9341_INVCTR     0xB4  // Display inversion control
+#define ILI9341_DFUNCTR    0xB6  // Display function control
+#define ILI9341_PWCTR1     0xC0  // Power control 1
+#define ILI9341_PWCTR2     0xC1  // Power control 2
+#define ILI9341_PWCTR3     0xC2  // Power control 3
+#define ILI9341_PWCTR4     0xC3  // Power control 4
+#define ILI9341_PWCTR5     0xC4  // Power control 5
+#define ILI9341_VMCTR1     0xC5  // VCOM control 1
+#define ILI9341_VMCTR2     0xC7  // VCOM control 2
+#define ILI9341_RDID1      0xDA  // Read ID 1
+#define ILI9341_RDID2      0xDB  // Read ID 2
+#define ILI9341_RDID3      0xDC  // Read ID 3
+#define ILI9341_RDID4      0xDD  // Read ID 4
+#define ILI9341_GMCTRP1    0xE0  // Positive gamma correction
+#define ILI9341_GMCTRN1    0xE1  // Negative gamma correction
 
 /*
  * =============================================================================
  * CONSTRUCTOR
  * =============================================================================
  */
-ILI9341::ILI9341(gpio_num_t mosiPin, gpio_num_t misoPin, gpio_num_t sckPin,
-                 gpio_num_t csPin, gpio_num_t dcPin, gpio_num_t rstPin,
-                 gpio_num_t ledPin, spi_host_device_t spiHost)
-    : mosiPin(mosiPin),
-      misoPin(misoPin),
-      sckPin(sckPin),
-      csPin(csPin),
-      dcPin(dcPin),
-      rstPin(rstPin),
-      ledPin(ledPin),
-      spiHost(spiHost),
-      spiDevice(nullptr),
-      initialized(false),
-      rotation(0),
-      width(ILI9341_WIDTH),
-      height(ILI9341_HEIGHT),
-      xOffset(0),
-      yOffset(0),
-      partialMode(false),
-      scrollEnabled(false),
-      scrollTopFixed(0),
-      scrollBottomFixed(0),
-      scrollHeight(0)
-{
-}
-
+ILI9341::ILI9341(gpio_num_t mosi_pin, gpio_num_t miso_pin, gpio_num_t sck_pin, gpio_num_t cs_pin,
+                 gpio_num_t dc_pin, gpio_num_t rst_pin, gpio_num_t led_pin,
+                 spi_host_device_t spi_host)
+    : _mosi_pin(mosi_pin),
+      _miso_pin(miso_pin),
+      _sck_pin(sck_pin),
+      _cs_pin(cs_pin),
+      _dc_pin(dc_pin),
+      _rst_pin(rst_pin),
+      _led_pin(led_pin),
+      _spi_host(spi_host),
+      _spi_device(nullptr),
+      _initialized(false),
+      _rotation(0),
+      _width(ILI9341_WIDTH),
+      _height(ILI9341_HEIGHT),
+      _x_offset(0),
+      _y_offset(0),
+      _partial_mode(false),
+      _scroll_enabled(false),
+      _scroll_top_fixed(0),
+      _scroll_bottom_fixed(0),
+      _scroll_height(0) {}
 
 /*
  * =============================================================================
@@ -107,12 +101,11 @@ ILI9341::ILI9341(gpio_num_t mosiPin, gpio_num_t misoPin, gpio_num_t sckPin,
  * =============================================================================
  */
 ILI9341::~ILI9341() {
-    if (initialized && spiDevice) {
-        spi_bus_remove_device(spiDevice);
-        spi_bus_free(spiHost);
+    if (initialized && spi_device) {
+        spi_bus_remove_device(spi_device);
+        spi_bus_free(spi_host);
     }
 }
-
 
 /*
  * =============================================================================
@@ -121,7 +114,7 @@ ILI9341::~ILI9341() {
  */
 bool ILI9341::init() {
     ESP_LOGI(TAG, "Initializing ILI9341 (MOSI=%d, MISO=%d, SCK=%d, CS=%d, DC=%d, RST=%d, LED=%d)",
-             mosiPin, misoPin, sckPin, csPin, dcPin, rstPin, ledPin);
+             mosi_pin, miso_pin, sck_pin, cs_pin, dc_pin, rst_pin, led_pin);
 
     /*
      * -------------------------------------------------------------------------
@@ -129,24 +122,24 @@ bool ILI9341::init() {
      * -------------------------------------------------------------------------
      */
     gpio_config_t io_conf = {};
-    io_conf.mode = GPIO_MODE_OUTPUT;
-    io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
-    io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-    io_conf.intr_type = GPIO_INTR_DISABLE;
+    io_conf.mode          = GPIO_MODE_OUTPUT;
+    io_conf.pull_up_en    = GPIO_PULLUP_DISABLE;
+    io_conf.pull_down_en  = GPIO_PULLDOWN_DISABLE;
+    io_conf.intr_type     = GPIO_INTR_DISABLE;
 
     // DC pin
-    io_conf.pin_bit_mask = (1ULL << dcPin);
+    io_conf.pin_bit_mask = (1ULL << _dc_pin);
     gpio_config(&io_conf);
 
     // RST pin
-    io_conf.pin_bit_mask = (1ULL << rstPin);
+    io_conf.pin_bit_mask = (1ULL << _rst_pin);
     gpio_config(&io_conf);
 
     // LED pin (if specified)
-    if (ledPin != GPIO_NUM_NC) {
-        io_conf.pin_bit_mask = (1ULL << ledPin);
+    if (led_pin != GPIO_NUM_NC) {
+        io_conf.pin_bit_mask = (1ULL << _led_pin);
         gpio_config(&io_conf);
-        gpio_set_level(ledPin, 1);  // Backlight on
+        gpio_set_level(led_pin, 1);  // Backlight on
     }
 
     /*
@@ -155,14 +148,14 @@ bool ILI9341::init() {
      * -------------------------------------------------------------------------
      */
     spi_bus_config_t busConfig = {};
-    busConfig.mosi_io_num = mosiPin;
-    busConfig.miso_io_num = misoPin;
-    busConfig.sclk_io_num = sckPin;
-    busConfig.quadwp_io_num = -1;
-    busConfig.quadhd_io_num = -1;
-    busConfig.max_transfer_sz = ILI9341_WIDTH * ILI9341_HEIGHT * 2 + 8;
+    busConfig.mosi_io_num      = _mosi_pin;
+    busConfig.miso_io_num      = _miso_pin;
+    busConfig.sclk_io_num      = _sck_pin;
+    busConfig.quadwp_io_num    = -1;
+    busConfig.quadhd_io_num    = -1;
+    busConfig.max_transfer_sz  = ILI9341_WIDTH * ILI9341_HEIGHT * 2 + 8;
 
-    esp_err_t err = spi_bus_initialize(spiHost, &busConfig, SPI_DMA_CH_AUTO);
+    esp_err_t err = spi_bus_initialize(spi_host, &busConfig, SPI_DMA_CH_AUTO);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "SPI bus init failed: %s", esp_err_to_name(err));
         return false;
@@ -174,15 +167,15 @@ bool ILI9341::init() {
      * -------------------------------------------------------------------------
      */
     spi_device_interface_config_t devConfig = {};
-    devConfig.clock_speed_hz = 20 * 1000 * 1000;    // 20 MHz
-    devConfig.mode = 0;                              // SPI mode 0
-    devConfig.spics_io_num = csPin;
-    devConfig.queue_size = 7;
+    devConfig.clock_speed_hz                = 20 * 1000 * 1000;  // 20 MHz
+    devConfig.mode                          = 0;                 // SPI mode 0
+    devConfig.spics_io_num                  = _cs_pin;
+    devConfig.queue_size                    = 7;
 
-    err = spi_bus_add_device(spiHost, &devConfig, &spiDevice);
+    err = spi_bus_add_device(spi_host, &devConfig, &spi_device);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "SPI device add failed: %s", esp_err_to_name(err));
-        spi_bus_free(spiHost);
+        spi_bus_free(spi_host);
         return false;
     }
 
@@ -198,13 +191,13 @@ bool ILI9341::init() {
      * STEP 5: Send initialization sequence
      * -------------------------------------------------------------------------
      */
-    
+
     sendCommand(ILI9341_SWRESET);
     vTaskDelay(pdMS_TO_TICKS(150));
-    
+
     sendCommand(ILI9341_SLPOUT);
     vTaskDelay(pdMS_TO_TICKS(120));
-    
+
     // Power control A
     sendCommand(0xCB);
     sendData(0x39);
@@ -212,79 +205,79 @@ bool ILI9341::init() {
     sendData(0x00);
     sendData(0x34);
     sendData(0x02);
-    
+
     // Power control B
     sendCommand(0xCF);
     sendData(0x00);
     sendData(0xC1);
     sendData(0x30);
-    
+
     // Driver timing control A
     sendCommand(0xE8);
     sendData(0x85);
     sendData(0x00);
     sendData(0x78);
-    
+
     // Driver timing control B
     sendCommand(0xEA);
     sendData(0x00);
     sendData(0x00);
-    
+
     // Power on sequence control
     sendCommand(0xED);
     sendData(0x64);
     sendData(0x03);
     sendData(0x12);
     sendData(0x81);
-    
+
     // Pump ratio control
     sendCommand(0xF7);
     sendData(0x20);
-    
+
     // Power control 1
     sendCommand(ILI9341_PWCTR1);
     sendData(0x23);
-    
+
     // Power control 2
     sendCommand(ILI9341_PWCTR2);
     sendData(0x10);
-    
+
     // VCOM control 1
     sendCommand(ILI9341_VMCTR1);
     sendData(0x3E);
     sendData(0x28);
-    
+
     // VCOM control 2
     sendCommand(ILI9341_VMCTR2);
     sendData(0x86);
-    
+
     // Memory access control
     sendCommand(ILI9341_MADCTL);
     sendData(0x48);
-    
+
     // Pixel format
     sendCommand(ILI9341_PIXFMT);
     sendData(0x55);  // 16-bit RGB565
-    
+
     // Frame rate control
     sendCommand(ILI9341_FRMCTR1);
     sendData(0x00);
     sendData(0x18);
-    
+
     // Display function control
     sendCommand(ILI9341_DFUNCTR);
     sendData(0x08);
     sendData(0x82);
     sendData(0x27);
-    
+
     // 3Gamma function disable
     sendCommand(0xF2);
     sendData(0x00);
-    
+
     // Gamma curve selected
     sendCommand(ILI9341_GAMMASET);
     sendData(0x01);
-    
+
     // Positive gamma correction
     sendCommand(ILI9341_GMCTRP1);
     sendData(0x0F);
@@ -302,7 +295,7 @@ bool ILI9341::init() {
     sendData(0x0E);
     sendData(0x09);
     sendData(0x00);
-    
+
     // Negative gamma correction
     sendCommand(ILI9341_GMCTRN1);
     sendData(0x00);
@@ -320,14 +313,14 @@ bool ILI9341::init() {
     sendData(0x31);
     sendData(0x36);
     sendData(0x0F);
-    
+
     sendCommand(ILI9341_SLPOUT);
     vTaskDelay(pdMS_TO_TICKS(120));
-    
+
     sendCommand(ILI9341_DISPON);
     vTaskDelay(pdMS_TO_TICKS(50));
 
-    initialized = true;
+    _initialized = true;
 
     // Clear screen
     fillScreen(COLOR_BLACK);
@@ -336,7 +329,6 @@ bool ILI9341::init() {
     return true;
 }
 
-
 /*
  * =============================================================================
  * LOW-LEVEL SPI FUNCTIONS
@@ -344,71 +336,66 @@ bool ILI9341::init() {
  */
 
 void ILI9341::hardwareReset() {
-    gpio_set_level(rstPin, 1);
+    gpio_set_level(rst_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(10));
-    gpio_set_level(rstPin, 0);
+    gpio_set_level(rst_pin, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
-    gpio_set_level(rstPin, 1);
+    gpio_set_level(rst_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(120));
 }
 
-
 void ILI9341::sendCommand(uint8_t cmd) {
-    gpio_set_level(dcPin, 0);  // Command mode
-    
-    spi_transaction_t trans = {};
-    trans.length = 8;
-    trans.tx_buffer = &cmd;
-    spi_device_polling_transmit(spiDevice, &trans);
-}
+    gpio_set_level(dc_pin, 0);  // Command mode
 
+    spi_transaction_t trans = {};
+    trans.length            = 8;
+    trans.tx_buffer         = &cmd;
+    spi_device_polling_transmit(spi_device, &trans);
+}
 
 void ILI9341::sendData(uint8_t data) {
-    gpio_set_level(dcPin, 1);  // Data mode
-    
-    spi_transaction_t trans = {};
-    trans.length = 8;
-    trans.tx_buffer = &data;
-    spi_device_polling_transmit(spiDevice, &trans);
-}
+    gpio_set_level(dc_pin, 1);  // Data mode
 
+    spi_transaction_t trans = {};
+    trans.length            = 8;
+    trans.tx_buffer         = &data;
+    spi_device_polling_transmit(spi_device, &trans);
+}
 
 void ILI9341::sendData(const uint8_t* data, size_t len) {
-    if (len == 0) return;
-    
-    gpio_set_level(dcPin, 1);  // Data mode
-    
-    spi_transaction_t trans = {};
-    trans.length = len * 8;
-    trans.tx_buffer = data;
-    spi_device_polling_transmit(spiDevice, &trans);
-}
+    if (len == 0)
+        return;
 
+    gpio_set_level(dc_pin, 1);  // Data mode
+
+    spi_transaction_t trans = {};
+    trans.length            = len * 8;
+    trans.tx_buffer         = data;
+    spi_device_polling_transmit(spi_device, &trans);
+}
 
 void ILI9341::sendData16(uint16_t data) {
     uint8_t buf[2] = {(uint8_t)(data >> 8), (uint8_t)(data & 0xFF)};
     sendData(buf, 2);
 }
 
-
 void ILI9341::setWindow(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
     // Apply offsets (can be negative for shifting content)
-    x0 += xOffset;
-    x1 += xOffset;
-    y0 += yOffset;
-    y1 += yOffset;
+    x0 += _x_offset;
+    x1 += _x_offset;
+    y0 += _y_offset;
+    y1 += _y_offset;
 
     sendCommand(ILI9341_CASET);
     sendData16(x0);
     sendData16(x1);
-    
+
     sendCommand(ILI9341_PASET);
     sendData16(y0);
     sendData16(y1);
-    
+
     sendCommand(ILI9341_RAMWR);
 }
-
 
 /*
  * =============================================================================
@@ -420,121 +407,144 @@ void ILI9341::fillScreen(uint16_t color) {
     fillRect(0, 0, width, height, color);
 }
 
-
 void ILI9341::drawPixel(int16_t x, int16_t y, uint16_t color) {
-    if (x < 0 || x >= width || y < 0 || y >= height) return;
-    
+    if (x < 0 || x >= _width || y < 0 || y >= _height)
+        return;
+
     setWindow(x, y, x, y);
     sendData16(color);
 }
 
-
 void ILI9341::drawHLine(int16_t x, int16_t y, int16_t w, uint16_t color) {
-    if (y < 0 || y >= height || x >= width) return;
-    if (x < 0) { w += x; x = 0; }
-    if (x + w > width) w = width - x;
-    if (w <= 0) return;
-    
+    if (y < 0 || y >= _height || x >= _width)
+        return;
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+    if (x + w > _width)
+        w = _width - x;
+    if (w <= 0)
+        return;
+
     setWindow(x, y, x + w - 1, y);
-    
+
     uint8_t hi = color >> 8;
     uint8_t lo = color & 0xFF;
-    
-    gpio_set_level(dcPin, 1);
-    
+
+    gpio_set_level(dc_pin, 1);
+
     uint8_t buf[64];
     int bufIdx = 0;
-    
+
     for (int i = 0; i < w; i++) {
         buf[bufIdx++] = hi;
         buf[bufIdx++] = lo;
-        
+
         if (bufIdx >= 64) {
             spi_transaction_t trans = {};
-            trans.length = bufIdx * 8;
-            trans.tx_buffer = buf;
-            spi_device_polling_transmit(spiDevice, &trans);
+            trans.length            = bufIdx * 8;
+            trans.tx_buffer         = buf;
+            spi_device_polling_transmit(spi_device, &trans);
             bufIdx = 0;
         }
     }
-    
+
     if (bufIdx > 0) {
         spi_transaction_t trans = {};
-        trans.length = bufIdx * 8;
-        trans.tx_buffer = buf;
-        spi_device_polling_transmit(spiDevice, &trans);
+        trans.length            = bufIdx * 8;
+        trans.tx_buffer         = buf;
+        spi_device_polling_transmit(spi_device, &trans);
     }
 }
 
-
 void ILI9341::drawVLine(int16_t x, int16_t y, int16_t h, uint16_t color) {
-    if (x < 0 || x >= width || y >= height) return;
-    if (y < 0) { h += y; y = 0; }
-    if (y + h > height) h = height - y;
-    if (h <= 0) return;
-    
+    if (x < 0 || x >= _width || y >= _height)
+        return;
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+    if (y + h > _height)
+        h = _height - y;
+    if (h <= 0)
+        return;
+
     setWindow(x, y, x, y + h - 1);
-    
+
     uint8_t hi = color >> 8;
     uint8_t lo = color & 0xFF;
-    
-    gpio_set_level(dcPin, 1);
-    
+
+    gpio_set_level(dc_pin, 1);
+
     uint8_t buf[64];
     int bufIdx = 0;
-    
+
     for (int i = 0; i < h; i++) {
         buf[bufIdx++] = hi;
         buf[bufIdx++] = lo;
-        
+
         if (bufIdx >= 64) {
             spi_transaction_t trans = {};
-            trans.length = bufIdx * 8;
-            trans.tx_buffer = buf;
-            spi_device_polling_transmit(spiDevice, &trans);
+            trans.length            = bufIdx * 8;
+            trans.tx_buffer         = buf;
+            spi_device_polling_transmit(spi_device, &trans);
             bufIdx = 0;
         }
     }
-    
+
     if (bufIdx > 0) {
         spi_transaction_t trans = {};
-        trans.length = bufIdx * 8;
-        trans.tx_buffer = buf;
-        spi_device_polling_transmit(spiDevice, &trans);
+        trans.length            = bufIdx * 8;
+        trans.tx_buffer         = buf;
+        spi_device_polling_transmit(spi_device, &trans);
     }
 }
 
-
 void ILI9341::drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color) {
     if (y0 == y1) {
-        if (x0 > x1) { int16_t t = x0; x0 = x1; x1 = t; }
+        if (x0 > x1) {
+            int16_t t = x0;
+            x0        = x1;
+            x1        = t;
+        }
         drawHLine(x0, y0, x1 - x0 + 1, color);
         return;
     }
     if (x0 == x1) {
-        if (y0 > y1) { int16_t t = y0; y0 = y1; y1 = t; }
+        if (y0 > y1) {
+            int16_t t = y0;
+            y0        = y1;
+            y1        = t;
+        }
         drawVLine(x0, y0, y1 - y0 + 1, color);
         return;
     }
 
     // Bresenham's line algorithm
-    int16_t dx = abs(x1 - x0);
-    int16_t dy = abs(y1 - y0);
-    int16_t sx = (x0 < x1) ? 1 : -1;
-    int16_t sy = (y0 < y1) ? 1 : -1;
+    int16_t dx  = abs(x1 - x0);
+    int16_t dy  = abs(y1 - y0);
+    int16_t sx  = (x0 < x1) ? 1 : -1;
+    int16_t sy  = (y0 < y1) ? 1 : -1;
     int16_t err = dx - dy;
 
     while (true) {
         drawPixel(x0, y0, color);
-        
-        if (x0 == x1 && y0 == y1) break;
-        
+
+        if (x0 == x1 && y0 == y1)
+            break;
+
         int16_t e2 = 2 * err;
-        if (e2 > -dy) { err -= dy; x0 += sx; }
-        if (e2 < dx) { err += dx; y0 += sy; }
+        if (e2 > -dy) {
+            err -= dy;
+            x0 += sx;
+        }
+        if (e2 < dx) {
+            err += dx;
+            y0 += sy;
+        }
     }
 }
-
 
 void ILI9341::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     drawHLine(x, y, w, color);
@@ -543,49 +553,57 @@ void ILI9341::drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t colo
     drawVLine(x + w - 1, y, h, color);
 }
 
-
 void ILI9341::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
-    if (x >= width || y >= height) return;
-    if (x < 0) { w += x; x = 0; }
-    if (y < 0) { h += y; y = 0; }
-    if (x + w > width) w = width - x;
-    if (y + h > height) h = height - y;
-    if (w <= 0 || h <= 0) return;
-    
+    if (x >= _width || y >= _height)
+        return;
+    if (x < 0) {
+        w += x;
+        x = 0;
+    }
+    if (y < 0) {
+        h += y;
+        y = 0;
+    }
+    if (x + w > _width)
+        w = _width - x;
+    if (y + h > _height)
+        h = _height - y;
+    if (w <= 0 || h <= 0)
+        return;
+
     setWindow(x, y, x + w - 1, y + h - 1);
-    
+
     uint8_t hi = color >> 8;
     uint8_t lo = color & 0xFF;
-    
-    gpio_set_level(dcPin, 1);
-    
+
+    gpio_set_level(dc_pin, 1);
+
     uint8_t buf[512];
     int totalPixels = w * h;
-    int pixelsSent = 0;
-    
+    int pixelsSent  = 0;
+
     while (pixelsSent < totalPixels) {
-        int bufIdx = 0;
+        int bufIdx      = 0;
         int pixelsInBuf = 0;
-        
+
         while (bufIdx < 510 && pixelsSent + pixelsInBuf < totalPixels) {
             buf[bufIdx++] = hi;
             buf[bufIdx++] = lo;
             pixelsInBuf++;
         }
-        
+
         spi_transaction_t trans = {};
-        trans.length = bufIdx * 8;
-        trans.tx_buffer = buf;
-        spi_device_polling_transmit(spiDevice, &trans);
-        
+        trans.length            = bufIdx * 8;
+        trans.tx_buffer         = buf;
+        spi_device_polling_transmit(spi_device, &trans);
+
         pixelsSent += pixelsInBuf;
     }
 }
 
-
 void ILI9341::drawCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color) {
-    int16_t x = radius;
-    int16_t y = 0;
+    int16_t x   = radius;
+    int16_t y   = 0;
     int16_t err = 0;
 
     while (x >= y) {
@@ -599,17 +617,20 @@ void ILI9341::drawCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color)
         drawPixel(cx + x, cy - y, color);
 
         y++;
-        if (err <= 0) err += 2 * y + 1;
-        if (err > 0) { x--; err -= 2 * x + 1; }
+        if (err <= 0)
+            err += 2 * y + 1;
+        if (err > 0) {
+            x--;
+            err -= 2 * x + 1;
+        }
     }
 }
 
-
 void ILI9341::fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color) {
     drawVLine(cx, cy - radius, 2 * radius + 1, color);
-    
-    int16_t x = radius;
-    int16_t y = 0;
+
+    int16_t x   = radius;
+    int16_t y   = 0;
     int16_t err = 0;
 
     while (x >= y) {
@@ -619,11 +640,14 @@ void ILI9341::fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color)
         drawVLine(cx - y, cy - x, 2 * x + 1, color);
 
         y++;
-        if (err <= 0) err += 2 * y + 1;
-        if (err > 0) { x--; err -= 2 * x + 1; }
+        if (err <= 0)
+            err += 2 * y + 1;
+        if (err > 0) {
+            x--;
+            err -= 2 * x + 1;
+        }
     }
 }
-
 
 /*
  * =============================================================================
@@ -632,16 +656,17 @@ void ILI9341::fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color)
  */
 
 uint8_t ILI9341::drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg, uint8_t size) {
-    if (c < 32 || c > 126) c = '?';
-    
+    if (c < 32 || c > 126)
+        c = '?';
+
     const uint8_t* charData = &FONT_5X7[(c - 32) * 5];
-    
+
     for (uint8_t col = 0; col < 5; col++) {
         uint8_t colData = charData[col];
-        
+
         for (uint8_t row = 0; row < 7; row++) {
             uint16_t pixelColor = (colData & (1 << row)) ? color : bg;
-            
+
             if (size == 1) {
                 if (pixelColor != bg || color == bg) {
                     drawPixel(x + col, y + row, pixelColor);
@@ -651,7 +676,7 @@ uint8_t ILI9341::drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t
             }
         }
     }
-    
+
     // Spacing column
     if (size == 1) {
         for (uint8_t row = 0; row < 7; row++) {
@@ -660,14 +685,14 @@ uint8_t ILI9341::drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t
     } else {
         fillRect(x + 5 * size, y, size, 7 * size, bg);
     }
-    
+
     return 6 * size;
 }
 
-
-void ILI9341::drawString(int16_t x, int16_t y, const char* str, uint16_t color, uint16_t bg, uint8_t size) {
+void ILI9341::drawString(int16_t x, int16_t y, const char* str, uint16_t color, uint16_t bg,
+                         uint8_t size) {
     int16_t cursorX = x;
-    
+
     while (*str) {
         if (*str == '\n') {
             y += 8 * size;
@@ -679,7 +704,6 @@ void ILI9341::drawString(int16_t x, int16_t y, const char* str, uint16_t color, 
     }
 }
 
-
 /*
  * =============================================================================
  * DISPLAY CONTROL
@@ -687,46 +711,43 @@ void ILI9341::drawString(int16_t x, int16_t y, const char* str, uint16_t color, 
  */
 
 void ILI9341::setBacklight(bool on) {
-    if (ledPin != GPIO_NUM_NC) {
-        gpio_set_level(ledPin, on ? 1 : 0);
+    if (led_pin != GPIO_NUM_NC) {
+        gpio_set_level(led_pin, on ? 1 : 0);
     }
 }
 
-
 void ILI9341::setRotation(uint8_t r) {
-    rotation = r & 3;
-    
+    _rotation = r & 3;
+
     sendCommand(ILI9341_MADCTL);
-    
+
     switch (rotation) {
         case 0:
             sendData(0x48);
-            width = ILI9341_WIDTH;
-            height = ILI9341_HEIGHT;
+            _width  = ILI9341_WIDTH;
+            _height = ILI9341_HEIGHT;
             break;
         case 1:
             sendData(0x28);
-            width = ILI9341_HEIGHT;
-            height = ILI9341_WIDTH;
+            _width  = ILI9341_HEIGHT;
+            _height = ILI9341_WIDTH;
             break;
         case 2:
             sendData(0x88);
-            width = ILI9341_WIDTH;
-            height = ILI9341_HEIGHT;
+            _width  = ILI9341_WIDTH;
+            _height = ILI9341_HEIGHT;
             break;
         case 3:
             sendData(0xE8);
-            width = ILI9341_HEIGHT;
-            height = ILI9341_WIDTH;
+            _width  = ILI9341_HEIGHT;
+            _height = ILI9341_WIDTH;
             break;
     }
 }
-
 
 void ILI9341::setInverted(bool invert) {
     sendCommand(invert ? ILI9341_INVON : ILI9341_INVOFF);
 }
-
 
 /*
  * =============================================================================
@@ -760,21 +781,18 @@ void ILI9341::setInverted(bool invert) {
  */
 
 void ILI9341::setOffset(int16_t x, int16_t y) {
-    xOffset = x;
-    yOffset = y;
+    _x_offset = x;
+    _y_offset = y;
     ESP_LOGI(TAG, "Display offset set to (%d, %d)", x, y);
 }
 
-
 int16_t ILI9341::getOffsetX() const {
-    return xOffset;
+    return _x_offset;
 }
-
 
 int16_t ILI9341::getOffsetY() const {
-    return yOffset;
+    return _y_offset;
 }
-
 
 /*
  * =============================================================================
@@ -804,17 +822,19 @@ int16_t ILI9341::getOffsetY() const {
 
 void ILI9341::setPartialArea(uint16_t startRow, uint16_t endRow) {
     // Clamp to valid range
-    if (startRow >= height) startRow = height - 1;
-    if (endRow >= height) endRow = height - 1;
+    if (startRow >= _height)
+        startRow = _height - 1;
+    if (endRow >= _height)
+        endRow = _height - 1;
     if (startRow > endRow) {
         uint16_t tmp = startRow;
-        startRow = endRow;
-        endRow = tmp;
+        startRow     = endRow;
+        endRow       = tmp;
     }
 
     // Apply Y offset
-    startRow += yOffset;
-    endRow += yOffset;
+    startRow += _y_offset;
+    endRow += _y_offset;
 
     // Set partial area
     sendCommand(ILI9341_PTLAR);
@@ -823,23 +843,20 @@ void ILI9341::setPartialArea(uint16_t startRow, uint16_t endRow) {
 
     // Enable partial mode
     sendCommand(ILI9341_PTLON);
-    partialMode = true;
+    _partial_mode = true;
 
-    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - yOffset, endRow - yOffset);
+    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - y_offset, endRow - y_offset);
 }
-
 
 void ILI9341::setNormalMode() {
     sendCommand(ILI9341_NORON);
-    partialMode = false;
+    _partial_mode = false;
     ESP_LOGI(TAG, "Normal mode (full display)");
 }
 
-
 bool ILI9341::isPartialMode() const {
-    return partialMode;
+    return _partial_mode;
 }
-
 
 /*
  * =============================================================================
@@ -875,59 +892,55 @@ void ILI9341::setupScroll(uint16_t topFixedRows, uint16_t bottomFixedRows) {
     const uint16_t maxHeight = 320;
 
     if (topFixedRows + bottomFixedRows >= maxHeight) {
-        ESP_LOGE(TAG, "Invalid scroll setup: top(%d) + bottom(%d) >= 320",
-                 topFixedRows, bottomFixedRows);
+        ESP_LOGE(TAG, "Invalid scroll setup: top(%d) + bottom(%d) >= 320", topFixedRows,
+                 bottomFixedRows);
         return;
     }
 
-    scrollTopFixed = topFixedRows;
-    scrollBottomFixed = bottomFixedRows;
-    scrollHeight = maxHeight - topFixedRows - bottomFixedRows;
+    _scroll_top_fixed    = topFixedRows;
+    _scroll_bottom_fixed = bottomFixedRows;
+    _scroll_height       = maxHeight - topFixedRows - bottomFixedRows;
 
     // Send vertical scrolling definition
     sendCommand(ILI9341_VSCRDEF);
-    sendData16(topFixedRows);       // Top fixed area
-    sendData16(scrollHeight);       // Scroll area height
-    sendData16(bottomFixedRows);    // Bottom fixed area
+    sendData16(topFixedRows);     // Top fixed area
+    sendData16(scroll_height);    // Scroll area height
+    sendData16(bottomFixedRows);  // Bottom fixed area
 
-    scrollEnabled = true;
+    _scroll_enabled = true;
 
-    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d",
-             topFixedRows, scrollHeight, bottomFixedRows);
+    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d", topFixedRows, scroll_height,
+             bottomFixedRows);
 }
 
-
 void ILI9341::scroll(uint16_t scrollOffset) {
-    if (!scrollEnabled) {
+    if (!scroll_enabled) {
         ESP_LOGW(TAG, "Call setupScroll() before scroll()");
         return;
     }
 
     // Wrap offset to scroll area
-    scrollOffset = scrollOffset % scrollHeight;
+    scrollOffset = scrollOffset % _scroll_height;
 
     // Add top fixed area offset
-    uint16_t startLine = scrollTopFixed + scrollOffset;
+    uint16_t startLine = _scroll_top_fixed + scrollOffset;
 
     sendCommand(ILI9341_VSCRSADD);
     sendData16(startLine);
 }
-
 
 void ILI9341::stopScroll() {
     // Reset to no scrolling (line 0 at top)
     sendCommand(ILI9341_VSCRSADD);
     sendData16(0);
 
-    scrollEnabled = false;
+    _scroll_enabled = false;
     ESP_LOGI(TAG, "Scrolling stopped");
 }
 
-
 uint16_t ILI9341::getScrollHeight() const {
-    return scrollHeight;
+    return _scroll_height;
 }
-
 
 uint16_t ILI9341::color565(uint8_t r, uint8_t g, uint8_t b) {
     return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);

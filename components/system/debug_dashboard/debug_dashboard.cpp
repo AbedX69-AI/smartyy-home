@@ -8,7 +8,6 @@
 
 static const char* TAG = "Dashboard";
 
-
 /* ═══════════════════════════════════════════════════════════════════════════
  * EMBEDDED HTML/CSS/JS
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -390,7 +389,6 @@ static const char DASHBOARD_HTML[] PROGMEM = R"rawliteral(
 </html>
 )rawliteral";
 
-
 /* ═══════════════════════════════════════════════════════════════════════════
  * SINGLETON
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -401,187 +399,191 @@ DebugDashboard& DebugDashboard::instance() {
 }
 
 DebugDashboard::DebugDashboard()
-    : _httpServer(nullptr)
-    , _wsServer(nullptr)
-    , _port(80)
-    , _running(false)
-    , _varCount(0)
-    , _actionCount(0)
-    , _persistEnabled(false)
-    , _autoSave(false)
-    , _nvsHandle(0)
-    , _lastBroadcast(0)
-{
+    : _http_server(nullptr),
+      _ws_server(nullptr),
+      _port(80),
+      _running(false),
+      _var_count(0),
+      _action_count(0),
+      _persist_enabled(false),
+      _auto_save(false),
+      _nvs_handle(0),
+      _last_broadcast(0) {
     memset(_vars, 0, sizeof(_vars));
     memset(_actions, 0, sizeof(_actions));
-    memset(_nvsNamespace, 0, sizeof(_nvsNamespace));
+    memset(_nvs_namespace, 0, sizeof(_nvs_namespace));
 }
 
 DebugDashboard::~DebugDashboard() {
     stop();
 }
 
-
 /* ═══════════════════════════════════════════════════════════════════════════
  * LIFECYCLE
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 bool DebugDashboard::begin(uint16_t port) {
-    if (_running) return true;
-    
+    if (_running)
+        return true;
+
     _port = port;
-    
+
     // Create HTTP server
-    _httpServer = new WebServer(port);
-    _httpServer->on("/", HTTP_GET, [this]() { handleRoot(); });
-    _httpServer->begin();
-    
+    _http_server = new WebServer(port);
+    _http_server->on("/", HTTP_GET, [this]() { handleRoot(); });
+    _http_server->begin();
+
     // Create WebSocket server on port+1
-    _wsServer = new WebSocketsServer(port + 1);
-    _wsServer->onEvent([this](uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
+    _ws_server = new WebSocketsServer(port + 1);
+    _ws_server->onEvent([this](uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
         handleWebSocket(num, type, payload, length);
     });
-    _wsServer->begin();
-    
+    _ws_server->begin();
+
     _running = true;
-    
+
     ESP_LOGI(TAG, "═══════════════════════════════════════════");
     ESP_LOGI(TAG, "  Debug Dashboard started");
     ESP_LOGI(TAG, "  URL: http://%s:%d", WiFi.localIP().toString().c_str(), port);
-    ESP_LOGI(TAG, "  Variables: %d   Actions: %d", _varCount, _actionCount);
+    ESP_LOGI(TAG, "  Variables: %d   Actions: %d", _var_count, _action_count);
     ESP_LOGI(TAG, "═══════════════════════════════════════════");
-    
+
     return true;
 }
 
 void DebugDashboard::loop() {
-    if (!_running) return;
-    
-    _httpServer->handleClient();
-    _wsServer->loop();
-    
+    if (!_running)
+        return;
+
+    _http_server->handleClient();
+    _ws_server->loop();
+
     // Periodically broadcast state (for read-only values that change)
-    if (millis() - _lastBroadcast > DASH_UPDATE_INTERVAL_MS) {
+    if (millis() - _last_broadcast > DASH_UPDATE_INTERVAL_MS) {
         broadcastState();
-        _lastBroadcast = millis();
+        _last_broadcast = millis();
     }
 }
 
 void DebugDashboard::stop() {
-    if (!_running) return;
-    
-    if (_wsServer) {
-        _wsServer->close();
-        delete _wsServer;
-        _wsServer = nullptr;
+    if (!_running)
+        return;
+
+    if (_ws_server) {
+        _ws_server->close();
+        delete _ws_server;
+        _ws_server = nullptr;
     }
-    
-    if (_httpServer) {
-        _httpServer->stop();
-        delete _httpServer;
-        _httpServer = nullptr;
+
+    if (_http_server) {
+        _http_server->stop();
+        delete _http_server;
+        _http_server = nullptr;
     }
-    
-    if (_nvsHandle) {
-        nvs_close(_nvsHandle);
-        _nvsHandle = 0;
+
+    if (_nvs_handle) {
+        nvs_close(_nvs_handle);
+        _nvs_handle = 0;
     }
-    
+
     _running = false;
     ESP_LOGI(TAG, "Dashboard stopped");
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * ADD VARIABLES
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 void DebugDashboard::addInt(const char* name, int* ptr, int minVal, int maxVal) {
-    if (_varCount >= DASH_MAX_VARIABLES) return;
-    
-    DashVariable& v = _vars[_varCount++];
+    if (_var_count >= DASH_MAX_VARIABLES)
+        return;
+
+    DashVariable& v = _vars[_var_count++];
     strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
-    v.type = VarType::INT;
-    v.ptr = ptr;
+    v.type   = VarType::INT;
+    v.ptr    = ptr;
     v.minVal = (float)minVal;
     v.maxVal = (float)maxVal;
     v.active = true;
 }
 
 void DebugDashboard::addFloat(const char* name, float* ptr, float minVal, float maxVal) {
-    if (_varCount >= DASH_MAX_VARIABLES) return;
-    
-    DashVariable& v = _vars[_varCount++];
+    if (_var_count >= DASH_MAX_VARIABLES)
+        return;
+
+    DashVariable& v = _vars[_var_count++];
     strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
-    v.type = VarType::FLOAT;
-    v.ptr = ptr;
+    v.type   = VarType::FLOAT;
+    v.ptr    = ptr;
     v.minVal = minVal;
     v.maxVal = maxVal;
     v.active = true;
 }
 
 void DebugDashboard::addBool(const char* name, bool* ptr) {
-    if (_varCount >= DASH_MAX_VARIABLES) return;
-    
-    DashVariable& v = _vars[_varCount++];
+    if (_var_count >= DASH_MAX_VARIABLES)
+        return;
+
+    DashVariable& v = _vars[_var_count++];
     strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
-    v.type = VarType::BOOL;
-    v.ptr = ptr;
+    v.type   = VarType::BOOL;
+    v.ptr    = ptr;
     v.active = true;
 }
 
 void DebugDashboard::addString(const char* name, char* ptr, size_t maxLen) {
-    if (_varCount >= DASH_MAX_VARIABLES) return;
-    
-    DashVariable& v = _vars[_varCount++];
+    if (_var_count >= DASH_MAX_VARIABLES)
+        return;
+
+    DashVariable& v = _vars[_var_count++];
     strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
-    v.type = VarType::STRING;
-    v.ptr = ptr;
+    v.type   = VarType::STRING;
+    v.ptr    = ptr;
     v.maxVal = (float)maxLen;
     v.active = true;
 }
 
 void DebugDashboard::addReadOnly(const char* name, std::function<String()> valueFunc) {
-    if (_varCount >= DASH_MAX_VARIABLES) return;
-    
-    DashVariable& v = _vars[_varCount++];
-    strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
-    v.type = VarType::READ_ONLY;
-    v.readFunc = valueFunc;
-    v.active = true;
-}
+    if (_var_count >= DASH_MAX_VARIABLES)
+        return;
 
+    DashVariable& v = _vars[_var_count++];
+    strncpy(v.name, name, DASH_MAX_NAME_LEN - 1);
+    v.type     = VarType::READ_ONLY;
+    v.readFunc = valueFunc;
+    v.active   = true;
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * ADD ACTIONS
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 void DebugDashboard::addAction(const char* name, std::function<void()> callback) {
-    if (_actionCount >= DASH_MAX_ACTIONS) return;
-    
-    DashAction& a = _actions[_actionCount++];
+    if (_action_count >= DASH_MAX_ACTIONS)
+        return;
+
+    DashAction& a = _actions[_action_count++];
     strncpy(a.name, name, DASH_MAX_NAME_LEN - 1);
     a.callback = callback;
-    a.active = true;
+    a.active   = true;
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * PERSISTENCE
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 void DebugDashboard::enablePersistence(const char* nvsNamespace) {
-    strncpy(_nvsNamespace, nvsNamespace, sizeof(_nvsNamespace) - 1);
-    
+    strncpy(_nvs_namespace, nvsNamespace, sizeof(_nvs_namespace) - 1);
+
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         nvs_flash_erase();
         nvs_flash_init();
     }
-    
-    err = nvs_open(_nvsNamespace, NVS_READWRITE, &_nvsHandle);
+
+    err = nvs_open(_nvs_namespace, NVS_READWRITE, &_nvs_handle);
     if (err == ESP_OK) {
-        _persistEnabled = true;
+        _persist_enabled = true;
         ESP_LOGI(TAG, "Persistence enabled: %s", nvsNamespace);
     } else {
         ESP_LOGE(TAG, "Failed to open NVS: %s", esp_err_to_name(err));
@@ -589,32 +591,34 @@ void DebugDashboard::enablePersistence(const char* nvsNamespace) {
 }
 
 void DebugDashboard::saveAll() {
-    if (!_persistEnabled) return;
-    
-    for (int i = 0; i < _varCount; i++) {
+    if (!_persist_enabled)
+        return;
+
+    for (int i = 0; i < _var_count; i++) {
         saveSingleVar(&_vars[i]);
     }
-    nvs_commit(_nvsHandle);
+    nvs_commit(_nvs_handle);
     ESP_LOGI(TAG, "All variables saved to NVS");
 }
 
 void DebugDashboard::saveSingleVar(DashVariable* var) {
-    if (!_persistEnabled || !var->active) return;
-    
+    if (!_persist_enabled || !var->active)
+        return;
+
     switch (var->type) {
         case VarType::INT:
-            nvs_set_i32(_nvsHandle, var->name, *(int*)var->ptr);
+            nvs_set_i32(_nvs_handle, var->name, *(int*)var->ptr);
             break;
         case VarType::FLOAT: {
             // Store float as blob
-            nvs_set_blob(_nvsHandle, var->name, var->ptr, sizeof(float));
+            nvs_set_blob(_nvs_handle, var->name, var->ptr, sizeof(float));
             break;
         }
         case VarType::BOOL:
-            nvs_set_u8(_nvsHandle, var->name, *(bool*)var->ptr ? 1 : 0);
+            nvs_set_u8(_nvs_handle, var->name, *(bool*)var->ptr ? 1 : 0);
             break;
         case VarType::STRING:
-            nvs_set_str(_nvsHandle, var->name, (char*)var->ptr);
+            nvs_set_str(_nvs_handle, var->name, (char*)var->ptr);
             break;
         default:
             break;
@@ -622,35 +626,37 @@ void DebugDashboard::saveSingleVar(DashVariable* var) {
 }
 
 void DebugDashboard::loadAll() {
-    if (!_persistEnabled) return;
-    
-    for (int i = 0; i < _varCount; i++) {
+    if (!_persist_enabled)
+        return;
+
+    for (int i = 0; i < _var_count; i++) {
         DashVariable& v = _vars[i];
-        if (!v.active) continue;
-        
+        if (!v.active)
+            continue;
+
         switch (v.type) {
             case VarType::INT: {
                 int32_t val;
-                if (nvs_get_i32(_nvsHandle, v.name, &val) == ESP_OK) {
+                if (nvs_get_i32(_nvs_handle, v.name, &val) == ESP_OK) {
                     *(int*)v.ptr = val;
                 }
                 break;
             }
             case VarType::FLOAT: {
                 size_t len = sizeof(float);
-                nvs_get_blob(_nvsHandle, v.name, v.ptr, &len);
+                nvs_get_blob(_nvs_handle, v.name, v.ptr, &len);
                 break;
             }
             case VarType::BOOL: {
                 uint8_t val;
-                if (nvs_get_u8(_nvsHandle, v.name, &val) == ESP_OK) {
+                if (nvs_get_u8(_nvs_handle, v.name, &val) == ESP_OK) {
                     *(bool*)v.ptr = (val != 0);
                 }
                 break;
             }
             case VarType::STRING: {
                 size_t len = (size_t)v.maxVal;
-                nvs_get_str(_nvsHandle, v.name, (char*)v.ptr, &len);
+                nvs_get_str(_nvs_handle, v.name, (char*)v.ptr, &len);
                 break;
             }
             default:
@@ -661,18 +667,16 @@ void DebugDashboard::loadAll() {
 }
 
 void DebugDashboard::setAutoSave(bool enabled) {
-    _autoSave = enabled;
+    _auto_save = enabled;
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * HTTP HANDLERS
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 void DebugDashboard::handleRoot() {
-    _httpServer->send(200, "text/html", DASHBOARD_HTML);
+    _http_server->send(200, "text/html", DASHBOARD_HTML);
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * WEBSOCKET HANDLERS
@@ -683,17 +687,17 @@ void DebugDashboard::handleWebSocket(uint8_t num, WStype_t type, uint8_t* payloa
         case WStype_CONNECTED:
             ESP_LOGI(TAG, "Client %d connected", num);
             // Send initial state
-            _wsServer->sendTXT(num, buildStateJSON().c_str());
+            _ws_server->sendTXT(num, buildStateJSON().c_str());
             break;
-            
+
         case WStype_DISCONNECTED:
             ESP_LOGI(TAG, "Client %d disconnected", num);
             break;
-            
+
         case WStype_TEXT:
             processCommand((const char*)payload);
             break;
-            
+
         default:
             break;
     }
@@ -702,11 +706,13 @@ void DebugDashboard::handleWebSocket(uint8_t num, WStype_t type, uint8_t* payloa
 void DebugDashboard::processCommand(const char* json) {
     StaticJsonDocument<256> doc;
     DeserializationError err = deserializeJson(doc, json);
-    if (err) return;
-    
+    if (err)
+        return;
+
     const char* cmd = doc["cmd"];
-    if (!cmd) return;
-    
+    if (!cmd)
+        return;
+
     if (strcmp(cmd, "set") == 0) {
         const char* name = doc["name"];
         if (doc["value"].is<bool>()) {
@@ -729,8 +735,9 @@ void DebugDashboard::processCommand(const char* json) {
 
 void DebugDashboard::setValue(const char* name, const char* value) {
     DashVariable* v = findVar(name);
-    if (!v) return;
-    
+    if (!v)
+        return;
+
     switch (v->type) {
         case VarType::INT:
             *(int*)v->ptr = atoi(value);
@@ -747,17 +754,17 @@ void DebugDashboard::setValue(const char* name, const char* value) {
         default:
             return;
     }
-    
+
     ESP_LOGD(TAG, "Set %s = %s", name, value);
-    
-    if (_autoSave) {
+
+    if (_auto_save) {
         saveSingleVar(v);
-        nvs_commit(_nvsHandle);
+        nvs_commit(_nvs_handle);
     }
 }
 
 void DebugDashboard::callAction(const char* name) {
-    for (int i = 0; i < _actionCount; i++) {
+    for (int i = 0; i < _action_count; i++) {
         if (_actions[i].active && strcmp(_actions[i].name, name) == 0) {
             ESP_LOGI(TAG, "Action: %s", name);
             if (_actions[i].callback) {
@@ -769,14 +776,13 @@ void DebugDashboard::callAction(const char* name) {
 }
 
 DashVariable* DebugDashboard::findVar(const char* name) {
-    for (int i = 0; i < _varCount; i++) {
+    for (int i = 0; i < _var_count; i++) {
         if (_vars[i].active && strcmp(_vars[i].name, name) == 0) {
             return &_vars[i];
         }
     }
     return nullptr;
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * STATE SERIALIZATION
@@ -785,40 +791,41 @@ DashVariable* DebugDashboard::findVar(const char* name) {
 String DebugDashboard::buildStateJSON() {
     StaticJsonDocument<2048> doc;
     doc["type"] = "state";
-    
-    JsonArray vars = doc.createNestedArray("variables");
+
+    JsonArray vars     = doc.createNestedArray("variables");
     JsonArray readonly = doc.createNestedArray("readonly");
-    JsonArray actions = doc.createNestedArray("actions");
-    
-    for (int i = 0; i < _varCount; i++) {
+    JsonArray actions  = doc.createNestedArray("actions");
+
+    for (int i = 0; i < _var_count; i++) {
         DashVariable& v = _vars[i];
-        if (!v.active) continue;
-        
+        if (!v.active)
+            continue;
+
         if (v.type == VarType::READ_ONLY) {
             JsonObject ro = readonly.createNestedObject();
-            ro["name"] = v.name;
-            ro["value"] = v.readFunc ? v.readFunc() : "";
+            ro["name"]    = v.name;
+            ro["value"]   = v.readFunc ? v.readFunc() : "";
         } else {
             JsonObject obj = vars.createNestedObject();
-            obj["name"] = v.name;
-            obj["min"] = v.minVal;
-            obj["max"] = v.maxVal;
-            
+            obj["name"]    = v.name;
+            obj["min"]     = v.minVal;
+            obj["max"]     = v.maxVal;
+
             switch (v.type) {
                 case VarType::INT:
-                    obj["type"] = "int";
+                    obj["type"]  = "int";
                     obj["value"] = *(int*)v.ptr;
                     break;
                 case VarType::FLOAT:
-                    obj["type"] = "float";
+                    obj["type"]  = "float";
                     obj["value"] = *(float*)v.ptr;
                     break;
                 case VarType::BOOL:
-                    obj["type"] = "bool";
+                    obj["type"]  = "bool";
                     obj["value"] = *(bool*)v.ptr;
                     break;
                 case VarType::STRING:
-                    obj["type"] = "string";
+                    obj["type"]  = "string";
                     obj["value"] = (char*)v.ptr;
                     break;
                 default:
@@ -826,23 +833,23 @@ String DebugDashboard::buildStateJSON() {
             }
         }
     }
-    
-    for (int i = 0; i < _actionCount; i++) {
+
+    for (int i = 0; i < _action_count; i++) {
         if (_actions[i].active) {
             actions.add(_actions[i].name);
         }
     }
-    
+
     String output;
     serializeJson(doc, output);
     return output;
 }
 
 void DebugDashboard::broadcastState() {
-    if (!_wsServer || _wsServer->connectedClients() == 0) return;
-    _wsServer->broadcastTXT(buildStateJSON().c_str());
+    if (!_ws_server || _ws_server->connectedClients() == 0)
+        return;
+    _ws_server->broadcastTXT(buildStateJSON().c_str());
 }
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * UTILITY
@@ -853,5 +860,5 @@ String DebugDashboard::getURL() {
 }
 
 bool DebugDashboard::hasClients() {
-    return _wsServer && _wsServer->connectedClients() > 0;
+    return _ws_server && _ws_server->connectedClients() > 0;
 }

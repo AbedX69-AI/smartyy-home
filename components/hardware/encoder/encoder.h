@@ -583,9 +583,9 @@ private:
      * It's a type that can only hold valid GPIO pin numbers.
      * Using it instead of 'int' helps catch errors at compile time.
      */
-    gpio_num_t pinCLK;  // Encoder Channel A (CLK pin number)
-    gpio_num_t pinDT;   // Encoder Channel B (DT pin number)
-    gpio_num_t pinSW;   // Push button (SW pin number)
+    gpio_num_t _pin_clk;  // Encoder Channel A (CLK pin number)
+    gpio_num_t _pin_dt;   // Encoder Channel B (DT pin number)
+    gpio_num_t _pin_sw;   // Push button (SW pin number)
 
     /*
      * -------------------------------------------------------------------------
@@ -624,11 +624,11 @@ private:
      * 
      * RULE: Any variable shared between ISR and main code needs 'volatile'.
      */
-    volatile int32_t position;  // Current rotation count
-                                // Positive = CW turns, Negative = CCW turns
-                                // Range: about -2 billion to +2 billion
+    volatile int32_t _position;  // Current rotation count
+                                 // Positive = CW turns, Negative = CCW turns
+                                 // Range: about -2 billion to +2 billion
 
-    volatile uint8_t lastEncoded;  // Previous state of CLK and DT pins
+    volatile uint8_t _last_encoded;  // Previous state of CLK and DT pins
 
     /*
      * VELOCITY TRACKING
@@ -639,10 +639,10 @@ private:
      *
      * Both are written by the ISR and read by the application, hence volatile.
      */
-    volatile uint64_t lastStepTime;    // When the last counted step happened (us)
-    volatile uint64_t stepIntervalUs;  // Gap between the last two steps (us)
-                                       // Stored as 2-bit value: (CLK << 1) | DT
-                                       // Possible values: 0b00, 0b01, 0b10, 0b11
+    volatile uint64_t _last_step_time;    // When the last counted step happened (us)
+    volatile uint64_t _step_interval_us;  // Gap between the last two steps (us)
+                                          // Stored as 2-bit value: (CLK << 1) | DT
+                                          // Possible values: 0b00, 0b01, 0b10, 0b11
 
     /*
      * -------------------------------------------------------------------------
@@ -653,8 +653,8 @@ private:
      * They're NOT volatile because only the main loop accesses them
      * (button is polled, not interrupt-driven).
      */
-    bool lastButtonState;           // Was button pressed on last check?
-    uint64_t lastButtonChangeTime;  // When did button state last change? (microseconds)
+    bool _last_button_state;            // Was button pressed on last check?
+    uint64_t _last_button_change_time;  // When did button state last change? (microseconds)
 
     /*
      * -------------------------------------------------------------------------
@@ -679,7 +679,7 @@ private:
      * SOLUTION: Ignore transitions that happen too quickly after the last one.
      * If the last valid transition was less than 1ms ago, ignore this one.
      */
-    uint64_t lastRotationTime;  // When did last valid rotation happen? (microseconds)
+    uint64_t _last_rotation_time;  // When did last valid rotation happen? (microseconds)
 
     /**
      * @brief Rotation debounce time (microseconds).

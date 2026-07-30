@@ -74,9 +74,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
-
 static const char* TAG = "PCA9548A";
-
 
 /*
  * =============================================================================
@@ -85,21 +83,18 @@ static const char* TAG = "PCA9548A";
  * 
  * Just stores configuration. Actual hardware setup happens in init().
  */
-PCA9548A::PCA9548A(gpio_num_t sdaPin, gpio_num_t sclPin, uint8_t address,
-                   gpio_num_t rstPin, i2c_port_t i2cPort)
-    : sdaPin(sdaPin),
-      sclPin(sclPin),
-      address(address),
-      rstPin(rstPin),
-      i2cPort(i2cPort),
-      busHandle(nullptr),
-      devHandle(nullptr),
-      initialized(false),
-      currentChannels(0),
-      mutex(nullptr)
-{
-}
-
+PCA9548A::PCA9548A(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address, gpio_num_t rst_pin,
+                   i2c_port_t i2c_port)
+    : _sda_pin(sda_pin),
+      _scl_pin(scl_pin),
+      _address(address),
+      _rst_pin(rst_pin),
+      _i2c_port(i2c_port),
+      _bus_handle(nullptr),
+      _dev_handle(nullptr),
+      _initialized(false),
+      _current_channels(0),
+      _mutex(nullptr) {}
 
 /*
  * =============================================================================
@@ -112,21 +107,20 @@ PCA9548A::PCA9548A(gpio_num_t sdaPin, gpio_num_t sclPin, uint8_t address,
  * Make sure to destroy those devices first.
  */
 PCA9548A::~PCA9548A() {
-    if (devHandle) {
-        i2c_master_bus_rm_device(devHandle);
-        devHandle = nullptr;
+    if (dev_handle) {
+        i2c_master_bus_rm_device(dev_handle);
+        _dev_handle = nullptr;
     }
-    if (busHandle) {
-        i2c_del_master_bus(busHandle);
-        busHandle = nullptr;
+    if (bus_handle) {
+        i2c_del_master_bus(bus_handle);
+        _bus_handle = nullptr;
     }
     if (mutex) {
         vSemaphoreDelete(mutex);
-        mutex = nullptr;
+        _mutex = nullptr;
     }
-    initialized = false;
+    _initialized = false;
 }
-
 
 /*
  * =============================================================================
@@ -136,8 +130,7 @@ PCA9548A::~PCA9548A() {
  * Sets up the I2C bus and verifies communication with the PCA9548A.
  */
 bool PCA9548A::init() {
-    ESP_LOGI(TAG, "Initializing PCA9548A (SDA=%d, SCL=%d, Addr=0x%02X)",
-             sdaPin, sclPin, address);
+    ESP_LOGI(TAG, "Initializing PCA9548A (SDA=%d, SCL=%d, Addr=0x%02X)", sda_pin, scl_pin, address);
 
     /*
      * -------------------------------------------------------------------------
@@ -147,22 +140,22 @@ bool PCA9548A::init() {
      * The reset pin is active-LOW. We drive it HIGH to keep the mux running.
      * If not specified (GPIO_NUM_NC), we skip this step.
      */
-    if (rstPin != GPIO_NUM_NC) {
+    if (rst_pin != GPIO_NUM_NC) {
         gpio_config_t io_conf = {};
-        io_conf.mode = GPIO_MODE_OUTPUT;
-        io_conf.pin_bit_mask = (1ULL << rstPin);
-        io_conf.pull_up_en = GPIO_PULLUP_DISABLE;
-        io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
-        io_conf.intr_type = GPIO_INTR_DISABLE;
-        
+        io_conf.mode          = GPIO_MODE_OUTPUT;
+        io_conf.pin_bit_mask  = (1ULL << _rst_pin);
+        io_conf.pull_up_en    = GPIO_PULLUP_DISABLE;
+        io_conf.pull_down_en  = GPIO_PULLDOWN_DISABLE;
+        io_conf.intr_type     = GPIO_INTR_DISABLE;
+
         esp_err_t err = gpio_config(&io_conf);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "RST pin config failed: %s", esp_err_to_name(err));
             return false;
         }
-        
-        gpio_set_level(rstPin, 1);  // Not in reset (active LOW)
-        ESP_LOGD(TAG, "RST pin configured on GPIO %d", rstPin);
+
+        gpio_set_level(rst_pin, 1);  // Not in reset (active LOW)
+        ESP_LOGD(TAG, "RST pin configured on GPIO %d", rst_pin);
     }
 
     /*
@@ -170,7 +163,7 @@ bool PCA9548A::init() {
      * STEP 2: Create mutex for thread safety
      * -------------------------------------------------------------------------
      */
-    mutex = xSemaphoreCreateMutex();
+    _mutex = xSemaphoreCreateMutex();
     if (mutex == nullptr) {
         ESP_LOGE(TAG, "Failed to create mutex");
         return false;
@@ -184,15 +177,15 @@ bool PCA9548A::init() {
      * This creates the main I2C bus that will be shared with other devices.
      * The bus handle can be retrieved with getBusHandle().
      */
-    i2c_master_bus_config_t busConfig = {};
-    busConfig.i2c_port = i2cPort;
-    busConfig.sda_io_num = sdaPin;
-    busConfig.scl_io_num = sclPin;
-    busConfig.clk_source = I2C_CLK_SRC_DEFAULT;
-    busConfig.glitch_ignore_cnt = 7;
+    i2c_master_bus_config_t busConfig      = {};
+    busConfig.i2c_port                     = _i2c_port;
+    busConfig.sda_io_num                   = _sda_pin;
+    busConfig.scl_io_num                   = _scl_pin;
+    busConfig.clk_source                   = I2C_CLK_SRC_DEFAULT;
+    busConfig.glitch_ignore_cnt            = 7;
     busConfig.flags.enable_internal_pullup = true;
 
-    esp_err_t err = i2c_new_master_bus(&busConfig, &busHandle);
+    esp_err_t err = i2c_new_master_bus(&busConfig, &bus_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2C bus init failed: %s", esp_err_to_name(err));
         return false;
@@ -207,15 +200,15 @@ bool PCA9548A::init() {
      * Each I2C device gets its own "device handle" for communication.
      */
     i2c_device_config_t devConfig = {};
-    devConfig.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-    devConfig.device_address = address;
-    devConfig.scl_speed_hz = 400000;  // 400kHz (fast mode)
+    devConfig.dev_addr_length     = I2C_ADDR_BIT_LEN_7;
+    devConfig.device_address      = _address;
+    devConfig.scl_speed_hz        = 400000;  // 400kHz (fast mode)
 
-    err = i2c_master_bus_add_device(busHandle, &devConfig, &devHandle);
+    err = i2c_master_bus_add_device(bus_handle, &devConfig, &dev_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to add PCA9548A device: %s", esp_err_to_name(err));
-        i2c_del_master_bus(busHandle);
-        busHandle = nullptr;
+        i2c_del_master_bus(bus_handle);
+        _bus_handle = nullptr;
         return false;
     }
     ESP_LOGD(TAG, "PCA9548A device added to bus");
@@ -230,23 +223,22 @@ bool PCA9548A::init() {
      * Note: We set initialized=true temporarily so writeRegister() works,
      * then set it back to false if verification fails.
      */
-    initialized = true;  // Allow writeRegister to work
-    
+    _initialized = true;  // Allow writeRegister to work
+
     if (!writeRegister(0x00)) {
         ESP_LOGE(TAG, "Failed to communicate with PCA9548A - check wiring!");
-        initialized = false;
-        i2c_master_bus_rm_device(devHandle);
-        devHandle = nullptr;
-        i2c_del_master_bus(busHandle);
-        busHandle = nullptr;
+        _initialized = false;
+        i2c_master_bus_rm_device(dev_handle);
+        _dev_handle = nullptr;
+        i2c_del_master_bus(bus_handle);
+        _bus_handle = nullptr;
         return false;
     }
-    
-    currentChannels = 0;
+
+    _current_channels = 0;
     ESP_LOGI(TAG, "PCA9548A initialized successfully");
     return true;
 }
-
 
 /*
  * =============================================================================
@@ -268,7 +260,6 @@ bool PCA9548A::selectChannel(uint8_t channel) {
     return enableChannels(mask);
 }
 
-
 bool PCA9548A::enableChannels(uint8_t channelMask) {
     if (!initialized) {
         ESP_LOGE(TAG, "Not initialized");
@@ -276,13 +267,12 @@ bool PCA9548A::enableChannels(uint8_t channelMask) {
     }
 
     if (writeRegister(channelMask)) {
-        currentChannels = channelMask;
+        _current_channels = channelMask;
         ESP_LOGD(TAG, "Enabled channels: 0x%02X", channelMask);
         return true;
     }
     return false;
 }
-
 
 bool PCA9548A::disableAll() {
     /*
@@ -296,20 +286,19 @@ bool PCA9548A::disableAll() {
         ESP_LOGW(TAG, "disableAll called before initialization");
         return false;
     }
-    
-    if (!devHandle) {
+
+    if (!dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return false;
     }
-    
+
     if (writeRegister(0x00)) {
-        currentChannels = 0;
+        _current_channels = 0;
         ESP_LOGD(TAG, "All channels disabled");
         return true;
     }
     return false;
 }
-
 
 uint8_t PCA9548A::getEnabledChannels() const {
     if (!initialized) {
@@ -318,7 +307,6 @@ uint8_t PCA9548A::getEnabledChannels() const {
     }
     return readRegister();
 }
-
 
 bool PCA9548A::isChannelEnabled(uint8_t channel) const {
     if (channel >= PCA9548A_NUM_CHANNELS) {
@@ -331,7 +319,6 @@ bool PCA9548A::isChannelEnabled(uint8_t channel) const {
     return (channels & (1 << channel)) != 0;
 }
 
-
 /*
  * =============================================================================
  * RESET
@@ -342,26 +329,25 @@ bool PCA9548A::isChannelEnabled(uint8_t channel) const {
  */
 
 void PCA9548A::reset() {
-    if (rstPin == GPIO_NUM_NC) {
+    if (rst_pin == GPIO_NUM_NC) {
         ESP_LOGW(TAG, "Reset pin not configured - cannot reset");
         return;
     }
 
     ESP_LOGI(TAG, "Resetting PCA9548A via RST pin");
-    
+
     // Pulse reset LOW for at least 6ns (datasheet minimum)
     // We use 10ms to be safe
-    gpio_set_level(rstPin, 0);
+    gpio_set_level(rst_pin, 0);
     vTaskDelay(pdMS_TO_TICKS(10));
-    gpio_set_level(rstPin, 1);
+    gpio_set_level(rst_pin, 1);
     vTaskDelay(pdMS_TO_TICKS(10));
-    
+
     // After reset, all channels are disabled
-    currentChannels = 0;
-    
+    _current_channels = 0;
+
     ESP_LOGI(TAG, "Reset complete");
 }
-
 
 /*
  * =============================================================================
@@ -377,7 +363,7 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
         ESP_LOGE(TAG, "Not initialized");
         return 0;
     }
-    
+
     if (channel >= PCA9548A_NUM_CHANNELS) {
         ESP_LOGE(TAG, "Invalid channel: %d", channel);
         return 0;
@@ -404,20 +390,20 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
 
         // Try to probe the address by adding it as a device
         i2c_device_config_t probeConfig = {};
-        probeConfig.dev_addr_length = I2C_ADDR_BIT_LEN_7;
-        probeConfig.device_address = addr;
-        probeConfig.scl_speed_hz = 100000;  // 100kHz for safety
+        probeConfig.dev_addr_length     = I2C_ADDR_BIT_LEN_7;
+        probeConfig.device_address      = addr;
+        probeConfig.scl_speed_hz        = 100000;  // 100kHz for safety
 
         i2c_master_dev_handle_t probeHandle = nullptr;
-        esp_err_t err = i2c_master_bus_add_device(busHandle, &probeConfig, &probeHandle);
+        esp_err_t err = i2c_master_bus_add_device(bus_handle, &probeConfig, &probeHandle);
         if (err != ESP_OK) {
             continue;  // Failed to add device, skip
         }
 
         // Try to transmit a single byte (address probe)
         uint8_t dummy = 0;
-        err = i2c_master_transmit(probeHandle, &dummy, 1, 50);
-        
+        err           = i2c_master_transmit(probeHandle, &dummy, 1, 50);
+
         // Clean up the probe handle
         i2c_master_bus_rm_device(probeHandle);
 
@@ -434,7 +420,6 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
     return found;
 }
 
-
 /*
  * =============================================================================
  * LOW-LEVEL I2C COMMUNICATION
@@ -442,21 +427,21 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
  */
 
 bool PCA9548A::writeRegister(uint8_t value) {
-    if (!devHandle) {
+    if (!dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return false;
     }
-    
+
     if (mutex) {
         xSemaphoreTake(mutex, pdMS_TO_TICKS(100));
     }
-    
-    esp_err_t err = i2c_master_transmit(devHandle, &value, 1, pdMS_TO_TICKS(100));
-    
+
+    esp_err_t err = i2c_master_transmit(dev_handle, &value, 1, pdMS_TO_TICKS(100));
+
     if (mutex) {
         xSemaphoreGive(mutex);
     }
-    
+
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2C write failed: %s", esp_err_to_name(err));
         return false;
@@ -464,24 +449,23 @@ bool PCA9548A::writeRegister(uint8_t value) {
     return true;
 }
 
-
 uint8_t PCA9548A::readRegister() const {
-    if (!devHandle) {
+    if (!dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return 0xFF;
     }
-    
+
     if (mutex) {
         xSemaphoreTake(mutex, pdMS_TO_TICKS(100));
     }
-    
+
     uint8_t value = 0xFF;
-    esp_err_t err = i2c_master_receive(devHandle, &value, 1, pdMS_TO_TICKS(100));
-    
+    esp_err_t err = i2c_master_receive(dev_handle, &value, 1, pdMS_TO_TICKS(100));
+
     if (mutex) {
         xSemaphoreGive(mutex);
     }
-    
+
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2C read failed: %s", esp_err_to_name(err));
         return 0xFF;

@@ -100,28 +100,25 @@
 #include <stdint.h>
 #include <string.h>
 
-
 /**
  * @brief Display dimensions
  */
-#define SSD1357_WIDTH   64
-#define SSD1357_HEIGHT  64
-
+#define SSD1357_WIDTH  64
+#define SSD1357_HEIGHT 64
 
 /**
  * @brief Common RGB565 colors
  */
-#define COLOR_BLACK     0x0000
-#define COLOR_WHITE     0xFFFF
-#define COLOR_RED       0xF800
-#define COLOR_GREEN     0x07E0
-#define COLOR_BLUE      0x001F
-#define COLOR_YELLOW    0xFFE0
-#define COLOR_CYAN      0x07FF
-#define COLOR_MAGENTA   0xF81F
-#define COLOR_ORANGE    0xFD20
-#define COLOR_GRAY      0x8410
-
+#define COLOR_BLACK   0x0000
+#define COLOR_WHITE   0xFFFF
+#define COLOR_RED     0xF800
+#define COLOR_GREEN   0x07E0
+#define COLOR_BLUE    0x001F
+#define COLOR_YELLOW  0xFFE0
+#define COLOR_CYAN    0x07FF
+#define COLOR_MAGENTA 0xF81F
+#define COLOR_ORANGE  0xFD20
+#define COLOR_GRAY    0x8410
 
 /**
  * @class SSD1357
@@ -136,9 +133,7 @@
  * - Color utilities
  */
 class SSD1357 {
-
 public:
-
     /**
      * @brief Construct a new SSD1357 display instance.
      *
@@ -149,16 +144,13 @@ public:
      * @param rstPin GPIO for Reset.
      * @param spiHost SPI host (default: SPI2_HOST).
      */
-    SSD1357(gpio_num_t mosiPin, gpio_num_t sckPin, gpio_num_t csPin,
-            gpio_num_t dcPin, gpio_num_t rstPin,
-            spi_host_device_t spiHost = SPI2_HOST);
-
+    SSD1357(gpio_num_t mosi_pin, gpio_num_t sck_pin, gpio_num_t cs_pin, gpio_num_t dc_pin,
+            gpio_num_t rst_pin, spi_host_device_t spi_host = SPI2_HOST);
 
     /**
      * @brief Destroy the SSD1357 instance.
      */
     ~SSD1357();
-
 
     /**
      * @brief Initialize SPI and display.
@@ -167,14 +159,12 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Fill entire screen with a color.
      *
      * @param color RGB565 color value.
      */
     void fillScreen(uint16_t color);
-
 
     /**
      * @brief Draw a single pixel.
@@ -185,48 +175,40 @@ public:
      */
     void drawPixel(int16_t x, int16_t y, uint16_t color);
 
-
     /**
      * @brief Draw a horizontal line.
      */
     void drawHLine(int16_t x, int16_t y, int16_t w, uint16_t color);
-
 
     /**
      * @brief Draw a vertical line.
      */
     void drawVLine(int16_t x, int16_t y, int16_t h, uint16_t color);
 
-
     /**
      * @brief Draw a line between two points.
      */
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint16_t color);
-
 
     /**
      * @brief Draw a rectangle outline.
      */
     void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
 
-
     /**
      * @brief Draw a filled rectangle.
      */
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color);
-
 
     /**
      * @brief Draw a circle outline.
      */
     void drawCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color);
 
-
     /**
      * @brief Draw a filled circle.
      */
     void fillCircle(int16_t cx, int16_t cy, int16_t radius, uint16_t color);
-
 
     /**
      * @brief Draw a single character.
@@ -242,7 +224,6 @@ public:
      */
     uint8_t drawChar(int16_t x, int16_t y, char c, uint16_t color, uint16_t bg, uint8_t size = 1);
 
-
     /**
      * @brief Draw a string.
      *
@@ -253,8 +234,8 @@ public:
      * @param bg Background color (RGB565).
      * @param size Font scale.
      */
-    void drawString(int16_t x, int16_t y, const char* str, uint16_t color, uint16_t bg = COLOR_BLACK, uint8_t size = 1);
-
+    void drawString(int16_t x, int16_t y, const char* str, uint16_t color,
+                    uint16_t bg = COLOR_BLACK, uint8_t size = 1);
 
     /**
      * @brief Set display brightness.
@@ -262,7 +243,6 @@ public:
      * @param brightness 0-255 (0 = off, 255 = max).
      */
     void setBrightness(uint8_t brightness);
-
 
     /**
      * @brief Convert 24-bit RGB to RGB565.
@@ -274,60 +254,50 @@ public:
      */
     static uint16_t color565(uint8_t r, uint8_t g, uint8_t b);
 
-
     /**
      * @brief Get display width.
      */
     uint16_t getWidth() const { return SSD1357_WIDTH; }
-
 
     /**
      * @brief Get display height.
      */
     uint16_t getHeight() const { return SSD1357_HEIGHT; }
 
-
 private:
-
-    gpio_num_t mosiPin;
-    gpio_num_t sckPin;
-    gpio_num_t csPin;
-    gpio_num_t dcPin;
-    gpio_num_t rstPin;
-    spi_host_device_t spiHost;
-    spi_device_handle_t spiDevice;
-    bool initialized;
-
+    gpio_num_t _mosi_pin;
+    gpio_num_t _sck_pin;
+    gpio_num_t _cs_pin;
+    gpio_num_t _dc_pin;
+    gpio_num_t _rst_pin;
+    spi_host_device_t _spi_host;
+    spi_device_handle_t _spi_device;
+    bool _initialized;
 
     /**
      * @brief Send a command byte.
      */
     void sendCommand(uint8_t cmd);
 
-
     /**
      * @brief Send a data byte.
      */
     void sendData(uint8_t data);
-
 
     /**
      * @brief Send multiple data bytes.
      */
     void sendData(const uint8_t* data, size_t len);
 
-
     /**
      * @brief Send 16-bit data (for colors).
      */
     void sendData16(uint16_t data);
 
-
     /**
      * @brief Set the drawing window.
      */
     void setWindow(int16_t x0, int16_t y0, int16_t x1, int16_t y1);
-
 
     /**
      * @brief Hardware reset the display.

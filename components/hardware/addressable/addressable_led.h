@@ -281,7 +281,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-
 /*
  * =============================================================================
  * LED TYPE ENUMERATION
@@ -329,7 +328,7 @@ enum class LedType {
      * Good for effects and accents, but RGB-mixed white isn't great.
      */
     WS2812B,
-    
+
     /**
      * @brief SK6812 RGBW - RGB + White LED (4 bytes per pixel)
      * 
@@ -338,7 +337,7 @@ enum class LedType {
      * Good for room lighting where you want both colors and clean white.
      */
     SK6812_RGBW,
-    
+
     /**
      * @brief SK6812 RGBWW - RGB + Warm White + Cool White (5 bytes per pixel)
      * 
@@ -348,7 +347,6 @@ enum class LedType {
      */
     SK6812_RGBWW
 };
-
 
 /*
  * =============================================================================
@@ -385,24 +383,23 @@ enum class LedType {
  */
 enum class ColorOrder {
     // 3-channel orders (for WS2812B and similar)
-    GRB,    ///< Green, Red, Blue (WS2812B default)
-    RGB,    ///< Red, Green, Blue
-    BGR,    ///< Blue, Green, Red
-    BRG,    ///< Blue, Red, Green
-    RBG,    ///< Red, Blue, Green
-    GBR,    ///< Green, Blue, Red
-    
+    GRB,  ///< Green, Red, Blue (WS2812B default)
+    RGB,  ///< Red, Green, Blue
+    BGR,  ///< Blue, Green, Red
+    BRG,  ///< Blue, Red, Green
+    RBG,  ///< Red, Blue, Green
+    GBR,  ///< Green, Blue, Red
+
     // 4-channel orders (for SK6812 RGBW)
-    GRBW,   ///< Green, Red, Blue, White (SK6812 RGBW default)
-    RGBW,   ///< Red, Green, Blue, White
-    BGRW,   ///< Blue, Green, Red, White
-    WGRB,   ///< White, Green, Red, Blue
-    
+    GRBW,  ///< Green, Red, Blue, White (SK6812 RGBW default)
+    RGBW,  ///< Red, Green, Blue, White
+    BGRW,  ///< Blue, Green, Red, White
+    WGRB,  ///< White, Green, Red, Blue
+
     // 5-channel orders (for SK6812 RGBWW)
     GRBWW,  ///< Green, Red, Blue, Warm White, Cool White (default)
     RGBWW   ///< Red, Green, Blue, Warm White, Cool White
 };
-
 
 /*
  * =============================================================================
@@ -434,8 +431,7 @@ enum class ColorOrder {
  * @endcode
  */
 class AddressableLED {
-
-/*
+    /*
  * =============================================================================
  * PUBLIC SECTION
  * =============================================================================
@@ -444,7 +440,6 @@ class AddressableLED {
  * This is the "interface" - how you interact with the LED strip.
  */
 public:
-
     /*
      * -------------------------------------------------------------------------
      * CONSTRUCTOR
@@ -475,7 +470,7 @@ public:
      * So for a simple WS2812B strip, you can just write:
      *     AddressableLED strip(GPIO_NUM_4, 60);
      */
-    
+
     /**
      * @brief Construct an AddressableLED controller.
      *
@@ -486,10 +481,8 @@ public:
      *
      * @note Does not initialize hardware. Call init() after construction.
      */
-    AddressableLED(gpio_num_t pin, uint16_t numLeds,
-                   LedType type = LedType::WS2812B,
+    AddressableLED(gpio_num_t pin, uint16_t num_leds, LedType type = LedType::WS2812B,
                    ColorOrder order = ColorOrder::GRB);
-
 
     /*
      * -------------------------------------------------------------------------
@@ -509,12 +502,11 @@ public:
      * If we hold RMT channels and don't release them, other code can't
      * use those channels.
      */
-    
+
     /**
      * @brief Destructor. Frees buffers and releases RMT resources.
      */
     ~AddressableLED();
-
 
     /*
      * -------------------------------------------------------------------------
@@ -533,7 +525,7 @@ public:
      * 
      * MUST BE CALLED before any other functions work correctly!
      */
-    
+
     /**
      * @brief Initialize RMT peripheral and allocate buffers.
      *
@@ -542,7 +534,6 @@ public:
      * @warning Must be called before using any other methods.
      */
     bool init();
-
 
     /*
      * =========================================================================
@@ -587,7 +578,6 @@ public:
      */
     void setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b);
 
-
     /**
      * @brief Set a pixel color (RGBW version for SK6812 RGBW).
      *
@@ -601,7 +591,6 @@ public:
      */
     void setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t w);
 
-
     /**
      * @brief Set a pixel color (RGBWW version for SK6812 RGBWW).
      *
@@ -614,9 +603,7 @@ public:
      *
      * @note If used on WS2812B or SK6812 RGBW, logs warning and ignores extra channels.
      */
-    void setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b,
-                  uint8_t ww, uint8_t cw);
-
+    void setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t ww, uint8_t cw);
 
     /*
      * =========================================================================
@@ -641,7 +628,6 @@ public:
      */
     void fill(uint8_t r, uint8_t g, uint8_t b);
 
-
     /**
      * @brief Fill all pixels with RGBW color (for SK6812 RGBW).
      *
@@ -651,7 +637,6 @@ public:
      * @param w White component (0-255).
      */
     void fill(uint8_t r, uint8_t g, uint8_t b, uint8_t w);
-
 
     /**
      * @brief Fill all pixels with RGBWW color (for SK6812 RGBWW).
@@ -664,14 +649,12 @@ public:
      */
     void fill(uint8_t r, uint8_t g, uint8_t b, uint8_t ww, uint8_t cw);
 
-
     /**
      * @brief Turn off all pixels (set to black).
      *
      * @note Equivalent to fill(0, 0, 0) but slightly faster.
      */
     void clear();
-
 
     /*
      * =========================================================================
@@ -715,14 +698,12 @@ public:
      */
     void setBrightness(uint8_t brightness);
 
-
     /**
      * @brief Get current brightness setting.
      *
      * @return Current brightness (0-255).
      */
     uint8_t getBrightness() const;
-
 
     /*
      * =========================================================================
@@ -742,14 +723,12 @@ public:
      */
     void setGammaCorrection(bool enable);
 
-
     /**
      * @brief Check if gamma correction is enabled.
      *
      * @return true if gamma correction is enabled.
      */
     bool isGammaCorrectionEnabled() const;
-
 
     /*
      * =========================================================================
@@ -792,7 +771,6 @@ public:
      */
     void show();
 
-
     /*
      * =========================================================================
      * UTILITY METHODS
@@ -806,14 +784,12 @@ public:
      */
     uint16_t getNumLeds() const;
 
-
     /**
      * @brief Get the LED type.
      *
      * @return LedType enum value.
      */
     LedType getLedType() const;
-
 
     /**
      * @brief Get bytes per LED for current type.
@@ -822,8 +798,7 @@ public:
      */
     uint8_t getBytesPerLed() const;
 
-
-/*
+    /*
  * =============================================================================
  * PRIVATE SECTION
  * =============================================================================
@@ -831,28 +806,25 @@ public:
  * Internal implementation details. Users don't need to access these.
  */
 private:
-
     /*
      * -------------------------------------------------------------------------
      * CONFIGURATION (set by constructor)
      * -------------------------------------------------------------------------
      */
-    gpio_num_t pin;         ///< GPIO pin for data output
-    uint16_t numLeds;       ///< Number of LEDs in strip
-    LedType ledType;        ///< LED chip type
-    ColorOrder colorOrder;  ///< Byte order for color data
-    uint8_t bytesPerLed;    ///< Bytes per pixel (3, 4, or 5)
-
+    gpio_num_t _pin;          ///< GPIO pin for data output
+    uint16_t _num_leds;       ///< Number of LEDs in strip
+    LedType _led_type;        ///< LED chip type
+    ColorOrder _color_order;  ///< Byte order for color data
+    uint8_t _bytes_per_led;   ///< Bytes per pixel (3, 4, or 5)
 
     /*
      * -------------------------------------------------------------------------
      * STATE
      * -------------------------------------------------------------------------
      */
-    bool initialized;       ///< Has init() been called successfully?
-    uint8_t brightness;     ///< Global brightness (0-255)
-    bool gammaEnabled;      ///< Is gamma correction enabled?
-
+    bool _initialized;    ///< Has init() been called successfully?
+    uint8_t _brightness;  ///< Global brightness (0-255)
+    bool _gamma_enabled;  ///< Is gamma correction enabled?
 
     /*
      * -------------------------------------------------------------------------
@@ -867,10 +839,9 @@ private:
      * 
      * bufferSize = numLeds * bytesPerLed
      */
-    uint8_t* frontBuffer;   ///< Buffer being transmitted
-    uint8_t* backBuffer;    ///< Buffer being drawn to
-    size_t bufferSize;      ///< Size of each buffer in bytes
-
+    uint8_t* _front_buffer;  ///< Buffer being transmitted
+    uint8_t* _back_buffer;   ///< Buffer being drawn to
+    size_t _buffer_size;     ///< Size of each buffer in bytes
 
     /*
      * -------------------------------------------------------------------------
@@ -883,9 +854,8 @@ private:
      * rmtChannel: The RMT channel handle (ESP32 has multiple channels)
      * rmtEncoder: Converts our byte data into RMT symbols (timed pulses)
      */
-    rmt_channel_handle_t rmtChannel;    ///< RMT TX channel handle
-    rmt_encoder_handle_t rmtEncoder;    ///< Byte-to-RMT encoder
-
+    rmt_channel_handle_t _rmt_channel;  ///< RMT TX channel handle
+    rmt_encoder_handle_t _rmt_encoder;  ///< Byte-to-RMT encoder
 
     /*
      * -------------------------------------------------------------------------
@@ -901,8 +871,7 @@ private:
      * 'constexpr' means it's calculated at compile time.
      */
     static constexpr float GAMMA_VALUE = 2.2f;  ///< Gamma exponent
-    static const uint8_t GAMMA_TABLE[256];       ///< Lookup table
-
+    static const uint8_t GAMMA_TABLE[256];      ///< Lookup table
 
     /*
      * -------------------------------------------------------------------------
@@ -918,7 +887,6 @@ private:
      */
     uint8_t applyCorrections(uint8_t value) const;
 
-
     /**
      * @brief Write color data to buffer at correct byte positions.
      *
@@ -930,9 +898,8 @@ private:
      * @param ww      Warm white value (ignored if not RGBWW).
      * @param cw      Cool white value (ignored if not RGBWW).
      */
-    void writeToBuffer(uint16_t index, uint8_t r, uint8_t g, uint8_t b,
-                       uint8_t w = 0, uint8_t ww = 0, uint8_t cw = 0);
-
+    void writeToBuffer(uint16_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t w = 0,
+                       uint8_t ww = 0, uint8_t cw = 0);
 
     /**
      * @brief Calculate bytes per LED based on LED type.
@@ -942,7 +909,6 @@ private:
      */
     static uint8_t calcBytesPerLed(LedType type);
 
-
     /**
      * @brief Get default color order for LED type.
      *
@@ -950,7 +916,6 @@ private:
      * @return Default ColorOrder for that type.
      */
     static ColorOrder getDefaultOrder(LedType type);
-
 
     /*
      * -------------------------------------------------------------------------
@@ -960,7 +925,7 @@ private:
      * These are used internally by the RMT encoder to convert bytes
      * into timed pulses. You don't call these directly.
      */
-    
+
     /**
      * @brief Create the RMT encoder for LED data.
      *

@@ -136,7 +136,6 @@
 #include <driver/gpio.h>
 #include <stdint.h>
 
-
 /**
  * @class XPT2046
  * @brief XPT2046 resistive touch controller driver over SPI.
@@ -149,9 +148,7 @@
  * - Pressure detection
  */
 class XPT2046 {
-
 public:
-
     /**
      * @brief Construct a new XPT2046 touch instance.
      *
@@ -159,14 +156,12 @@ public:
      * @param csPin GPIO for Touch Chip Select (T_CS).
      * @param irqPin GPIO for Touch Interrupt (T_IRQ).
      */
-    XPT2046(spi_host_device_t spiHost, gpio_num_t csPin, gpio_num_t irqPin);
-
+    XPT2046(spi_host_device_t spi_host, gpio_num_t cs_pin, gpio_num_t irq_pin);
 
     /**
      * @brief Destroy the XPT2046 instance.
      */
     ~XPT2046();
-
 
     /**
      * @brief Initialize SPI device for touch.
@@ -176,14 +171,12 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Check if screen is being touched.
      *
      * @return true if touched (IRQ pin low).
      */
     bool isTouched() const;
-
 
     /**
      * @brief Get raw touch coordinates (0-4095).
@@ -194,7 +187,6 @@ public:
      */
     bool getRawPosition(int16_t* x, int16_t* y) const;
 
-
     /**
      * @brief Get calibrated touch coordinates (screen pixels).
      *
@@ -204,14 +196,12 @@ public:
      */
     bool getPosition(int16_t* x, int16_t* y) const;
 
-
     /**
      * @brief Get touch pressure (Z axis).
      *
      * @return Pressure value (higher = harder press), 0 if not touched.
      */
     uint16_t getPressure() const;
-
 
     /**
      * @brief Set calibration values.
@@ -223,7 +213,6 @@ public:
      */
     void setCalibration(int16_t xMin, int16_t xMax, int16_t yMin, int16_t yMax);
 
-
     /**
      * @brief Set screen dimensions for calibration mapping.
      *
@@ -232,7 +221,6 @@ public:
      */
     void setScreenSize(uint16_t width, uint16_t height);
 
-
     /**
      * @brief Set display rotation for coordinate mapping.
      *
@@ -240,26 +228,23 @@ public:
      */
     void setRotation(uint8_t rotation);
 
-
 private:
-
-    spi_host_device_t spiHost;
-    gpio_num_t csPin;
-    gpio_num_t irqPin;
-    spi_device_handle_t spiDevice;
-    bool initialized;
+    spi_host_device_t _spi_host;
+    gpio_num_t _cs_pin;
+    gpio_num_t _irq_pin;
+    spi_device_handle_t _spi_device;
+    bool _initialized;
 
     // Calibration values
-    int16_t calXMin;
-    int16_t calXMax;
-    int16_t calYMin;
-    int16_t calYMax;
+    int16_t _cal_x_min;
+    int16_t _cal_x_max;
+    int16_t _cal_y_min;
+    int16_t _cal_y_max;
 
     // Screen dimensions
-    uint16_t screenWidth;
-    uint16_t screenHeight;
-    uint8_t rotation;
-
+    uint16_t _screen_width;
+    uint16_t _screen_height;
+    uint8_t _rotation;
 
     /**
      * @brief Read a value from XPT2046.
@@ -269,9 +254,9 @@ private:
      */
     uint16_t readChannel(uint8_t command) const;
 
-
     /**
      * @brief Map raw value to screen coordinate.
      */
-    int16_t mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin, int16_t outMax) const;
+    int16_t mapValue(int16_t value, int16_t inMin, int16_t inMax, int16_t outMin,
+                     int16_t outMax) const;
 };

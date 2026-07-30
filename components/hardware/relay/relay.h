@@ -206,7 +206,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-
 /**
  * @class Relay
  * @brief Relay / SSR driver using simple GPIO control.
@@ -216,9 +215,7 @@
  * Provides on/off/toggle control with state tracking.
  */
 class Relay {
-
 public:
-
     /**
      * @brief Construct a new Relay instance.
      *
@@ -229,8 +226,7 @@ public:
      * @note
      * Does not configure hardware. Call init() first.
      */
-    Relay(gpio_num_t pin, bool activeLow = true);
-
+    Relay(gpio_num_t pin, bool active_low = true);
 
     /**
      * @brief Destroy the Relay instance.
@@ -239,7 +235,6 @@ public:
      * Turns the relay OFF before destroying (safe shutdown).
      */
     ~Relay();
-
 
     /**
      * @brief Initialize GPIO for relay control.
@@ -253,7 +248,6 @@ public:
      */
     bool init();
 
-
     // =========================== Core Functions ===========================
 
     /**
@@ -264,7 +258,6 @@ public:
      */
     void on();
 
-
     /**
      * @brief Turn the relay OFF.
      *
@@ -273,12 +266,10 @@ public:
      */
     void off();
 
-
     /**
      * @brief Toggle the relay state (ON → OFF, OFF → ON).
      */
     void toggle();
-
 
     /**
      * @brief Set relay to a specific state.
@@ -287,7 +278,6 @@ public:
      */
     void set(bool state);
 
-
     /**
      * @brief Check if relay is currently ON.
      *
@@ -295,13 +285,11 @@ public:
      */
     bool isOn() const;
 
-
 private:
-
-    gpio_num_t pin;         // GPIO pin number
-    bool activeLow;         // True = active LOW trigger
-    bool currentState;      // True = relay is ON
-    bool initialized;       // True after init()
+    gpio_num_t _pin;      // GPIO pin number
+    bool _active_low;     // True = active LOW trigger
+    bool _current_state;  // True = relay is ON
+    bool _initialized;    // True after init()
 
     /**
      * @brief Apply the current state to the GPIO hardware.

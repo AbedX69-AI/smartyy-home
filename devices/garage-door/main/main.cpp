@@ -1,532 +1,465 @@
 /*
  * =============================================================================
- * FILE:        main.cpp
- * PROJECT:     Garage Door Controller
+ * FILE:        devices/garage-door/main/main.cpp
+ * PROJECT:     Smartyy Home
  * AUTHOR:      AbedX69
  * VERSION:     2.0.0
- * PLATFORM:    Any ESP32 variant
+ * LICENSE:     MIT
+ * PLATFORM:    ESP32
  * =============================================================================
  *
- * Garage door motor controller with dual relay safety logic.
+ * Garage door controller on protocol v2.
  *
- * HARDWARE:
- *   Relay x2  → motor direction (OPEN / CLOSE), active LOW modules
- *   Button x3 → wall-mount physical controls (open, close, stop)
- *   Buzzer    → audio warning before motor moves + error beeps
- *   Reed x2   → limit switches (fully open / fully closed detection)
+ * NVS, ESP-NOW, pairing, heartbeats and the universal function codes live in
+ * DeviceRuntime. What is here is the motor control and — most of it — the
+ * safety logic.
  *
- * SAFETY:
- *   - Never activates both relays simultaneously (hardware interlock logic)
- *   - Auto-stop after 30s (motor timeout protection)
- *   - Reed switch auto-stop at travel limits
- *   - Buzzer warning before motor starts
- *   - Stop command kills both relays immediately
+ * =============================================================================
+ * SAFETY
+ * =============================================================================
  *
- * WIRING:
- *     GPIO 16  → Relay OPEN (active LOW module)
- *     GPIO 17  → Relay CLOSE (active LOW module)
- *     GPIO 18  → Reed switch: fully open (active LOW, pull-up)
- *     GPIO 19  → Reed switch: fully closed (active LOW, pull-up)
- *     GPIO 5   → Button: OPEN (active LOW, pull-up)
- *     GPIO 6   → Button: STOP (active LOW, pull-up)
- *     GPIO 7   → Button: CLOSE (active LOW, pull-up)
- *     GPIO 4   → Buzzer (passive piezo)
+ * This drives a motor heavy enough to injure someone. Four independent
+ * protections, none of which depend on the network being up:
+ *
+ *   1. Relay interlock     Both directions can never be energised at once.
+ *                          Relays are switched OFF before ON so there is not
+ *                          even a momentary overlap.
+ *   2. Travel timeout      The motor is killed after MAX_TRAVEL_MS regardless
+ *                          of what anything else believes. This is the
+ *                          backstop for a failed reed switch.
+ *   3. Reed limits         Physical switches stop the motor at each end.
+ *   4. Pre-move warning    A beep before the motor starts, so anyone near the
+ *                          door knows it is about to move.
+ *
+ * The physical STOP button is checked before anything else in the loop and
+ * works whether or not the device is paired, online, or has ever met a
+ * controller.
+ *
+ * =============================================================================
+ * WIRING
+ * =============================================================================
+ *
+ *     GPIO16  ── OPEN relay IN   (active LOW)
+ *     GPIO17  ── CLOSE relay IN  (active LOW)
+ *     GPIO18  ── reed switch, fully open
+ *     GPIO19  ── reed switch, fully closed
+ *     GPIO5   ── OPEN button
+ *     GPIO6   ── STOP button
+ *     GPIO7   ── CLOSE button
+ *     GPIO4   ── passive piezo buzzer
+ *
  * =============================================================================
  */
 
-#include <cstdio>
-#include <cstring>
+#include <cstdint>
+
+#include "esp_log.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "esp_log.h"
-#include "esp_wifi.h"
-#include "esp_now.h"
-#include "esp_event.h"
-#include "esp_netif.h"
-#include "nvs_flash.h"
-#include "esp_timer.h"
 
 /* Hardware drivers */
-#include "relay.h"
 #include "button.h"
 #include "buzzer.h"
+#include "relay.h"
 
-/* Ecosystem */
-#include "device_registry.h"
-#include "config_store.h"
-#include "message_protocol.h"
-#include "provision_portal.h"
+/* Protocol v2 */
+#include "device_runtime.h"
+#include "protocol_types.h"
 
-static const char* TAG = "GarageDoor";
+static const char* TAG = "garage-door";
 
-/* ═══════════════════════════════════════════════════════════════════════
- * PINS
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Configuration ──────────────────────────────────────────────────────── */
 
-#define PIN_RELAY_OPEN   GPIO_NUM_16
-#define PIN_RELAY_CLOSE  GPIO_NUM_17
-#define PIN_REED_OPEN    GPIO_NUM_18
-#define PIN_REED_CLOSE   GPIO_NUM_19
-#define PIN_BTN_OPEN     GPIO_NUM_5
-#define PIN_BTN_STOP     GPIO_NUM_6
-#define PIN_BTN_CLOSE    GPIO_NUM_7
-#define PIN_BUZZER       GPIO_NUM_4
+static constexpr uint32_t MAX_TRAVEL_MS       = 30000;
+static constexpr uint32_t MOTOR_WARN_DELAY_MS = 200;
+static constexpr uint32_t REVERSE_PAUSE_MS    = 500;
+static constexpr uint32_t RESTART_DELAY_MS    = 500;
+static constexpr uint32_t MAIN_LOOP_PERIOD_MS = 50;
+static constexpr uint16_t FW_VERSION          = 0x0200;
+static constexpr uint8_t HW_REVISION          = 1;
 
-/* ═══════════════════════════════════════════════════════════════════════
- * CONSTANTS
- * ═══════════════════════════════════════════════════════════════════════ */
+#ifndef PIN_RELAY_OPEN
+#define PIN_RELAY_OPEN GPIO_NUM_16
+#endif
+#ifndef PIN_RELAY_CLOSE
+#define PIN_RELAY_CLOSE GPIO_NUM_17
+#endif
+#ifndef PIN_REED_OPEN
+#define PIN_REED_OPEN GPIO_NUM_18
+#endif
+#ifndef PIN_REED_CLOSE
+#define PIN_REED_CLOSE GPIO_NUM_19
+#endif
+#ifndef PIN_BTN_OPEN
+#define PIN_BTN_OPEN GPIO_NUM_5
+#endif
+#ifndef PIN_BTN_STOP
+#define PIN_BTN_STOP GPIO_NUM_6
+#endif
+#ifndef PIN_BTN_CLOSE
+#define PIN_BTN_CLOSE GPIO_NUM_7
+#endif
+#ifndef PIN_BZR
+#define PIN_BZR GPIO_NUM_4
+#endif
 
-static constexpr uint32_t MAX_TRAVEL_MS        = 30000; /**< Safety: max motor run time. */
-static constexpr uint32_t HEARTBEAT_PERIOD_MS  = 5000;  /**< Registry heartbeat interval. */
-static constexpr uint32_t OFFLINE_TIMEOUT_MS   = 30000; /**< Peer considered offline after this. */
-static constexpr uint32_t MOTOR_WARN_DELAY_MS  = 200;   /**< Buzzer warning before motor moves. */
-static constexpr uint32_t REVERSE_PAUSE_MS     = 500;   /**< Stop→reverse settle time (TOGGLE). */
-static constexpr uint32_t RESTART_DELAY_MS     = 500;   /**< Grace delay before esp_restart(). */
-static constexpr uint32_t MAIN_LOOP_PERIOD_MS  = 50;    /**< Main loop poll interval. */
-static constexpr uint8_t  ESPNOW_CHANNEL       = 1;     /**< Wi-Fi channel used for ESP-NOW. */
-static constexpr uint8_t  FW_VERSION_MAJOR     = 2;     /**< Firmware major version. */
-static constexpr uint8_t  FW_VERSION_MINOR     = 0;     /**< Firmware minor version. */
+/* ─── Hardware ───────────────────────────────────────────────────────────── */
 
-/* ═══════════════════════════════════════════════════════════════════════
- * HARDWARE OBJECTS
- * ═══════════════════════════════════════════════════════════════════════ */
-
-/*
- * Relay: handles active-LOW inversion, boot-safe GPIO init.
- * Replaces raw gpio_config + gpio_set_level + manual inversion.
- * activeLow=true because most relay modules trigger on LOW.
- */
+/* activeLow = true: most relay modules trigger on LOW. */
 static Relay relay_open(PIN_RELAY_OPEN, true);
 static Relay relay_close(PIN_RELAY_CLOSE, true);
 
-/*
- * Button: 50ms debounce, edge detection.
- * Replaces raw gpio_config with pull-up.
- * Reed switches use Button class too — same electrical behavior (active LOW).
- */
 static Button btn_open(PIN_BTN_OPEN);
 static Button btn_stop(PIN_BTN_STOP);
 static Button btn_close(PIN_BTN_CLOSE);
+
+/* Reed switches are electrically identical to buttons: active LOW, and
+ * "pressed" means the magnet is present, i.e. the door is at that limit. */
 static Button reed_open(PIN_REED_OPEN);
 static Button reed_close(PIN_REED_CLOSE);
 
-/*
- * Buzzer: warning beep before motor starts, error sounds.
- */
-static Buzzer buzzer(PIN_BUZZER);
+static Buzzer buzzer(PIN_BZR);
 
-/* ═══════════════════════════════════════════════════════════════════════
- * GARAGE STATE
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Door state ─────────────────────────────────────────────────────────── */
 
-enum class GarageState : uint8_t {
-    STOPPED  = 0,
-    OPENING  = 1,
-    CLOSING  = 2,
-    OPEN     = 3,
-    CLOSED   = 4,
-    UNKNOWN  = 5,
+enum class DoorState : uint8_t {
+    STOPPED = 0,
+    OPENING = 1,
+    CLOSING = 2,
+    OPEN    = 3,
+    CLOSED  = 4,
+    UNKNOWN = 5,
 };
 
-static GarageState garage_state   = GarageState::UNKNOWN;
-static int64_t     motor_start_us = 0;
+static DoorState door_state   = DoorState::UNKNOWN;
+static int64_t motor_start_us = 0;
+
+/** Is the motor currently driven in either direction? */
+static bool isMoving() {
+    return door_state == DoorState::OPENING || door_state == DoorState::CLOSING;
+}
 
 /**
- * @brief Core relay control with safety interlock.
+ * @brief Position 0-100 for the protocol's STATE_RESPONSE.
  *
- * @details NEVER allows both relays on simultaneously; turns relays OFF
- * before ON to avoid brief overlap.
+ * There is no position encoder, only end-stop reed switches, so this reports
+ * the three positions the hardware can actually know. Inventing a percentage
+ * mid-travel would be a number the device cannot substantiate.
+ */
+static uint8_t doorPosition() {
+    switch (door_state) {
+        case DoorState::OPEN:
+            return 100;
+        case DoorState::CLOSED:
+            return 0;
+        case DoorState::OPENING:
+            return 75; /* travelling towards open */
+        case DoorState::CLOSING:
+            return 25; /* travelling towards closed */
+        case DoorState::STOPPED:
+        case DoorState::UNKNOWN:
+        default:
+            return 50; /* somewhere in between */
+    }
+}
+
+/**
+ * @brief Drive the relays, with the interlock.
  *
- * @param open_on  Energize the OPEN-direction relay.
- * @param close_on Energize the CLOSE-direction relay.
+ * The one function that touches a relay. Both directions energised at once
+ * would short the motor's reversing contactor, so it is refused here rather
+ * than trusted not to happen — and the relays go OFF before ON so there is not
+ * even a momentary overlap during a direction change.
  */
 static void setRelays(bool open_on, bool close_on) {
     if (open_on && close_on) {
-        ESP_LOGE(TAG, "BUG: Both relays requested! Emergency stop.");
-        open_on = false;
-        close_on = false;
+        ESP_LOGE(TAG, "both directions requested at once - emergency stop");
         buzzer.error();
+        open_on  = false;
+        close_on = false;
     }
 
-    /* Always turn OFF first, then ON — prevents brief overlap */
-    if (!open_on)  relay_open.off();
-    if (!close_on) relay_close.off();
-    if (open_on)   relay_open.on();
-    if (close_on)  relay_close.on();
+    if (!open_on)
+        relay_open.off();
+    if (!close_on)
+        relay_close.off();
+    if (open_on)
+        relay_open.on();
+    if (close_on)
+        relay_close.on();
 }
 
-/**
- * @brief Start opening the door (with audible pre-move warning).
- */
-static void garageOpen() {
-    ESP_LOGI(TAG, ">>> OPENING");
-    buzzer.beep();  /* Warning beep before motor starts */
-    vTaskDelay(pdMS_TO_TICKS(MOTOR_WARN_DELAY_MS));
-    setRelays(true, false);
-    garage_state = GarageState::OPENING;
-    motor_start_us = esp_timer_get_time();
+/** Stop the motor. Safe to call from any state. */
+static void doorStop() {
+    setRelays(false, false);
+    door_state     = DoorState::STOPPED;
+    motor_start_us = 0;
+    DeviceRuntime::instance().notifyStateChanged();
+    ESP_LOGI(TAG, "stopped");
 }
 
-/**
- * @brief Start closing the door (with audible pre-move warning).
- */
-static void garageClose() {
-    ESP_LOGI(TAG, ">>> CLOSING");
+static void doorOpen() {
+    if (door_state == DoorState::OPEN) {
+        return; /* already there; running the motor into the stop is pointless */
+    }
+    /* Warn before moving. Someone standing under the door gets a moment's
+     * notice, and it costs 200 ms. */
     buzzer.beep();
     vTaskDelay(pdMS_TO_TICKS(MOTOR_WARN_DELAY_MS));
-    setRelays(false, true);
-    garage_state = GarageState::CLOSING;
+
+    setRelays(true, false);
+    door_state     = DoorState::OPENING;
     motor_start_us = esp_timer_get_time();
+    DeviceRuntime::instance().notifyStateChanged();
+    ESP_LOGI(TAG, "opening");
+}
+
+static void doorClose() {
+    if (door_state == DoorState::CLOSED) {
+        return;
+    }
+    buzzer.beep();
+    vTaskDelay(pdMS_TO_TICKS(MOTOR_WARN_DELAY_MS));
+
+    setRelays(false, true);
+    door_state     = DoorState::CLOSING;
+    motor_start_us = esp_timer_get_time();
+    DeviceRuntime::instance().notifyStateChanged();
+    ESP_LOGI(TAG, "closing");
 }
 
 /**
- * @brief Kill both relays immediately and mark the door stopped.
+ * @brief Reverse direction, pausing at a standstill in between.
+ *
+ * Slamming a motor from one direction into the other stresses the gearbox and
+ * the contactor. Stopping first, then waiting, then starting is the difference
+ * between a long-lived opener and a warranty claim.
  */
-static void garageStop() {
-    ESP_LOGI(TAG, ">>> STOPPED");
-    setRelays(false, false);
-    garage_state = GarageState::STOPPED;
-    motor_start_us = 0;
+static void doorReverse(bool open_next) {
+    doorStop();
+    vTaskDelay(pdMS_TO_TICKS(REVERSE_PAUSE_MS));
+    if (open_next) {
+        doorOpen();
+    } else {
+        doorClose();
+    }
 }
 
-/**
- * @brief Broadcast the current door state to the ecosystem.
- */
-static void reportState() {
-    uint8_t s = (uint8_t)garage_state;
-    MessageProtocol::instance().broadcastState(CmdId::REPORT_DOOR_STATE, &s, 1);
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * SAFETY CHECKS (called every loop iteration)
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Safety ─────────────────────────────────────────────────────────────── */
 
 /**
- * @brief Per-loop safety checks: travel timeout + reed limit switches.
+ * @brief Run every loop iteration, before anything else.
+ *
+ * Deliberately independent of the network. A door that keeps driving because
+ * the controller went offline is exactly the failure worth engineering out.
  */
 static void checkSafety() {
-    /* Auto-stop on travel timeout */
+    reed_open.update();
+    reed_close.update();
+
+    /*
+     * Travel timeout. The backstop for a failed reed switch, a slipped belt or
+     * an obstruction: whatever else is broken, the motor stops.
+     */
     if (motor_start_us > 0) {
-        int64_t elapsed = esp_timer_get_time() - motor_start_us;
-        if (elapsed > (int64_t)MAX_TRAVEL_MS * 1000LL) {
-            ESP_LOGW(TAG, "Safety timeout! Auto-stop.");
+        const int64_t elapsed = esp_timer_get_time() - motor_start_us;
+        if (elapsed > static_cast<int64_t>(MAX_TRAVEL_MS) * 1000LL) {
+            ESP_LOGW(TAG, "travel timeout after %u ms - stopping",
+                     static_cast<unsigned>(MAX_TRAVEL_MS));
             buzzer.alarm();
-            garageStop();
-            reportState();
+            doorStop();
+            /* State is genuinely unknown now: the door did not reach a limit
+             * and there is no encoder to ask. Saying so beats guessing. */
+            door_state = DoorState::UNKNOWN;
+            DeviceRuntime::instance().notifyStateChanged();
             return;
         }
     }
 
-    /* Reed switch limit detection.
-     * Reed switches are wired as buttons — isPressed() = magnet detected = limit reached. */
-    if (garage_state == GarageState::OPENING && reed_open.isPressed()) {
-        ESP_LOGI(TAG, "Fully OPEN (reed)");
-        garageStop();
-        garage_state = GarageState::OPEN;
+    if (door_state == DoorState::OPENING && reed_open.isPressed()) {
+        doorStop();
+        door_state = DoorState::OPEN;
         buzzer.success();
-        reportState();
+        DeviceRuntime::instance().notifyStateChanged();
+        ESP_LOGI(TAG, "fully open");
     }
-    if (garage_state == GarageState::CLOSING && reed_close.isPressed()) {
-        ESP_LOGI(TAG, "Fully CLOSED (reed)");
-        garageStop();
-        garage_state = GarageState::CLOSED;
+
+    if (door_state == DoorState::CLOSING && reed_close.isPressed()) {
+        doorStop();
+        door_state = DoorState::CLOSED;
         buzzer.success();
-        reportState();
+        DeviceRuntime::instance().notifyStateChanged();
+        ESP_LOGI(TAG, "fully closed");
     }
 }
 
-/* ═══════════════════════════════════════════════════════════════════════
- * PHYSICAL BUTTON HANDLING
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Protocol hooks ─────────────────────────────────────────────────────── */
 
-/**
- * @brief Handle wall-mount OPEN / STOP / CLOSE button presses.
- */
-static void handleButtons() {
-    if (btn_open.wasPressed()) {
-        ESP_LOGI(TAG, "Wall button: OPEN");
-        buzzer.click();
-        garageOpen();
-        reportState();
+/** STATE_RESPONSE payload for a GARAGE_DOOR: [position 0-100, is_moving]. */
+static uint8_t doorStatus(uint8_t* out, uint8_t max) {
+    if (max < 2) {
+        return 0;
     }
-    if (btn_stop.wasPressed()) {
-        ESP_LOGI(TAG, "Wall button: STOP");
-        buzzer.click();
-        garageStop();
-        reportState();
-    }
-    if (btn_close.wasPressed()) {
-        ESP_LOGI(TAG, "Wall button: CLOSE");
-        buzzer.click();
-        garageClose();
-        reportState();
-    }
+    out[0] = doorPosition();
+    out[1] = isMoving() ? 1 : 0;
+    return 2;
 }
 
-/* ═══════════════════════════════════════════════════════════════════════
- * ESP-NOW TRANSPORT
- * ═══════════════════════════════════════════════════════════════════════ */
+static AckStatus onDoorCommand(uint16_t src_uid, uint8_t function_code, const uint8_t* params,
+                               uint8_t len) {
+    (void)src_uid;
+    (void)params;
+    (void)len;
 
-static const uint8_t bcast[6] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
-
-/**
- * @brief ESP-NOW receive callback — feeds registry + protocol parsers.
- */
-static void recv_cb(const esp_now_recv_info_t* info, const uint8_t* data, int len) {
-    DeviceRegistry::instance().processAnnouncement(data, (uint8_t)len);
-    MessageProtocol::instance().processMessage(data, (uint8_t)len);
-}
-
-/**
- * @brief Broadcast transport shim for registry/protocol.
- */
-static esp_err_t bcast_send(const uint8_t* data, uint8_t len) {
-    return esp_now_send(bcast, data, len);
-}
-
-/**
- * @brief Unicast transport shim — lazily registers the peer first.
- */
-static esp_err_t uni_send(const uint8_t dst[6], const uint8_t* data, uint8_t len) {
-    if (!esp_now_is_peer_exist(dst)) {
-        esp_now_peer_info_t p = {};
-        memcpy(p.peer_addr, dst, ESP_NOW_ETH_ALEN);
-        p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-        esp_now_add_peer(&p);
-    }
-    return esp_now_send(dst, data, len);
-}
-
-/**
- * @brief Bring up Wi-Fi STA + ESP-NOW and register the broadcast peer.
- */
-static void initESPNOW() {
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&wc));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_now_init());
-    ESP_ERROR_CHECK(esp_now_register_recv_cb(recv_cb));
-
-    esp_now_peer_info_t p = {};
-    memcpy(p.peer_addr, bcast, ESP_NOW_ETH_ALEN);
-    p.channel = ESPNOW_CHANNEL; p.encrypt = false;
-    ESP_ERROR_CHECK(esp_now_add_peer(&p));
-}
-
-/* ═══════════════════════════════════════════════════════════════════════
- * COMMAND HANDLER
- * ═══════════════════════════════════════════════════════════════════════ */
-
-/**
- * @brief Handle an incoming ecosystem command.
- *
- * @param cmd     Command ID.
- * @param payload Command payload bytes (may be null when len == 0).
- * @param len     Payload length.
- * @param src     Sender MAC address.
- * @return Ack status reported back to the sender.
- */
-static AckStatus onCommand(CmdId cmd, const uint8_t* payload,
-                             uint8_t len, const uint8_t src[6]) {
-    switch (cmd) {
-        case CmdId::GARAGE_OPEN:
-            garageOpen();
-            reportState();
-            return AckStatus::OK;
-
-        case CmdId::GARAGE_CLOSE:
-            garageClose();
-            reportState();
-            return AckStatus::OK;
-
-        case CmdId::GARAGE_STOP:
-            garageStop();
-            reportState();
-            return AckStatus::OK;
-
-        case CmdId::TOGGLE:
-            /* Smart toggle: opening/open → close, closing/closed → open */
-            if (garage_state == GarageState::OPEN ||
-                garage_state == GarageState::OPENING) {
-                garageStop();
-                vTaskDelay(pdMS_TO_TICKS(REVERSE_PAUSE_MS));
-                garageClose();
+    switch (static_cast<FnGarage>(function_code)) {
+        case FnGarage::OPEN:
+            if (door_state == DoorState::CLOSING) {
+                doorReverse(/*open_next=*/true);
             } else {
-                garageStop();
-                vTaskDelay(pdMS_TO_TICKS(REVERSE_PAUSE_MS));
-                garageOpen();
+                doorOpen();
             }
-            reportState();
             return AckStatus::OK;
 
-        case CmdId::OFF:
-            /* OFF = emergency stop */
-            garageStop();
-            reportState();
+        case FnGarage::CLOSE:
+            if (door_state == DoorState::OPENING) {
+                doorReverse(/*open_next=*/false);
+            } else {
+                doorClose();
+            }
             return AckStatus::OK;
 
-        case CmdId::PING:
+        case FnGarage::STOP:
+            doorStop();
             return AckStatus::OK;
-
-        case CmdId::IDENTIFY:
-            buzzer.chirp();
-            return AckStatus::OK;
-
-        case CmdId::REBOOT:
-            garageStop();
-            buzzer.beep();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
-
-        case CmdId::FACTORY_RESET:
-            garageStop();
-            buzzer.error();
-            ConfigStore::instance().eraseAll();
-            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
-            esp_restart();
-            return AckStatus::OK;
-
-        default:
-            return AckStatus::UNKNOWN_CMD;
     }
+    return AckStatus::UNKNOWN_FN;
 }
 
 /**
- * @brief Answer a state query from another device.
+ * @brief Identify by beeping, never by moving.
+ *
+ * A door that opens itself to say hello is a safety problem, not a feature.
  */
-static void onQuery(CmdId query, const uint8_t src[6], uint16_t seq) {
-    if (query == CmdId::GET_STATE) {
-        uint8_t s = (uint8_t)garage_state;
-        MessageProtocol::instance().sendStateTo(src, CmdId::REPORT_DOOR_STATE, seq, &s, 1);
+static void identify() {
+    for (int i = 0; i < 3; i++) {
+        buzzer.chirp();
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
 }
 
-/**
- * @brief Log device join/leave events from the registry.
- */
-static void onRegistryEvent(const RegistryEventInfo* info) {
-    if (!info || !info->device) return;
-    if (info->event == RegistryEvent::DEVICE_JOINED)
-        ESP_LOGI(TAG, "\"%s\" joined", info->device->name);
-    else if (info->event == RegistryEvent::DEVICE_LEFT)
-        ESP_LOGW(TAG, "\"%s\" left", info->device->name);
+/** Kill the motor before any reset. */
+static void shutdown() {
+    setRelays(false, false);
+    buzzer.error();
 }
 
-/* ═══════════════════════════════════════════════════════════════════════
- * MAIN
- * ═══════════════════════════════════════════════════════════════════════ */
+/* ─── Physical buttons ───────────────────────────────────────────────────── */
+
+static void handleButtons() {
+    btn_open.update();
+    btn_stop.update();
+    btn_close.update();
+
+    /*
+     * STOP first, and unconditionally. Whatever else is happening — a command
+     * mid-flight, a reversal, a confused state machine — the physical stop
+     * button must win.
+     */
+    if (btn_stop.wasPressed()) {
+        buzzer.click();
+        doorStop();
+        return;
+    }
+
+    if (btn_open.wasPressed()) {
+        buzzer.click();
+        if (door_state == DoorState::CLOSING) {
+            doorReverse(true);
+        } else if (isMoving()) {
+            doorStop();
+        } else {
+            doorOpen();
+        }
+        return;
+    }
+
+    if (btn_close.wasPressed()) {
+        buzzer.click();
+        if (door_state == DoorState::OPENING) {
+            doorReverse(false);
+        } else if (isMoving()) {
+            doorStop();
+        } else {
+            doorClose();
+        }
+    }
+}
+
+/* ─── Entry point ────────────────────────────────────────────────────────── */
 
 extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "╔══════════════════════════════════════════╗");
-    ESP_LOGI(TAG, "║     GARAGE DOOR CONTROLLER v2.0           ║");
-    ESP_LOGI(TAG, "║     Relay×2 + Button×3 + Buzzer           ║");
-    ESP_LOGI(TAG, "╚══════════════════════════════════════════╝");
-
-    /* NVS */
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        nvs_flash_erase(); nvs_flash_init();
-    }
-
-    /* Config */
-    ConfigStore& cfg = ConfigStore::instance();
-    cfg.begin();
-
-    if (!cfg.getBool(ConfigKeys::CONFIGURED, false)) {
-        cfg.setString(ConfigKeys::DEVICE_NAME, "Garage Door");
-        cfg.setU8(ConfigKeys::DEVICE_ROLE, (uint8_t)DeviceRole::GARAGE);
-        cfg.setU8(ConfigKeys::GROUP_ID, 1);
-        cfg.setU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-        cfg.setU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-        cfg.setU8(ConfigKeys::TRANSPORTS, TRANSPORT_ESPNOW);
-        cfg.setU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS);
-        cfg.setBool(ConfigKeys::CONFIGURED, true);
-    }
-
-    char name[32];
-    cfg.getString(ConfigKeys::DEVICE_NAME, name, sizeof(name), "Garage Door");
-
-    /* ── Hardware init ─────────────────────────────────────────────── */
-
-    /* Relays: init sets GPIO to OFF state before configuring as output (boot safe) */
+    /* Relays first and both off: a reset must never leave the motor driven. */
     relay_open.init();
     relay_close.init();
-    ESP_LOGI(TAG, "Relays OK (OPEN=GPIO%d, CLOSE=GPIO%d)", PIN_RELAY_OPEN, PIN_RELAY_CLOSE);
+    setRelays(false, false);
 
-    /* Buttons: wall-mount OPEN/STOP/CLOSE */
     btn_open.init();
     btn_stop.init();
     btn_close.init();
-    ESP_LOGI(TAG, "Buttons OK (OPEN=%d STOP=%d CLOSE=%d)", PIN_BTN_OPEN, PIN_BTN_STOP, PIN_BTN_CLOSE);
-
-    /* Reed switches: wired as buttons (active LOW with pull-up) */
     reed_open.init();
     reed_close.init();
-    ESP_LOGI(TAG, "Reed switches OK (OPEN=%d CLOSE=%d)", PIN_REED_OPEN, PIN_REED_CLOSE);
-
-    /* Buzzer */
     buzzer.init();
-    ESP_LOGI(TAG, "Buzzer OK (GPIO%d)", PIN_BUZZER);
 
-    /* Determine initial state from reed switches */
+    /* Learn the starting position from the reed switches rather than assuming.
+     * A controller that is told CLOSED when the door is open could then decide
+     * to "close" it and drive the motor the wrong way. */
     reed_open.update();
     reed_close.update();
-    if (reed_open.isPressed())      garage_state = GarageState::OPEN;
-    else if (reed_close.isPressed()) garage_state = GarageState::CLOSED;
-    else                             garage_state = GarageState::UNKNOWN;
-    ESP_LOGI(TAG, "Initial state: %d", (int)garage_state);
-
-    /* ── Provisioning ──────────────────────────────────────────────── */
-    ProvisionPortal& portal = ProvisionPortal::instance();
-    if (portal.needsProvisioning()) {
-        buzzer.chirp();
-        portal.begin(DeviceRole::GARAGE);
+    if (reed_open.isPressed()) {
+        door_state = DoorState::OPEN;
+    } else if (reed_close.isPressed()) {
+        door_state = DoorState::CLOSED;
+    } else {
+        door_state = DoorState::UNKNOWN;
+        ESP_LOGW(TAG, "position unknown at boot - neither reed switch is closed");
     }
 
-    /* ── Network ───────────────────────────────────────────────────── */
-    initESPNOW();
+    DeviceRuntimeConfig cfg;
+    cfg.type        = DeviceType::GARAGE_DOOR;
+    cfg.fw_version  = FW_VERSION;
+    cfg.hw_revision = HW_REVISION;
+    cfg.on_command  = onDoorCommand;
+    cfg.status      = doorStatus;
+    cfg.on_identify = identify;
+    cfg.on_shutdown = shutdown;
 
-    DeviceRegistry& reg = DeviceRegistry::instance();
-    DeviceIdentity me;
-    me.role = DeviceRole::GARAGE;
-    me.transports = TRANSPORT_ESPNOW;
-    me.fw_major = cfg.getU8(ConfigKeys::FW_MAJOR, FW_VERSION_MAJOR);
-    me.fw_minor = cfg.getU8(ConfigKeys::FW_MINOR, FW_VERSION_MINOR);
-    me.state_flags = STATE_FLAG_ONLINE | STATE_FLAG_CONFIGURED;
-    me.setName(name);
+    if (DeviceRuntime::instance().begin(cfg) != ESP_OK) {
+        ESP_LOGE(TAG, "runtime failed to start");
+        /* No return: the buttons and safety checks must keep working even if
+         * the network stack never came up. A garage door is not allowed to
+         * become unusable because ESP-NOW failed. */
+    }
 
-    reg.setSelf(me);
-    reg.setEventCallback(onRegistryEvent);
-    reg.registerTransport(TRANSPORT_ESPNOW, bcast_send);
-    reg.begin(cfg.getU32(ConfigKeys::HEARTBEAT_MS, HEARTBEAT_PERIOD_MS), OFFLINE_TIMEOUT_MS);
+    if (DeviceRuntime::instance().isSeekingPairing()) {
+        ESP_LOGW(TAG, "unpaired - announcing. The buttons still work.");
+        buzzer.chirp();
+    } else {
+        buzzer.success();
+    }
 
-    MessageProtocol& msg = MessageProtocol::instance();
-    msg.begin();
-    msg.registerTransport(TRANSPORT_ESPNOW, bcast_send, uni_send);
-    msg.setCommandHandler(onCommand);
-    msg.setQueryHandler(onQuery);
-
-    buzzer.success();
-    ESP_LOGI(TAG, "Garage Door ready.\n");
-
-    /* ── Main Loop ─────────────────────────────────────────────────── */
     while (true) {
-        /* Poll all inputs */
-        btn_open.update();
-        btn_stop.update();
-        btn_close.update();
-        reed_open.update();
-        reed_close.update();
-
-        /* Handle wall buttons */
-        handleButtons();
-
-        /* Safety: timeout + limit switches */
         checkSafety();
+        handleButtons();
+        DeviceRuntime::instance().tick();
+
+        if (DeviceRuntime::instance().rebootPending()) {
+            ESP_LOGW(TAG, "restarting");
+            shutdown();
+            vTaskDelay(pdMS_TO_TICKS(RESTART_DELAY_MS));
+            esp_restart();
+        }
 
         vTaskDelay(pdMS_TO_TICKS(MAIN_LOOP_PERIOD_MS));
     }

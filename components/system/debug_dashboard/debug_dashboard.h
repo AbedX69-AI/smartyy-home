@@ -130,37 +130,29 @@
 #include <functional>
 #include <esp_log.h>
 
-
 /* ═══════════════════════════════════════════════════════════════════════════
  * CONFIGURATION
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-#define DASH_MAX_VARIABLES      32      // Max tunable variables
-#define DASH_MAX_ACTIONS        16      // Max callable functions  
-#define DASH_MAX_NAME_LEN       24      // Max variable name length
-#define DASH_MAX_STRING_LEN     64      // Max string variable length
-#define DASH_UPDATE_INTERVAL_MS 100     // How often to push state to clients
-
+#define DASH_MAX_VARIABLES      32   // Max tunable variables
+#define DASH_MAX_ACTIONS        16   // Max callable functions
+#define DASH_MAX_NAME_LEN       24   // Max variable name length
+#define DASH_MAX_STRING_LEN     64   // Max string variable length
+#define DASH_UPDATE_INTERVAL_MS 100  // How often to push state to clients
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * TYPES
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-enum class VarType {
-    INT,
-    FLOAT,
-    BOOL,
-    STRING,
-    READ_ONLY
-};
+enum class VarType { INT, FLOAT, BOOL, STRING, READ_ONLY };
 
 struct DashVariable {
     char name[DASH_MAX_NAME_LEN];
     VarType type;
-    void* ptr;                          // Pointer to the actual variable
+    void* ptr;  // Pointer to the actual variable
     float minVal;
     float maxVal;
-    std::function<String()> readFunc;   // For READ_ONLY type
+    std::function<String()> readFunc;  // For READ_ONLY type
     bool active;
 };
 
@@ -169,7 +161,6 @@ struct DashAction {
     std::function<void()> callback;
     bool active;
 };
-
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * DEBUG DASHBOARD CLASS
@@ -180,9 +171,7 @@ struct DashAction {
  * @brief Real-time web dashboard for parameter tuning.
  */
 class DebugDashboard {
-
 public:
-
     /**
      * @brief Get singleton instance.
      */
@@ -204,7 +193,6 @@ public:
      * @brief Stop the dashboard.
      */
     void stop();
-
 
     /* ─────────────────────────────────────────────────────────────────────────
      * ADD VARIABLES
@@ -248,7 +236,6 @@ public:
      */
     void addReadOnly(const char* name, std::function<String()> valueFunc);
 
-
     /* ─────────────────────────────────────────────────────────────────────────
      * ADD ACTIONS (BUTTONS)
      * ───────────────────────────────────────────────────────────────────────── */
@@ -259,7 +246,6 @@ public:
      * @param callback Function to call when clicked.
      */
     void addAction(const char* name, std::function<void()> callback);
-
 
     /* ─────────────────────────────────────────────────────────────────────────
      * PERSISTENCE
@@ -286,7 +272,6 @@ public:
      */
     void setAutoSave(bool enabled);
 
-
     /* ─────────────────────────────────────────────────────────────────────────
      * UTILITY
      * ───────────────────────────────────────────────────────────────────────── */
@@ -306,36 +291,34 @@ public:
      */
     bool hasClients();
 
-
 private:
-
     DebugDashboard();
     ~DebugDashboard();
 
     // Prevent copying
-    DebugDashboard(const DebugDashboard&) = delete;
+    DebugDashboard(const DebugDashboard&)            = delete;
     DebugDashboard& operator=(const DebugDashboard&) = delete;
 
     // Servers
-    WebServer* _httpServer;
-    WebSocketsServer* _wsServer;
+    WebServer* _http_server;
+    WebSocketsServer* _ws_server;
     uint16_t _port;
     bool _running;
 
     // Variables and actions
     DashVariable _vars[DASH_MAX_VARIABLES];
     DashAction _actions[DASH_MAX_ACTIONS];
-    uint8_t _varCount;
-    uint8_t _actionCount;
+    uint8_t _var_count;
+    uint8_t _action_count;
 
     // Persistence
-    bool _persistEnabled;
-    char _nvsNamespace[16];
-    bool _autoSave;
-    nvs_handle_t _nvsHandle;
+    bool _persist_enabled;
+    char _nvs_namespace[16];
+    bool _auto_save;
+    nvs_handle_t _nvs_handle;
 
     // Timing
-    unsigned long _lastBroadcast;
+    unsigned long _last_broadcast;
 
     // Internal methods
     void handleRoot();

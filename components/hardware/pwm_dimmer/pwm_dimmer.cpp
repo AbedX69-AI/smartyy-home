@@ -12,9 +12,7 @@
 #include <freertos/task.h>
 #include <math.h>
 
-
 static const char* TAG = "PWM_DIMMER";
-
 
 /*
  * =============================================================================
@@ -30,23 +28,19 @@ static const char* TAG = "PWM_DIMMER";
  */
 #include "gamma_correction.h"
 
-
 /*
  * =============================================================================
  * CONSTRUCTOR
  * =============================================================================
  */
 PWMDimmer::PWMDimmer(gpio_num_t pin, ledc_channel_t channel, ledc_timer_t timer)
-    : pin(pin),
-      channel(channel),
-      timer(timer),
-      resolution(PWM_DIMMER_DEFAULT_RES),
-      maxDuty(0),
-      currentBrightness(0),
-      initialized(false)
-{
-}
-
+    : _pin(pin),
+      _channel(channel),
+      _timer(timer),
+      _resolution(PWM_DIMMER_DEFAULT_RES),
+      _max_duty(0),
+      _current_brightness(0),
+      _initialized(false) {}
 
 /*
  * =============================================================================
@@ -60,18 +54,16 @@ PWMDimmer::~PWMDimmer() {
     }
 }
 
-
 /*
  * =============================================================================
  * INITIALIZATION
  * =============================================================================
  */
 bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
-    ESP_LOGI(TAG, "Initializing PWM dimmer (GPIO=%d, Freq=%luHz, Res=%d-bit)",
-             pin, frequency, res);
+    ESP_LOGI(TAG, "Initializing PWM dimmer (GPIO=%d, Freq=%luHz, Res=%d-bit)", pin, frequency, res);
 
-    resolution = res;
-    maxDuty = (1 << res) - 1;  // e.g., 10-bit = 1023
+    _resolution = res;
+    _max_duty   = (1 << res) - 1;  // e.g., 10-bit = 1023
 
     /*
      * -------------------------------------------------------------------------
@@ -81,11 +73,11 @@ bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
      * share the same timer.
      */
     ledc_timer_config_t timerConfig = {};
-    timerConfig.speed_mode = LEDC_LOW_SPEED_MODE;
-    timerConfig.duty_resolution = resolution;
-    timerConfig.timer_num = timer;
-    timerConfig.freq_hz = frequency;
-    timerConfig.clk_cfg = LEDC_AUTO_CLK;
+    timerConfig.speed_mode          = LEDC_LOW_SPEED_MODE;
+    timerConfig.duty_resolution     = _resolution;
+    timerConfig.timer_num           = _timer;
+    timerConfig.freq_hz             = frequency;
+    timerConfig.clk_cfg             = LEDC_AUTO_CLK;
 
     esp_err_t err = ledc_timer_config(&timerConfig);
     if (err != ESP_OK) {
@@ -100,12 +92,12 @@ bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
      * The channel connects a GPIO pin to a timer and controls the duty cycle.
      */
     ledc_channel_config_t channelConfig = {};
-    channelConfig.speed_mode = LEDC_LOW_SPEED_MODE;
-    channelConfig.channel = channel;
-    channelConfig.timer_sel = timer;
-    channelConfig.gpio_num = pin;
-    channelConfig.duty = 0;  // Start off
-    channelConfig.hpoint = 0;
+    channelConfig.speed_mode            = LEDC_LOW_SPEED_MODE;
+    channelConfig._channel              = _channel;
+    channelConfig.timer_sel             = _timer;
+    channelConfig.gpio_num              = _pin;
+    channelConfig.duty                  = 0;  // Start off
+    channelConfig.hpoint                = 0;
 
     err = ledc_channel_config(&channelConfig);
     if (err != ESP_OK) {
@@ -120,11 +112,10 @@ bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
      */
     ledc_fade_func_install(0);
 
-    initialized = true;
-    ESP_LOGI(TAG, "PWM dimmer initialized (maxDuty=%lu)", maxDuty);
+    _initialized = true;
+    ESP_LOGI(TAG, "PWM dimmer initialized (maxDuty=%lu)", max_duty);
     return true;
 }
-
 
 /*
  * =============================================================================
@@ -132,25 +123,26 @@ bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
  * =============================================================================
  */
 void PWMDimmer::setBrightness(uint8_t percent, bool useGamma) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
     // Clamp to 0-100
-    if (percent > 100) percent = 100;
+    if (percent > 100)
+        percent = 100;
 
     uint32_t duty;
     if (useGamma) {
         duty = applyGamma(percent);
     } else {
         // Linear mapping
-        duty = (uint32_t)percent * maxDuty / 100;
+        duty = (uint32_t)percent * _max_duty / 100;
     }
 
     setDuty(duty);
-    currentBrightness = percent;
+    _current_brightness = percent;
 
     ESP_LOGD(TAG, "Brightness set to %d%% (duty=%lu)", percent, duty);
 }
-
 
 /*
  * =============================================================================
@@ -158,14 +150,15 @@ void PWMDimmer::setBrightness(uint8_t percent, bool useGamma) {
  * =============================================================================
  */
 void PWMDimmer::setDuty(uint32_t duty) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (duty > maxDuty) duty = maxDuty;
+    if (duty > _max_duty)
+        duty = _max_duty;
 
     ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, channel);
 }
-
 
 /*
  * =============================================================================
@@ -173,10 +166,10 @@ void PWMDimmer::setDuty(uint32_t duty) {
  * =============================================================================
  */
 uint32_t PWMDimmer::getDuty() const {
-    if (!initialized) return 0;
+    if (!_initialized)
+        return 0;
     return ledc_get_duty(LEDC_LOW_SPEED_MODE, channel);
 }
-
 
 /*
  * =============================================================================
@@ -187,11 +180,9 @@ void PWMDimmer::on() {
     setBrightness(100);
 }
 
-
 void PWMDimmer::off() {
     setBrightness(0);
 }
-
 
 void PWMDimmer::toggle() {
     if (isOn()) {
@@ -201,50 +192,43 @@ void PWMDimmer::toggle() {
     }
 }
 
-
 /*
  * =============================================================================
  * FADE FUNCTIONS
  * =============================================================================
  */
 void PWMDimmer::fadeTo(uint8_t targetPercent, uint32_t durationMs, bool useGamma) {
-    if (!initialized) return;
+    if (!_initialized)
+        return;
 
-    if (targetPercent > 100) targetPercent = 100;
+    if (targetPercent > 100)
+        targetPercent = 100;
 
     uint32_t targetDuty;
     if (useGamma) {
         targetDuty = applyGamma(targetPercent);
     } else {
-        targetDuty = (uint32_t)targetPercent * maxDuty / 100;
+        targetDuty = (uint32_t)targetPercent * _max_duty / 100;
     }
 
     ESP_LOGI(TAG, "Fading to %d%% over %lums", targetPercent, durationMs);
 
-    ledc_set_fade_time_and_start(
-        LEDC_LOW_SPEED_MODE,
-        channel,
-        targetDuty,
-        durationMs,
-        LEDC_FADE_NO_WAIT
-    );
+    ledc_set_fade_time_and_start(LEDC_LOW_SPEED_MODE, channel, targetDuty, durationMs,
+                                 LEDC_FADE_NO_WAIT);
 
     // Update current brightness after fade starts
     // (Note: actual brightness changes gradually)
-    currentBrightness = targetPercent;
+    _current_brightness = targetPercent;
 }
-
 
 void PWMDimmer::fadeIn(uint32_t durationMs) {
     setBrightness(0, false);  // Start from 0
     fadeTo(100, durationMs);
 }
 
-
 void PWMDimmer::fadeOut(uint32_t durationMs) {
     fadeTo(0, durationMs);
 }
-
 
 /*
  * =============================================================================
@@ -252,7 +236,8 @@ void PWMDimmer::fadeOut(uint32_t durationMs) {
  * =============================================================================
  */
 bool PWMDimmer::setFrequency(uint32_t frequency) {
-    if (!initialized) return false;
+    if (!_initialized)
+        return false;
 
     esp_err_t err = ledc_set_freq(LEDC_LOW_SPEED_MODE, timer, frequency);
     if (err != ESP_OK) {
@@ -264,21 +249,21 @@ bool PWMDimmer::setFrequency(uint32_t frequency) {
     return true;
 }
 
-
 /*
  * =============================================================================
  * GAMMA CORRECTION
  * =============================================================================
  */
 uint32_t PWMDimmer::applyGamma(uint8_t percent) {
-    if (percent > 100) percent = 100;
+    if (percent > 100)
+        percent = 100;
 
     // Look up gamma-corrected value (0-1304 range)
     uint32_t gammaValue = GAMMA_TABLE_100[percent];
 
     // Scale to actual maxDuty
     // gammaTable max is ~1304, so scale: duty = gammaValue * maxDuty / 1304
-    uint32_t duty = (gammaValue * maxDuty) / 1304;
+    uint32_t duty = (gammaValue * _max_duty) / 1304;
 
     return duty;
 }

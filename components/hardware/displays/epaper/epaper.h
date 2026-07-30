@@ -157,21 +157,18 @@
 #include <stdint.h>
 #include <string.h>
 
-
 /**
  * @brief Display dimensions for 2.13" e-paper
  */
-#define EPAPER_WIDTH    122
-#define EPAPER_HEIGHT   250
-
+#define EPAPER_WIDTH  122
+#define EPAPER_HEIGHT 250
 
 /**
  * @brief E-paper colors
  */
-#define EPAPER_BLACK    0
-#define EPAPER_WHITE    1
-#define EPAPER_RED      2
-
+#define EPAPER_BLACK 0
+#define EPAPER_WHITE 1
+#define EPAPER_RED   2
 
 /**
  * @class EPaper
@@ -186,9 +183,7 @@
  * - Full and partial refresh
  */
 class EPaper {
-
 public:
-
     /**
      * @brief Construct a new EPaper display instance.
      *
@@ -200,16 +195,13 @@ public:
      * @param busyPin GPIO for Busy signal (input).
      * @param spiHost SPI host (default: SPI2_HOST).
      */
-    EPaper(gpio_num_t mosiPin, gpio_num_t sckPin, gpio_num_t csPin,
-           gpio_num_t dcPin, gpio_num_t rstPin, gpio_num_t busyPin,
-           spi_host_device_t spiHost = SPI2_HOST);
-
+    EPaper(gpio_num_t mosi_pin, gpio_num_t sck_pin, gpio_num_t cs_pin, gpio_num_t dc_pin,
+           gpio_num_t rst_pin, gpio_num_t busy_pin, spi_host_device_t spi_host = SPI2_HOST);
 
     /**
      * @brief Destroy the EPaper instance and free buffers.
      */
     ~EPaper();
-
 
     /**
      * @brief Initialize SPI and display.
@@ -218,14 +210,12 @@ public:
      */
     bool init();
 
-
     /**
      * @brief Clear the frame buffer.
      *
      * @param color Fill color (EPAPER_WHITE, EPAPER_BLACK, or EPAPER_RED).
      */
     void clear(uint8_t color = EPAPER_WHITE);
-
 
     /**
      * @brief Update the display with buffer contents.
@@ -234,14 +224,12 @@ public:
      */
     void update();
 
-
     /**
      * @brief Put display into deep sleep mode.
      *
      * @note Call init() again to wake up.
      */
     void sleep();
-
 
     /**
      * @brief Draw a single pixel.
@@ -252,48 +240,40 @@ public:
      */
     void drawPixel(int16_t x, int16_t y, uint8_t color);
 
-
     /**
      * @brief Draw a horizontal line.
      */
     void drawHLine(int16_t x, int16_t y, int16_t w, uint8_t color);
-
 
     /**
      * @brief Draw a vertical line.
      */
     void drawVLine(int16_t x, int16_t y, int16_t h, uint8_t color);
 
-
     /**
      * @brief Draw a line between two points.
      */
     void drawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color);
-
 
     /**
      * @brief Draw a rectangle outline.
      */
     void drawRect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t color);
 
-
     /**
      * @brief Draw a filled rectangle.
      */
     void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t color);
-
 
     /**
      * @brief Draw a circle outline.
      */
     void drawCircle(int16_t cx, int16_t cy, int16_t radius, uint8_t color);
 
-
     /**
      * @brief Draw a filled circle.
      */
     void fillCircle(int16_t cx, int16_t cy, int16_t radius, uint8_t color);
-
 
     /**
      * @brief Draw a single character.
@@ -308,7 +288,6 @@ public:
      */
     uint8_t drawChar(int16_t x, int16_t y, char c, uint8_t color, uint8_t size = 1);
 
-
     /**
      * @brief Draw a string.
      *
@@ -320,14 +299,12 @@ public:
      */
     void drawString(int16_t x, int16_t y, const char* str, uint8_t color, uint8_t size = 1);
 
-
     /**
      * @brief Set display rotation.
      *
      * @param rotation 0, 1, 2, or 3 (0° / 90° / 180° / 270°).
      */
     void setRotation(uint8_t rotation);
-
 
     /**
      * @brief Set display offset.
@@ -348,18 +325,15 @@ public:
      */
     void setOffset(int16_t x, int16_t y);
 
-
     /**
      * @brief Get current X offset.
      */
     int16_t getOffsetX() const;
 
-
     /**
      * @brief Get current Y offset.
      */
     int16_t getOffsetY() const;
-
 
     /**
      * @brief Partial refresh (update only a region).
@@ -393,72 +367,62 @@ public:
      */
     void partialUpdate(int16_t x, int16_t y, int16_t w, int16_t h);
 
-
     /**
      * @brief Get display width (changes with rotation).
      */
-    uint16_t getWidth() const { return width; }
-
+    uint16_t getWidth() const { return _width; }
 
     /**
      * @brief Get display height (changes with rotation).
      */
-    uint16_t getHeight() const { return height; }
-
+    uint16_t getHeight() const { return _height; }
 
 private:
+    gpio_num_t _mosi_pin;
+    gpio_num_t _sck_pin;
+    gpio_num_t _cs_pin;
+    gpio_num_t _dc_pin;
+    gpio_num_t _rst_pin;
+    gpio_num_t _busy_pin;
+    spi_host_device_t _spi_host;
+    spi_device_handle_t _spi_device;
+    bool _initialized;
 
-    gpio_num_t mosiPin;
-    gpio_num_t sckPin;
-    gpio_num_t csPin;
-    gpio_num_t dcPin;
-    gpio_num_t rstPin;
-    gpio_num_t busyPin;
-    spi_host_device_t spiHost;
-    spi_device_handle_t spiDevice;
-    bool initialized;
+    uint8_t* _buffer_bw;   // Black/White buffer
+    uint8_t* _buffer_red;  // Red buffer
+    uint16_t _buffer_size;
 
-    uint8_t* bufferBW;      // Black/White buffer
-    uint8_t* bufferRed;     // Red buffer
-    uint16_t bufferSize;
+    uint8_t _rotation;
+    uint16_t _width;
+    uint16_t _height;
 
-    uint8_t rotation;
-    uint16_t width;
-    uint16_t height;
-
-    int16_t xOffset;            // Display X offset (can be negative)
-    int16_t yOffset;            // Display Y offset (can be negative)
-
+    int16_t _x_offset;  // Display X offset (can be negative)
+    int16_t _y_offset;  // Display Y offset (can be negative)
 
     /**
      * @brief Send a command byte.
      */
     void sendCommand(uint8_t cmd);
 
-
     /**
      * @brief Send a data byte.
      */
     void sendData(uint8_t data);
-
 
     /**
      * @brief Send multiple data bytes.
      */
     void sendData(const uint8_t* data, size_t len);
 
-
     /**
      * @brief Wait for BUSY pin to go low.
      */
     void waitBusy();
 
-
     /**
      * @brief Hardware reset the display.
      */
     void hardwareReset();
-
 
     /**
      * @brief Convert x,y to buffer position based on rotation.

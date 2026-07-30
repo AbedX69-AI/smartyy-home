@@ -184,7 +184,6 @@
 #include <esp_timer.h>
 #include <stdint.h>
 
-
 /**
  * @class Button
  * @brief Simple button driver with debouncing and edge detection.
@@ -196,9 +195,7 @@
  * - Active-low logic (pressed = GPIO reads LOW)
  */
 class Button {
-
 public:
-
     /**
      * @brief Construct a new Button instance.
      *
@@ -210,12 +207,10 @@ public:
      */
     Button(gpio_num_t pin, uint32_t debounceMs = 50);
 
-
     /**
      * @brief Destroy the Button instance.
      */
     ~Button();
-
 
     /**
      * @brief Initialize GPIO for the button.
@@ -226,7 +221,6 @@ public:
      * - Reads initial button state
      */
     bool init();
-
 
     /**
      * @brief Update button state (call this regularly in your loop).
@@ -241,7 +235,6 @@ public:
      */
     void update();
 
-
     /**
      * @brief Check if button is currently pressed.
      *
@@ -250,7 +243,6 @@ public:
      * @note Returns true continuously while button is held.
      */
     bool isPressed() const;
-
 
     /**
      * @brief Check if button was just pressed (edge detection).
@@ -261,7 +253,6 @@ public:
      */
     bool wasPressed();
 
-
     /**
      * @brief Check if button was just released (edge detection).
      *
@@ -270,7 +261,6 @@ public:
      * @note Automatically clears after reading. Call update() regularly.
      */
     bool wasReleased();
-
 
     /**
      * @brief Get how long the button has been held (in milliseconds).
@@ -281,19 +271,17 @@ public:
      */
     uint32_t getPressedDuration() const;
 
-
 private:
+    gpio_num_t _pin;             // GPIO pin number
+    uint32_t _debounce_time_us;  // Debounce time in microseconds
 
-    gpio_num_t pin;                 // GPIO pin number
-    uint32_t debounceTimeUs;        // Debounce time in microseconds
+    bool _current_state;   // Current debounced state (true = pressed)
+    bool _last_state;      // Previous state (for edge detection)
+    bool _last_raw_state;  // Last raw reading (for debounce)
 
-    bool currentState;              // Current debounced state (true = pressed)
-    bool lastState;                 // Previous state (for edge detection)
-    bool lastRawState;              // Last raw reading (for debounce)
-    
-    uint64_t lastChangeTime;        // When state last changed (for debounce)
-    uint64_t pressStartTime;        // When button was pressed (for duration)
+    uint64_t _last_change_time;  // When state last changed (for debounce)
+    uint64_t _press_start_time;  // When button was pressed (for duration)
 
-    bool pressedFlag;               // Flag: button was just pressed
-    bool releasedFlag;              // Flag: button was just released
+    bool _pressed_flag;   // Flag: button was just pressed
+    bool _released_flag;  // Flag: button was just released
 };

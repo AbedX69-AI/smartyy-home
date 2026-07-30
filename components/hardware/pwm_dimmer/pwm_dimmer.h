@@ -205,13 +205,11 @@
 #include <driver/gpio.h>
 #include <stdint.h>
 
-
 /**
  * @brief Default PWM configuration
  */
-#define PWM_DIMMER_DEFAULT_FREQ     5000    // 5kHz (no visible flicker)
-#define PWM_DIMMER_DEFAULT_RES      LEDC_TIMER_10_BIT  // 0-1023 steps
-
+#define PWM_DIMMER_DEFAULT_FREQ 5000               // 5kHz (no visible flicker)
+#define PWM_DIMMER_DEFAULT_RES  LEDC_TIMER_10_BIT  // 0-1023 steps
 
 /**
  * @class PWMDimmer
@@ -225,9 +223,7 @@
  * - Multiple independent channels
  */
 class PWMDimmer {
-
 public:
-
     /**
      * @brief Construct a new PWMDimmer instance.
      *
@@ -238,12 +234,10 @@ public:
     PWMDimmer(gpio_num_t pin, ledc_channel_t channel = LEDC_CHANNEL_0,
               ledc_timer_t timer = LEDC_TIMER_0);
 
-
     /**
      * @brief Destroy the PWMDimmer instance.
      */
     ~PWMDimmer();
-
 
     /**
      * @brief Initialize PWM output.
@@ -252,9 +246,8 @@ public:
      * @param resolution Timer resolution (default: 10-bit = 1024 steps).
      * @return true if successful, false on error.
      */
-    bool init(uint32_t frequency = PWM_DIMMER_DEFAULT_FREQ,
+    bool init(uint32_t frequency          = PWM_DIMMER_DEFAULT_FREQ,
               ledc_timer_bit_t resolution = PWM_DIMMER_DEFAULT_RES);
-
 
     /**
      * @brief Set brightness level.
@@ -264,7 +257,6 @@ public:
      */
     void setBrightness(uint8_t percent, bool useGamma = true);
 
-
     /**
      * @brief Set raw duty cycle (no gamma correction).
      *
@@ -272,14 +264,12 @@ public:
      */
     void setDuty(uint32_t duty);
 
-
     /**
      * @brief Get current brightness level.
      *
      * @return Brightness 0-100%.
      */
-    uint8_t getBrightness() const { return currentBrightness; }
-
+    uint8_t getBrightness() const { return _current_brightness; }
 
     /**
      * @brief Get current raw duty cycle.
@@ -288,30 +278,25 @@ public:
      */
     uint32_t getDuty() const;
 
-
     /**
      * @brief Turn light fully on (100%).
      */
     void on();
-
 
     /**
      * @brief Turn light off (0%).
      */
     void off();
 
-
     /**
      * @brief Toggle between on and off.
      */
     void toggle();
 
-
     /**
      * @brief Check if light is on (brightness > 0).
      */
-    bool isOn() const { return currentBrightness > 0; }
-
+    bool isOn() const { return _current_brightness > 0; }
 
     /**
      * @brief Fade to target brightness over time.
@@ -322,7 +307,6 @@ public:
      */
     void fadeTo(uint8_t targetPercent, uint32_t durationMs, bool useGamma = true);
 
-
     /**
      * @brief Fade in from 0 to 100%.
      *
@@ -330,14 +314,12 @@ public:
      */
     void fadeIn(uint32_t durationMs);
 
-
     /**
      * @brief Fade out from current to 0%.
      *
      * @param durationMs Fade duration in milliseconds.
      */
     void fadeOut(uint32_t durationMs);
-
 
     /**
      * @brief Set PWM frequency.
@@ -347,23 +329,19 @@ public:
      */
     bool setFrequency(uint32_t frequency);
 
-
     /**
      * @brief Get maximum duty value for current resolution.
      */
-    uint32_t getMaxDuty() const { return maxDuty; }
-
+    uint32_t getMaxDuty() const { return _max_duty; }
 
 private:
-
-    gpio_num_t pin;
-    ledc_channel_t channel;
-    ledc_timer_t timer;
-    ledc_timer_bit_t resolution;
-    uint32_t maxDuty;
-    uint8_t currentBrightness;
-    bool initialized;
-
+    gpio_num_t _pin;
+    ledc_channel_t _channel;
+    ledc_timer_t _timer;
+    ledc_timer_bit_t _resolution;
+    uint32_t _max_duty;
+    uint8_t _current_brightness;
+    bool _initialized;
 
     /**
      * @brief Apply gamma correction to brightness.

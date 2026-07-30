@@ -206,7 +206,6 @@
 #include "freertos/semphr.h"
 #include <stdint.h>
 
-
 /**
  * @brief Musical note structure for melody playback.
  *
@@ -215,11 +214,10 @@
  * Set frequencyHz to 0 for a rest (silence).
  */
 struct BuzzerNote {
-    uint16_t frequencyHz;   /**< Frequency in Hz (0 = rest/silence) */
-    uint16_t durationMs;    /**< Duration in milliseconds */
-    uint8_t  volume;        /**< Volume 0-100% */
+    uint16_t frequencyHz; /**< Frequency in Hz (0 = rest/silence) */
+    uint16_t durationMs;  /**< Duration in milliseconds */
+    uint8_t volume;       /**< Volume 0-100% */
 };
-
 
 /**
  * @class Buzzer
@@ -230,9 +228,7 @@ struct BuzzerNote {
  * and melody playback. All playback is non-blocking.
  */
 class Buzzer {
-
 public:
-
     /**
      * @brief Construct a new Buzzer instance.
      *
@@ -243,7 +239,6 @@ public:
      */
     Buzzer(gpio_num_t pin);
 
-
     /**
      * @brief Destroy the Buzzer instance.
      *
@@ -251,7 +246,6 @@ public:
      * Stops any playing sound and releases LEDC resources.
      */
     ~Buzzer();
-
 
     /**
      * @brief Initialize LEDC peripheral for buzzer output.
@@ -267,7 +261,6 @@ public:
      */
     bool init();
 
-
     // =========================== Core Functions ===========================
 
     /**
@@ -282,14 +275,12 @@ public:
      */
     void tone(uint32_t frequencyHz, uint32_t durationMs, uint8_t volume);
 
-
     /**
      * @brief Stop any currently playing sound immediately.
      *
      * @note Safe to call at any time, even if nothing is playing.
      */
     void stop();
-
 
     /**
      * @brief Logarithmic frequency sweep.
@@ -303,9 +294,8 @@ public:
      * @note Non-blocking. Log sweeps sound more musical than linear sweeps
      *       because human hearing perceives pitch logarithmically.
      */
-    void sweepLog(uint32_t startHz, uint32_t endHz, uint32_t durationMs,
-                  uint8_t volume, uint32_t stepMs);
-
+    void sweepLog(uint32_t startHz, uint32_t endHz, uint32_t durationMs, uint8_t volume,
+                  uint32_t stepMs);
 
     // =========================== Preset Sounds ===========================
 
@@ -316,7 +306,6 @@ public:
      */
     void beep();
 
-
     /**
      * @brief R2D2-style chirp sound.
      *
@@ -324,7 +313,6 @@ public:
      *          Sounds robotic and playful.
      */
     void chirp();
-
 
     /**
      * @brief Two-tone alarm sound.
@@ -334,7 +322,6 @@ public:
      */
     void alarm();
 
-
     /**
      * @brief Success/completion sound.
      *
@@ -342,7 +329,6 @@ public:
      *          Cheerful "task complete" feedback.
      */
     void success();
-
 
     /**
      * @brief Error/failure sound.
@@ -352,7 +338,6 @@ public:
      */
     void error();
 
-
     /**
      * @brief Short UI click sound.
      *
@@ -360,7 +345,6 @@ public:
      *          Like a mechanical keyboard click.
      */
     void click();
-
 
     // =========================== Advanced ===========================
 
@@ -375,8 +359,7 @@ public:
      *
      * @note Non-blocking. The notes array is copied internally.
      */
-    bool playMelody(const BuzzerNote *notes, int count, uint16_t gapMs);
-
+    bool playMelody(const BuzzerNote* notes, int count, uint16_t gapMs);
 
     /**
      * @brief Check if buzzer is currently playing.
@@ -385,14 +368,12 @@ public:
      */
     bool isPlaying() const;
 
-
 private:
+    gpio_num_t _pin;            // GPIO pin number
+    bool _initialized;          // True after init()
+    TaskHandle_t _task_handle;  // Current background sound task
+    SemaphoreHandle_t _mutex;   // Thread safety mutex
 
-    gpio_num_t pin;                 // GPIO pin number
-    bool initialized;               // True after init()
-    TaskHandle_t taskHandle;        // Current background sound task
-    SemaphoreHandle_t mutex;        // Thread safety mutex
-    
     /*
      * -------------------------------------------------------------------------
      * GRACEFUL TASK TERMINATION
@@ -421,8 +402,7 @@ private:
      * 
      * This way, the task always has a chance to release the mutex.
      */
-    volatile bool stopRequested;    // Flag to signal task to stop
-
+    volatile bool _stop_requested;  // Flag to signal task to stop
 
     // --- Internal helpers ---
 
@@ -449,7 +429,7 @@ private:
 
     // --- Background task functions (static, called via FreeRTOS) ---
 
-    static void toneTask(void *pvParameters);
-    static void sweepTask(void *pvParameters);
-    static void melodyTask(void *pvParameters);
+    static void toneTask(void* pvParameters);
+    static void sweepTask(void* pvParameters);
+    static void melodyTask(void* pvParameters);
 };
