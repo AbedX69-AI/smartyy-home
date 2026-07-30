@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from pydantic import BaseModel, EmailStr
+from pydantic import Field as PydanticField
 from sqlalchemy import Index
 from sqlmodel import Field, SQLModel
 
@@ -80,9 +81,22 @@ class Firmware(SQLModel, table=True):
 
 
 # --------------------------- API schemas -----------------------------
+# Minimum password length. Eight is the NIST floor and the shortest thing
+# worth calling a password; there was no minimum at all before, so "a" was a
+# valid account password.
+PASSWORD_MIN_LENGTH = 8
+
+# Upper bound because bcrypt silently truncates at 72 bytes: without this, two
+# different long passwords can hash the same and both would log in.
+PASSWORD_MAX_LENGTH = 72
+
+
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str
+    password: str = PydanticField(
+        min_length=PASSWORD_MIN_LENGTH,
+        max_length=PASSWORD_MAX_LENGTH,
+    )
 
 
 class TokenOut(BaseModel):

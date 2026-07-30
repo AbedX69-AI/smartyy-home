@@ -49,7 +49,13 @@ static const char* TAG = "OTATest";
 
 /* Update server URL for pull mode */
 #ifndef OTA_UPDATE_URL
-#define OTA_UPDATE_URL "http://192.168.1.100:8080/firmware"
+/*
+ * HTTPS. OTAManager refuses plain HTTP now — a firmware update over an
+ * unauthenticated channel is total control of the device. For a local
+ * server without a certificate, build the whole project with
+ * -DOTA_ALLOW_INSECURE_HTTP=1 rather than changing this back.
+ */
+#define OTA_UPDATE_URL "https://ota.example.com/firmware"
 #endif
 
 /* ─── OTA Event Callback ─────────────────────────────────────────────────── */

@@ -2,6 +2,16 @@
  * @file debug_dashboard.h
  * @brief Real-time debug dashboard over WebSocket for ESP32.
  *
+ * @warning DEVELOPMENT ONLY. NEVER SHIP THIS ENABLED.
+ * There is no authentication of any kind. Anyone who can reach the device's
+ * IP can read every exposed variable, write every exposed variable, and call
+ * every exposed function. On a device that drives a relay or a door strike
+ * that is remote physical control with no credential.
+ *
+ * No firmware in devices/ includes it, and none should. It is kept for bench
+ * work: flash it on a board on your own desk, tune, then remove it before the
+ * board goes anywhere. See docs/SECURITY-HARDENING.md.
+ *
  * @details
  * This component provides a web-based dashboard for real-time parameter
  * tuning and monitoring WITHOUT reflashing. Flash once, then iterate

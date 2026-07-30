@@ -311,3 +311,40 @@ test('search with short query returns empty sets', async () => {
     const r = await api('GET', '/api/search?q=a');
     assert.deepEqual(r.body, { customers: [], devices: [], tickets: [] });
 });
+
+/* ── Security headers ──────────────────────────────────────────────────────
+ *
+ * The panel holds customer records and support tickets and shipped with no
+ * security headers at all: framable, and with the browser left to guess
+ * content types.
+ */
+
+test('every response carries the security headers', async () => {
+    const res = await fetch(`${base}/api/dashboard`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(res.headers.get('permissions-policy'), /geolocation=\(\)/);
+
+    const csp = res.headers.get('content-security-policy');
+    assert.match(csp, /frame-ancestors 'none'/);
+    // Scripts get no 'unsafe-inline' escape hatch, unlike styles.
+    assert.match(csp, /script-src 'self';/);
+});
+
+test('headers are set on unauthenticated responses too', async () => {
+    const res = await fetch(`${base}/api/dashboard`);
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+});
+
+test('an oversized body is rejected rather than buffered', async () => {
+    const res = await fetch(`${base}/api/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'a', password: 'x'.repeat(100 * 1024) }),
+    });
+    assert.equal(res.status, 413);
+});

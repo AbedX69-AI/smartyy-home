@@ -141,11 +141,11 @@ npm --prefix admin-panel test   # admin panel
 node phone-app/scripts/parse-check.js
 ```
 
-| Suite                 | Count | Covers                                                                                                         |
-| --------------------- | ----- | -------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 235   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion      |
-| `cloud-backend/tests` | 105   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, fleet |
-| `admin-panel/tests`   | 19    | CRUD, tickets, dashboard, fleet mirror                                                                         |
+| Suite                 | Count | Covers                                                                                                                  |
+| --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 235   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion               |
+| `cloud-backend/tests` | 116   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, fleet |
+| `admin-panel/tests`   | 22    | CRUD, tickets, dashboard, fleet mirror, security headers                                                                |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 

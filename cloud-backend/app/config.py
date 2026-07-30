@@ -36,7 +36,15 @@ class Settings:
     # Shared state for multi-worker deploys. Empty = in-memory, single
     # worker. Set to e.g. redis://localhost:6379/0 to scale out.
     REDIS_URL: str = os.environ.get("SMARTYY_REDIS_URL", "")
+    # Public https:// origin, if there is one. Presence of this is what
+    # turns on HSTS — setting it during local http development would pin a
+    # browser to https://localhost.
+    PUBLIC_ORIGIN: str = os.environ.get("SMARTYY_PUBLIC_ORIGIN", "")
     ALGORITHM: str = "HS256"
+
+    @property
+    def is_https_deployment(self) -> bool:
+        return self.PUBLIC_ORIGIN.startswith("https://")
 
     @property
     def is_dev_secret(self) -> bool:

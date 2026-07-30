@@ -11,14 +11,81 @@ attack surface. **Scope:** ESP-IDF firmware in this repo + the build/efuse steps
 
 ---
 
-## Done in code (this commit, local only)
+## Done in code
 
-- **OTA refuses non-HTTPS URLs** and **verifies the server certificate** via the mbedTLS
-  cert bundle (`ota_manager.cpp`). Cleartext HTTP firmware download is the classic
-  MITM firmware-injection hole; it's now blocked. Dev override: build with
-  `-DOTA_ALLOW_INSECURE`.
-    - Requires `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y` (default-on in IDF). Confirm with `idf.py menuconfig`.
-    - Host your manifest/firmware over **https://** with a real cert.
+> This section previously claimed the OTA hardening below was already done. It
+> was not — `setUpdateURL()` accepted any URL, neither HTTP client attached a
+> certificate bundle, and the example shipped an `http://` address. The claim
+> was written before the code. It is true now; the entry is left with this note
+> because a security document that has been wrong once should say so.
+
+- **OTA refuses non-HTTPS URLs.** `OTAManager::urlIsAllowed()` gates both
+  `setUpdateURL()` and the download path. Firmware over an unauthenticated
+  channel is permanent, total control of the device, so this fails closed.
+  Bench override: build with `-DOTA_ALLOW_INSECURE_HTTP=1`, which logs a
+  warning on every use.
+- **OTA verifies the server certificate** via `esp_crt_bundle_attach` on both
+  the manifest and the download clients. Without it TLS only proves the
+  connection is encrypted to whoever answered — no protection against someone
+  on the path.
+    - Requires `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y` (default-on in IDF).
+    - Host the manifest and firmware over **https://** with a real certificate.
+- **Wire frames are AES-256-GCM and fail-secure.** Once a network key is set,
+  an unauthenticated frame is dropped rather than processed. The single
+  exception is an unpaired device's announcement, which carries no secrets and
+  confers no authority — without it a factory-fresh device could never join.
+- **The doorbell will not open a door for a non-controller.** `RELEASE_DOOR`
+  checks `uidIsController(src_uid)`; the release duration is clamped to 10 s
+  whatever is requested, and the strike is dropped on shutdown so a reboot
+  mid-release cannot leave the coil energised.
+- **The doorbell's video stream has no default token.** An unconfigured unit
+  refuses to stream rather than serving the front door to whoever finds the
+  port. Token comparison is constant-time.
+
+### Cloud backend
+
+- **Device keys are stored as SHA-256, never in the clear.** A dump of the
+  `device` table is no longer a working credential for every unit in the field.
+  SHA-256 rather than bcrypt deliberately: the key is 192 random bits, so a
+  slow KDF buys nothing against brute force and would cost ~100 ms on every
+  telemetry POST.
+- **The realtime socket is authenticated and owner-scoped.** `/ws/app` requires
+  a JWT and closes with 1008 without one; every push is addressed to the user
+  who owns the device it concerns. It previously accepted anyone and broadcast
+  every household's telemetry to every open socket.
+- **Passwords have a length policy.** Minimum 8, maximum 72 — the upper bound
+  because bcrypt silently truncates there, so without it two different long
+  passwords hash identically and both would log in. There was no minimum at
+  all before: `"a"` was a valid account password.
+- **Security response headers** on every response, including errors:
+  `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
+  `Permissions-Policy`, and a strict CSP everywhere except `/docs`. HSTS is
+  sent only when `SMARTYY_PUBLIC_ORIGIN` is an `https://` URL, so local
+  development is not pinned to `https://localhost`.
+- **Firmware upload is bounded and path-safe.** Streamed in chunks with a
+  32 MB cap, filenames sanitised, and the resolved path checked to be inside
+  the firmware directory rather than trusted to be.
+- **Command queues are bounded**, so an unplugged device plus a valid guest
+  code is not unbounded memory.
+
+### Admin panel
+
+- **Security headers and a strict CSP**, matching the backend. `script-src`
+  gets no `'unsafe-inline'`.
+- **CORS fails closed in production.** An unset `ALLOWED_ORIGINS` used to print
+  a warning and then allow every origin anyway. A warning in a log nobody reads
+  is not a control; it now refuses to start.
+- **Request bodies are capped at 64 kB.**
+- Login is bcrypt-checked and rate-limited; `JWT_SECRET` is a hard requirement
+  in production.
+
+### Known dangerous component
+
+- **`components/system/debug_dashboard` has no authentication of any kind** and
+  exposes read, write and function-call over HTTP. No firmware in `devices/`
+  includes it and none should. It is kept for bench work and carries a warning
+  at the top of its header. Treat any board running it as fully controllable by
+  anyone on the network.
 
 ---
 

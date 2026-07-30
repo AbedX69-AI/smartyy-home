@@ -120,7 +120,7 @@
  * 
  * AUTO-UPDATE FROM SERVER:
  * ~~~~~~~~~~~~~~~~~~~~~~~~
- *     ota.setUpdateURL("http://192.168.1.100:8080/firmware");
+ *     ota.setUpdateURL("https://ota.example.com/firmware");
  *     ota.checkForUpdate();  // Checks version, downloads if newer
  * 
  * =============================================================================
@@ -145,32 +145,45 @@
 #include "freertos/timers.h"
 
 /* ─── Constants ──────────────────────────────────────────────────────────── */
-#define OTA_MAX_VERSION_LEN     32
-#define OTA_MAX_URL_LEN         256
-#define OTA_NVS_NAMESPACE       "ota_mgr"
-#define OTA_RECV_BUF_SIZE       4096
-#define OTA_DEFAULT_TIMEOUT_S   60      ///< Default rollback timeout in seconds
+#define OTA_MAX_VERSION_LEN 32
+/**
+ * Allow OTA over plain HTTP.
+ *
+ * Off. Plain-HTTP OTA lets anyone on the network path replace the firmware,
+ * which is permanent and total control of the device. Turn it on only for
+ * bench work against a local server:
+ *
+ *     idf.py -DOTA_ALLOW_INSECURE_HTTP=1 build
+ */
+#ifndef OTA_ALLOW_INSECURE_HTTP
+#define OTA_ALLOW_INSECURE_HTTP 0
+#endif
+
+#define OTA_MAX_URL_LEN       256
+#define OTA_NVS_NAMESPACE     "ota_mgr"
+#define OTA_RECV_BUF_SIZE     4096
+#define OTA_DEFAULT_TIMEOUT_S 60  ///< Default rollback timeout in seconds
 
 /* ─── Event Types ────────────────────────────────────────────────────────── */
 
 enum class OTAEvent {
-    UPDATE_STARTED,     ///< OTA write has begun
-    PROGRESS,           ///< Chunk written (check OTAEventInfo::progress_pct)
-    UPDATE_COMPLETE,    ///< OTA write finished, pending reboot
-    UPDATE_FAILED,      ///< OTA failed (check OTAEventInfo::error_msg)
-    ROLLBACK_PENDING,   ///< Running unvalidated firmware
-    VALIDATED,          ///< Firmware marked as good
-    ROLLED_BACK,        ///< Rolled back to previous firmware
-    VERSION_CHECK,      ///< Version check result (check OTAEventInfo::update_available)
+    UPDATE_STARTED,    ///< OTA write has begun
+    PROGRESS,          ///< Chunk written (check OTAEventInfo::progress_pct)
+    UPDATE_COMPLETE,   ///< OTA write finished, pending reboot
+    UPDATE_FAILED,     ///< OTA failed (check OTAEventInfo::error_msg)
+    ROLLBACK_PENDING,  ///< Running unvalidated firmware
+    VALIDATED,         ///< Firmware marked as good
+    ROLLED_BACK,       ///< Rolled back to previous firmware
+    VERSION_CHECK,     ///< Version check result (check OTAEventInfo::update_available)
 };
 
 struct OTAEventInfo {
-    float       progress_pct;       ///< 0.0 - 100.0
-    uint32_t    bytes_written;      ///< Total bytes written so far
-    uint32_t    total_size;         ///< Total image size (0 if unknown)
-    bool        update_available;   ///< True if server has newer version
-    char        new_version[OTA_MAX_VERSION_LEN];
-    char        error_msg[128];
+    float progress_pct;      ///< 0.0 - 100.0
+    uint32_t bytes_written;  ///< Total bytes written so far
+    uint32_t total_size;     ///< Total image size (0 if unknown)
+    bool update_available;   ///< True if server has newer version
+    char new_version[OTA_MAX_VERSION_LEN];
+    char error_msg[128];
 };
 
 using OTAEventCb = std::function<void(OTAEvent event, const OTAEventInfo* info)>;
@@ -178,15 +191,15 @@ using OTAEventCb = std::function<void(OTAEvent event, const OTAEventInfo* info)>
 /* ─── Partition Info ─────────────────────────────────────────────────────── */
 
 struct OTAPartitionInfo {
-    char        running_label[16];      ///< e.g., "ota_0"
-    char        running_version[OTA_MAX_VERSION_LEN];
-    uint32_t    running_address;
-    uint32_t    running_size;
-    char        next_label[16];         ///< e.g., "ota_1"
-    uint32_t    next_address;
-    uint32_t    next_size;
-    bool        rollback_possible;      ///< Previous partition has valid firmware
-    bool        pending_verify;         ///< Current firmware is unvalidated
+    char running_label[16];  ///< e.g., "ota_0"
+    char running_version[OTA_MAX_VERSION_LEN];
+    uint32_t running_address;
+    uint32_t running_size;
+    char next_label[16];  ///< e.g., "ota_1"
+    uint32_t next_address;
+    uint32_t next_size;
+    bool rollback_possible;  ///< Previous partition has valid firmware
+    bool pending_verify;     ///< Current firmware is unvalidated
 };
 
 /* ─── Semantic Version ───────────────────────────────────────────────────── */
@@ -197,8 +210,10 @@ struct SemVer {
     uint16_t patch;
 
     bool operator>(const SemVer& other) const {
-        if (major != other.major) return major > other.major;
-        if (minor != other.minor) return minor > other.minor;
+        if (major != other.major)
+            return major > other.major;
+        if (minor != other.minor)
+            return minor > other.minor;
         return patch > other.patch;
     }
     bool operator==(const SemVer& other) const {
@@ -212,7 +227,7 @@ struct SemVer {
 class OTAManager {
 public:
     static OTAManager& instance();
-    OTAManager(const OTAManager&) = delete;
+    OTAManager(const OTAManager&)            = delete;
     OTAManager& operator=(const OTAManager&) = delete;
 
     /* ─── Lifecycle ────────────────────────────────────────────────────── */
@@ -292,7 +307,10 @@ public:
      * 
      * @param base_url  Base URL (e.g., "http://192.168.1.100:8080/firmware")
      */
-    void setUpdateURL(const char* base_url);
+    esp_err_t setUpdateURL(const char* base_url);
+
+    /** @brief True if @p url may be used for OTA. HTTPS only by default. */
+    static bool urlIsAllowed(const char* url);
 
     /**
      * @brief Check if an update is available on the server.
@@ -373,15 +391,15 @@ private:
     void emitEvent(OTAEvent event, const OTAEventInfo* info = nullptr);
 
     /* State */
-    bool            _initialized;
-    char            _version[OTA_MAX_VERSION_LEN];
-    char            _update_url[OTA_MAX_URL_LEN];
-    uint32_t        _validation_timeout_s;
-    bool            _pending_verify;
-    TimerHandle_t   _validation_timer;
-    bool            _update_in_progress;
+    bool _initialized;
+    char _version[OTA_MAX_VERSION_LEN];
+    char _update_url[OTA_MAX_URL_LEN];
+    uint32_t _validation_timeout_s;
+    bool _pending_verify;
+    TimerHandle_t _validation_timer;
+    bool _update_in_progress;
 
-    OTAEventCb      _event_cb;
+    OTAEventCb _event_cb;
 };
 
-#endif // OTA_MANAGER_H
+#endif  // OTA_MANAGER_H

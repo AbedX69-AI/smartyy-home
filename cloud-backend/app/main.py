@@ -18,6 +18,7 @@ from slowapi.errors import RateLimitExceeded
 
 from .config import settings
 from .database import init_db
+from .headers import SecurityHeadersMiddleware
 from .ratelimit import limiter
 from .routers import auth, devices, fleet, guests, ota, push, telemetry, ws
 from .state import start_state, stop_state
@@ -48,6 +49,8 @@ app = FastAPI(title="Smartyy Home Cloud API", version="0.1.0", lifespan=lifespan
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

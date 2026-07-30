@@ -8,9 +8,11 @@
  */
 
 #include "ota_manager.h"
+
+#include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_system.h"
-#include "esp_timer.h"   /* esp_timer_get_time() */
+#include "esp_timer.h" /* esp_timer_get_time() */
 
 static const char* TAG = "OTAManager";
 
@@ -24,13 +26,12 @@ OTAManager& OTAManager::instance() {
 }
 
 OTAManager::OTAManager()
-    : _initialized(false)
-    , _validation_timeout_s(OTA_DEFAULT_TIMEOUT_S)
-    , _pending_verify(false)
-    , _validation_timer(nullptr)
-    , _update_in_progress(false)
-    , _event_cb(nullptr)
-{
+    : _initialized(false),
+      _validation_timeout_s(OTA_DEFAULT_TIMEOUT_S),
+      _pending_verify(false),
+      _validation_timer(nullptr),
+      _update_in_progress(false),
+      _event_cb(nullptr) {
     memset(_version, 0, sizeof(_version));
     memset(_update_url, 0, sizeof(_update_url));
 }
@@ -53,7 +54,8 @@ OTAManager::~OTAManager() {
  * ========================================================================== */
 
 esp_err_t OTAManager::begin(uint32_t validation_timeout_s) {
-    if (_initialized) return ESP_OK;
+    if (_initialized)
+        return ESP_OK;
 
     _validation_timeout_s = validation_timeout_s;
 
@@ -78,13 +80,10 @@ esp_err_t OTAManager::begin(uint32_t validation_timeout_s) {
         ESP_LOGW(TAG, "Firmware pending validation! Auto-rollback in %lus",
                  (unsigned long)_validation_timeout_s);
 
-        _validation_timer = xTimerCreate(
-            "ota_validate",
-            pdMS_TO_TICKS(_validation_timeout_s * 1000),
-            pdFALSE,    // One-shot
-            this,
-            validationTimerCb
-        );
+        _validation_timer =
+                xTimerCreate("ota_validate", pdMS_TO_TICKS(_validation_timeout_s * 1000),
+                             pdFALSE,  // One-shot
+                             this, validationTimerCb);
 
         if (_validation_timer) {
             xTimerStart(_validation_timer, 0);
@@ -103,12 +102,10 @@ esp_err_t OTAManager::begin(uint32_t validation_timeout_s) {
     ESP_LOGI(TAG, "═══════════════════════════════════════════");
     ESP_LOGI(TAG, "  OTA Manager initialized");
     ESP_LOGI(TAG, "  Version:    %s", _version);
-    ESP_LOGI(TAG, "  Running:    %s @ 0x%08lX (%luKB)",
-             pinfo.running_label, (unsigned long)pinfo.running_address,
-             (unsigned long)(pinfo.running_size / 1024));
-    ESP_LOGI(TAG, "  Next slot:  %s @ 0x%08lX (%luKB)",
-             pinfo.next_label, (unsigned long)pinfo.next_address,
-             (unsigned long)(pinfo.next_size / 1024));
+    ESP_LOGI(TAG, "  Running:    %s @ 0x%08lX (%luKB)", pinfo.running_label,
+             (unsigned long)pinfo.running_address, (unsigned long)(pinfo.running_size / 1024));
+    ESP_LOGI(TAG, "  Next slot:  %s @ 0x%08lX (%luKB)", pinfo.next_label,
+             (unsigned long)pinfo.next_address, (unsigned long)(pinfo.next_size / 1024));
     ESP_LOGI(TAG, "  Pending:    %s", _pending_verify ? "YES" : "no");
     ESP_LOGI(TAG, "  Rollback:   %s", pinfo.rollback_possible ? "available" : "n/a");
     ESP_LOGI(TAG, "═══════════════════════════════════════════");
@@ -120,14 +117,18 @@ esp_err_t OTAManager::begin(uint32_t validation_timeout_s) {
  * VERSION MANAGEMENT
  * ========================================================================== */
 
-const char* OTAManager::getVersion() const { return _version; }
+const char* OTAManager::getVersion() const {
+    return _version;
+}
 
 bool OTAManager::parseVersion(const char* str, SemVer& ver) {
-    if (!str) return false;
+    if (!str)
+        return false;
     ver = {0, 0, 0};
 
     /* Skip leading 'v' or 'V' */
-    if (*str == 'v' || *str == 'V') str++;
+    if (*str == 'v' || *str == 'V')
+        str++;
 
     int matched = sscanf(str, "%hu.%hu.%hu", &ver.major, &ver.minor, &ver.patch);
     return (matched >= 1);  // At least major version
@@ -186,11 +187,11 @@ esp_err_t OTAManager::uploadHandler(httpd_req_t* req) {
         return ESP_FAIL;
     }
 
-    ESP_LOGI(TAG, "OTA upload started → %s (%luKB)",
-             update_partition->label, (unsigned long)(update_partition->size / 1024));
+    ESP_LOGI(TAG, "OTA upload started → %s (%luKB)", update_partition->label,
+             (unsigned long)(update_partition->size / 1024));
 
     OTAEventInfo info = {};
-    info.total_size = req->content_len;
+    info.total_size   = req->content_len;
     ota.emitEvent(OTAEvent::UPDATE_STARTED, &info);
 
     /* ── Stream chunks to flash ────────────────────────────────────── */
@@ -203,14 +204,15 @@ esp_err_t OTAManager::uploadHandler(httpd_req_t* req) {
     }
 
     uint32_t total_written = 0;
-    int remaining = req->content_len;
-    bool success = true;
+    int remaining          = req->content_len;
+    bool success           = true;
 
     while (remaining > 0) {
-        int recv_len = httpd_req_recv(req, buf, 
-                                       (remaining > OTA_RECV_BUF_SIZE) ? OTA_RECV_BUF_SIZE : remaining);
+        int recv_len = httpd_req_recv(
+                req, buf, (remaining > OTA_RECV_BUF_SIZE) ? OTA_RECV_BUF_SIZE : remaining);
         if (recv_len <= 0) {
-            if (recv_len == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            if (recv_len == HTTPD_SOCK_ERR_TIMEOUT)
+                continue;
             ESP_LOGE(TAG, "Receive error: %d", recv_len);
             success = false;
             break;
@@ -228,15 +230,13 @@ esp_err_t OTAManager::uploadHandler(httpd_req_t* req) {
 
         /* Report progress */
         info.bytes_written = total_written;
-        info.progress_pct = (req->content_len > 0) ?
-                            (total_written * 100.0f / req->content_len) : 0;
+        info.progress_pct =
+                (req->content_len > 0) ? (total_written * 100.0f / req->content_len) : 0;
         ota.emitEvent(OTAEvent::PROGRESS, &info);
 
         if ((total_written % (64 * 1024)) < (uint32_t)recv_len) {
-            ESP_LOGI(TAG, "OTA progress: %lu / %lu bytes (%.1f%%)",
-                     (unsigned long)total_written,
-                     (unsigned long)req->content_len,
-                     info.progress_pct);
+            ESP_LOGI(TAG, "OTA progress: %lu / %lu bytes (%.1f%%)", (unsigned long)total_written,
+                     (unsigned long)req->content_len, info.progress_pct);
         }
     }
 
@@ -275,15 +275,14 @@ esp_err_t OTAManager::uploadHandler(httpd_req_t* req) {
     ESP_LOGI(TAG, "OTA complete! %lu bytes written. Rebooting in 2s...",
              (unsigned long)total_written);
 
-    info.progress_pct = 100.0f;
+    info.progress_pct  = 100.0f;
     info.bytes_written = total_written;
     ota.emitEvent(OTAEvent::UPDATE_COMPLETE, &info);
 
     /* Send success response before rebooting */
     httpd_resp_set_type(req, "application/json");
     char resp[128];
-    snprintf(resp, sizeof(resp),
-             "{\"status\":\"ok\",\"bytes\":%lu,\"message\":\"Rebooting...\"}",
+    snprintf(resp, sizeof(resp), "{\"status\":\"ok\",\"bytes\":%lu,\"message\":\"Rebooting...\"}",
              (unsigned long)total_written);
     httpd_resp_sendstr(req, resp);
 
@@ -296,10 +295,10 @@ esp_err_t OTAManager::uploadHandler(httpd_req_t* req) {
 
 esp_err_t OTAManager::registerUploadHandler(httpd_handle_t server) {
     httpd_uri_t uri = {};
-    uri.uri = "/api/ota/upload";
-    uri.method = HTTP_POST;
-    uri.handler = uploadHandler;
-    uri.user_ctx = nullptr;
+    uri.uri         = "/api/ota/upload";
+    uri.method      = HTTP_POST;
+    uri.handler     = uploadHandler;
+    uri.user_ctx    = nullptr;
     return httpd_register_uri_handler(server, &uri);
 }
 
@@ -321,13 +320,46 @@ esp_err_t OTAManager::registerUploadHandler(httpd_handle_t server) {
  *   }
  * ========================================================================== */
 
-void OTAManager::setUpdateURL(const char* base_url) {
+bool OTAManager::urlIsAllowed(const char* url) {
+    if (url == nullptr) {
+        return false;
+    }
+    if (strncmp(url, "https://", 8) == 0) {
+        return true;
+    }
+#if OTA_ALLOW_INSECURE_HTTP
+    if (strncmp(url, "http://", 7) == 0) {
+        ESP_LOGW(TAG, "INSECURE: plain-HTTP OTA is enabled for this build");
+        return true;
+    }
+#endif
+    return false;
+}
+
+esp_err_t OTAManager::setUpdateURL(const char* base_url) {
+    /*
+     * OTA over plain HTTP hands anyone on the path the ability to replace the
+     * firmware — which is total control of the device, permanently. This used
+     * to accept any URL, and the documentation claimed otherwise.
+     *
+     * OTA_ALLOW_INSECURE_HTTP exists for bench work against a local server and
+     * is off by default. It has to be a deliberate, visible build flag.
+     */
+    if (!urlIsAllowed(base_url)) {
+        ESP_LOGE(TAG, "refusing non-HTTPS update URL");
+        _update_url[0] = '\0';
+        return ESP_ERR_INVALID_ARG;
+    }
+
     strncpy(_update_url, base_url, OTA_MAX_URL_LEN - 1);
+    _update_url[OTA_MAX_URL_LEN - 1] = '\0';
+
     /* Remove trailing slash */
     size_t len = strlen(_update_url);
     if (len > 0 && _update_url[len - 1] == '/') {
         _update_url[len - 1] = '\0';
     }
+    return ESP_OK;
 }
 
 esp_err_t OTAManager::checkForUpdate(bool auto_update) {
@@ -340,13 +372,20 @@ esp_err_t OTAManager::checkForUpdate(bool auto_update) {
     char manifest_url[OTA_MAX_URL_LEN + 32];
     snprintf(manifest_url, sizeof(manifest_url), "%s/manifest.json", _update_url);
 
-    char response[512] = {};
+    char response[512]              = {};
     esp_http_client_config_t config = {};
-    config.url = manifest_url;
-    config.timeout_ms = 10000;
+    config.url                      = manifest_url;
+    config.timeout_ms               = 10000;
+    /*
+     * Attach the certificate bundle, so TLS is actually verified rather than
+     * merely used. Without this the connection is encrypted to whoever
+     * answered, which against an attacker on the path is no protection at all.
+     */
+    config.crt_bundle_attach = esp_crt_bundle_attach;
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (!client) return ESP_FAIL;
+    if (!client)
+        return ESP_FAIL;
 
     esp_err_t err = esp_http_client_open(client, 0);
     if (err != ESP_OK) {
@@ -373,7 +412,7 @@ esp_err_t OTAManager::checkForUpdate(bool auto_update) {
 
     /* ── Parse version from manifest (minimal JSON parsing) ────────── */
     char server_version[OTA_MAX_VERSION_LEN] = {};
-    char firmware_file[128] = {};
+    char firmware_file[128]                  = {};
 
     /* Find "version" field */
     const char* ver_key = strstr(response, "\"version\"");
@@ -415,8 +454,7 @@ esp_err_t OTAManager::checkForUpdate(bool auto_update) {
     strncpy(info.new_version, server_version, OTA_MAX_VERSION_LEN - 1);
     info.update_available = (server_ver > current_ver);
 
-    ESP_LOGI(TAG, "Version check: current=%s server=%s → %s",
-             _version, server_version,
+    ESP_LOGI(TAG, "Version check: current=%s server=%s → %s", _version, server_version,
              info.update_available ? "UPDATE AVAILABLE" : "up to date");
 
     emitEvent(OTAEvent::VERSION_CHECK, &info);
@@ -436,8 +474,10 @@ esp_err_t OTAManager::checkForUpdate(bool auto_update) {
 }
 
 esp_err_t OTAManager::updateFromURL(const char* url) {
-    if (!url) return ESP_ERR_INVALID_ARG;
-    if (_update_in_progress) return ESP_ERR_INVALID_STATE;
+    if (!url)
+        return ESP_ERR_INVALID_ARG;
+    if (_update_in_progress)
+        return ESP_ERR_INVALID_STATE;
     if (_pending_verify) {
         ESP_LOGE(TAG, "Validate current firmware before updating");
         return ESP_ERR_INVALID_STATE;
@@ -465,9 +505,17 @@ esp_err_t OTAManager::updateFromURL(const char* url) {
     emitEvent(OTAEvent::UPDATE_STARTED, &info);
 
     /* ── Download and write in chunks ──────────────────────────────── */
+    if (!urlIsAllowed(url)) {
+        ESP_LOGE(TAG, "refusing to download firmware over a non-HTTPS URL");
+        esp_ota_abort(ota_handle);
+        _update_in_progress = false;
+        return ESP_ERR_INVALID_ARG;
+    }
+
     esp_http_client_config_t config = {};
-    config.url = url;
-    config.timeout_ms = 30000;
+    config.url                      = url;
+    config.timeout_ms               = 30000;
+    config.crt_bundle_attach        = esp_crt_bundle_attach;
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
     if (!client) {
@@ -496,7 +544,7 @@ esp_err_t OTAManager::updateFromURL(const char* url) {
     }
 
     uint32_t total_written = 0;
-    bool success = true;
+    bool success           = true;
 
     while (true) {
         int read_len = esp_http_client_read(client, buf, OTA_RECV_BUF_SIZE);
@@ -507,7 +555,8 @@ esp_err_t OTAManager::updateFromURL(const char* url) {
         }
         if (read_len == 0) {
             /* Check if the connection is truly done */
-            if (esp_http_client_is_complete_data_received(client)) break;
+            if (esp_http_client_is_complete_data_received(client))
+                break;
             /* Timeout or error on incomplete data */
             ESP_LOGE(TAG, "Connection closed prematurely");
             success = false;
@@ -523,8 +572,7 @@ esp_err_t OTAManager::updateFromURL(const char* url) {
 
         total_written += read_len;
         info.bytes_written = total_written;
-        info.progress_pct = (info.total_size > 0) ?
-                            (total_written * 100.0f / info.total_size) : 0;
+        info.progress_pct  = (info.total_size > 0) ? (total_written * 100.0f / info.total_size) : 0;
         emitEvent(OTAEvent::PROGRESS, &info);
     }
 
@@ -551,12 +599,11 @@ esp_err_t OTAManager::updateFromURL(const char* url) {
 
     esp_ota_set_boot_partition(update_partition);
 
-    info.progress_pct = 100.0f;
+    info.progress_pct  = 100.0f;
     info.bytes_written = total_written;
     emitEvent(OTAEvent::UPDATE_COMPLETE, &info);
 
-    ESP_LOGI(TAG, "Download OTA complete! %lu bytes. Rebooting...",
-             (unsigned long)total_written);
+    ESP_LOGI(TAG, "Download OTA complete! %lu bytes. Rebooting...", (unsigned long)total_written);
 
     vTaskDelay(pdMS_TO_TICKS(1000));
     esp_restart();
@@ -600,7 +647,9 @@ esp_err_t OTAManager::rollback() {
     return ESP_OK;
 }
 
-bool OTAManager::isPendingValidation() const { return _pending_verify; }
+bool OTAManager::isPendingValidation() const {
+    return _pending_verify;
+}
 
 void OTAManager::validationTimerCb(TimerHandle_t timer) {
     ESP_LOGE(TAG, "Validation timeout expired! Auto-rolling back...");
@@ -617,12 +666,12 @@ esp_err_t OTAManager::getPartitionInfo(OTAPartitionInfo& info) const {
     memset(&info, 0, sizeof(info));
 
     const esp_partition_t* running = esp_ota_get_running_partition();
-    const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* next    = esp_ota_get_next_update_partition(nullptr);
 
     if (running) {
         strncpy(info.running_label, running->label, sizeof(info.running_label) - 1);
         info.running_address = running->address;
-        info.running_size = running->size;
+        info.running_size    = running->size;
 
         /* Get version from running partition */
         esp_app_desc_t desc;
@@ -634,15 +683,16 @@ esp_err_t OTAManager::getPartitionInfo(OTAPartitionInfo& info) const {
     if (next) {
         strncpy(info.next_label, next->label, sizeof(info.next_label) - 1);
         info.next_address = next->address;
-        info.next_size = next->size;
+        info.next_size    = next->size;
     }
 
     info.pending_verify = _pending_verify;
 
     /* Check if rollback is possible (previous partition has valid image) */
     const esp_partition_t* last_invalid = esp_ota_get_last_invalid_partition();
-    info.rollback_possible = (last_invalid == nullptr && !_pending_verify) ? false :
-                             (_pending_verify ? true : false);
+    info.rollback_possible              = (last_invalid == nullptr && !_pending_verify)
+                                                  ? false
+                                                  : (_pending_verify ? true : false);
     /* More accurate: check if there's a valid image in the other slot */
     if (next) {
         esp_app_desc_t other_desc;
@@ -806,17 +856,18 @@ esp_err_t OTAManager::webUIHandler(httpd_req_t* req) {
 
 esp_err_t OTAManager::registerWebUI(httpd_handle_t server) {
     httpd_uri_t uri = {};
-    uri.uri = "/ota";
-    uri.method = HTTP_GET;
-    uri.handler = webUIHandler;
-    esp_err_t err = httpd_register_uri_handler(server, &uri);
-    if (err != ESP_OK) return err;
+    uri.uri         = "/ota";
+    uri.method      = HTTP_GET;
+    uri.handler     = webUIHandler;
+    esp_err_t err   = httpd_register_uri_handler(server, &uri);
+    if (err != ESP_OK)
+        return err;
 
     /* Also register rollback endpoint */
     httpd_uri_t rb_uri = {};
-    rb_uri.uri = "/api/ota/rollback";
-    rb_uri.method = HTTP_POST;
-    rb_uri.handler = rollbackHandler;
+    rb_uri.uri         = "/api/ota/rollback";
+    rb_uri.method      = HTTP_POST;
+    rb_uri.handler     = rollbackHandler;
     return httpd_register_uri_handler(server, &rb_uri);
 }
 
@@ -825,30 +876,27 @@ esp_err_t OTAManager::registerWebUI(httpd_handle_t server) {
  * ========================================================================== */
 
 esp_err_t OTAManager::statusHandler(httpd_req_t* req) {
-    OTAManager& ota = instance();
+    OTAManager& ota        = instance();
     OTAPartitionInfo pinfo = {};
     ota.getPartitionInfo(pinfo);
 
     /* Calculate uptime */
     uint32_t uptime_s = (uint32_t)(esp_timer_get_time() / 1000000ULL);
-    uint32_t hours = uptime_s / 3600;
-    uint32_t mins = (uptime_s % 3600) / 60;
-    uint32_t secs = uptime_s % 60;
+    uint32_t hours    = uptime_s / 3600;
+    uint32_t mins     = (uptime_s % 3600) / 60;
+    uint32_t secs     = uptime_s % 60;
 
     char json[384];
     snprintf(json, sizeof(json),
-        "{\"version\":\"%s\","
-        "\"partition\":\"%s\","
-        "\"pending_verify\":%s,"
-        "\"rollback_possible\":%s,"
-        "\"next_slot\":\"%s\","
-        "\"uptime\":\"%luh %lum %lus\"}",
-        ota._version,
-        pinfo.running_label,
-        pinfo.pending_verify ? "true" : "false",
-        pinfo.rollback_possible ? "true" : "false",
-        pinfo.next_label,
-        (unsigned long)hours, (unsigned long)mins, (unsigned long)secs);
+             "{\"version\":\"%s\","
+             "\"partition\":\"%s\","
+             "\"pending_verify\":%s,"
+             "\"rollback_possible\":%s,"
+             "\"next_slot\":\"%s\","
+             "\"uptime\":\"%luh %lum %lus\"}",
+             ota._version, pinfo.running_label, pinfo.pending_verify ? "true" : "false",
+             pinfo.rollback_possible ? "true" : "false", pinfo.next_label, (unsigned long)hours,
+             (unsigned long)mins, (unsigned long)secs);
 
     httpd_resp_set_type(req, "application/json");
     return httpd_resp_sendstr(req, json);
@@ -856,9 +904,9 @@ esp_err_t OTAManager::statusHandler(httpd_req_t* req) {
 
 esp_err_t OTAManager::registerStatusHandler(httpd_handle_t server) {
     httpd_uri_t uri = {};
-    uri.uri = "/api/ota/status";
-    uri.method = HTTP_GET;
-    uri.handler = statusHandler;
+    uri.uri         = "/api/ota/status";
+    uri.method      = HTTP_GET;
+    uri.handler     = statusHandler;
     return httpd_register_uri_handler(server, &uri);
 }
 
@@ -876,8 +924,11 @@ esp_err_t OTAManager::rollbackHandler(httpd_req_t* req) {
  * CALLBACKS
  * ========================================================================== */
 
-void OTAManager::setEventCallback(OTAEventCb cb) { _event_cb = cb; }
+void OTAManager::setEventCallback(OTAEventCb cb) {
+    _event_cb = cb;
+}
 
 void OTAManager::emitEvent(OTAEvent event, const OTAEventInfo* info) {
-    if (_event_cb) _event_cb(event, info);
+    if (_event_cb)
+        _event_cb(event, info);
 }
