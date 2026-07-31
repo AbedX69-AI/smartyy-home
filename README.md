@@ -18,7 +18,6 @@ product — no certification, no manufacturing, no warranty. The priorities are
 | `cloud-backend/` | Python / FastAPI    | Device + app API: auth, claiming, telemetry, OTA, WebSocket, guest access |
 | `admin-panel/`   | Node / Express      | Internal ops tool: customers, installations, support tickets              |
 | `phone-app/`     | React Native / Expo | Login, pairing, room control, scenes, energy, sharing, OTA                |
-| `website/`       | HTML / JS           | Marketing site, simulator, kit builder, live dashboard                    |
 | `examples/`      | C++                 | Hardware bring-up sketches and integration harnesses                      |
 | `tests/`         | C++ / Python        | Host unit tests, load tests                                               |
 
@@ -147,14 +146,15 @@ Everything runs without hardware.
 make -C tests/host              # firmware unit tests (Unity, no ESP toolchain)
 pytest cloud-backend/tests -q   # cloud backend
 npm --prefix admin-panel test   # admin panel
-node phone-app/scripts/parse-check.js
+npm --prefix phone-app test     # phone app
 ```
 
 | Suite                 | Count | Covers                                                                                                                  |
 | --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
 | `tests/host`          | 235   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion               |
 | `cloud-backend/tests` | 116   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, fleet |
-| `admin-panel/tests`   | 22    | CRUD, tickets, dashboard, fleet mirror, security headers                                                                |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                  |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                              |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 

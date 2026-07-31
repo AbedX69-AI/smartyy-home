@@ -140,6 +140,18 @@ Both "refuses to start" cases are deliberate. `ALLOWED_ORIGINS` previously
 printed a warning and then allowed every origin anyway; a warning in a log
 nobody reads is not a control.
 
+`.env` in the panel's directory is read on startup, and anything already set
+in the real environment wins over it — a stale file must not quietly override
+systemd or Docker.
+
+`ADMIN_PASSWORD` only seeds the first admin, while the users table is empty.
+Once a database exists it is ignored, so recover with:
+
+```bash
+npm run reset-admin                        # random password, printed once
+npm run reset-admin alice 'my-password'    # or choose one
+```
+
 The panel is **read-only with respect to devices**. It mirrors state from
 `/fleet` and never writes to a device — so a leaked `FLEET_KEY` cannot be used
 to change anything. See

@@ -10,6 +10,7 @@ import * as api from '../api/client';
 import { connectWs, disconnectWs, onEvent } from '../api/ws';
 import { registerForPush, localNotify } from '../push/notifications';
 import { circadianLevel } from '../lib/circadian';
+import { brightnessParams } from '../lib/commands';
 import { swallow } from '../lib/errors';
 
 const Ctx = createContext(null);
@@ -35,14 +36,14 @@ const DEFAULT_SCENES = [
         icon: '🌙',
         cmds: [
             { match: 'smart_light', cmd: 'OFF' },
-            { match: 'garage', cmd: 'GARAGE_CLOSE' },
+            { match: 'garage', cmd: 'CLOSE' },
         ],
     },
     {
         id: 'movie',
         name: 'Movie',
         icon: '🎬',
-        cmds: [{ match: 'smart_light', cmd: 'SET_LEVEL', params: { level: 40 } }],
+        cmds: [{ match: 'smart_light', cmd: 'SET_BRIGHTNESS', params: { brightness: 16 } }],
     },
 ];
 
@@ -442,7 +443,9 @@ export function AppProvider({ children }) {
             devices
                 .filter((d) => d.device_type === 'smart_light')
                 .forEach((d) => {
-                    api.sendCommand(d.uid, 'SET_LEVEL', { level }).catch(() => {});
+                    api.sendCommand(d.uid, 'SET_BRIGHTNESS', brightnessParams(level)).catch(
+                        () => {},
+                    );
                 });
         };
         apply();

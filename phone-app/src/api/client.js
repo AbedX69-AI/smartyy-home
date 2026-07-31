@@ -5,6 +5,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
+import { createCommandQueue } from '../lib/command-queue';
+
 export const DEFAULT_API = 'http://localhost:8000';
 
 const TOKEN_KEY = 'smartyy_token';
@@ -101,58 +103,34 @@ export const patchDevice = (uid, fields) => request('PATCH', `/devices/${uid}`, 
  * If a command fails because the phone is offline, we stash it and replay it
  * (in order) once connectivity returns. Network errors surface as a TypeError
  * from fetch; real API errors (4xx/5xx) carry an .status and are NOT queued. */
-const QUEUE_KEY = 'smartyy_cmdq';
+// The rules live in lib/command-queue.js with storage injected, so they can
+// be tested without a device. This is only the wiring.
+const queue = createCommandQueue(AsyncStorage);
 
-async function loadQueue() {
-    try {
-        return JSON.parse(await AsyncStorage.getItem(QUEUE_KEY)) || [];
-    } catch {
-        return [];
-    }
-}
-async function saveQueue(q) {
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(q));
-}
+const postCommand = (item) =>
+    request('POST', `/devices/${item.uid}/command`, { cmd: item.cmd, params: item.params });
+
 export async function queuedCount() {
-    return (await loadQueue()).length;
+    return queue.count();
 }
 
 export async function sendCommand(uid, cmd, params = {}) {
     try {
-        return await request('POST', `/devices/${uid}/command`, { cmd, params });
+        return await postCommand({ uid, cmd, params });
     } catch (e) {
-        // Only queue genuine connectivity failures, not server rejections.
+        // Only genuine connectivity failures are queued. A 4xx/5xx means the
+        // server heard us and said no; replaying that later just fails again.
         if (e.status === undefined) {
-            const q = await loadQueue();
-            q.push({ uid, cmd, params, ts: Date.now() });
-            await saveQueue(q);
+            await queue.enqueue({ uid, cmd, params });
             return { queued: true, offline: true };
         }
         throw e;
     }
 }
 
-/** Replay queued commands oldest-first. Stops on the first connectivity
- *  failure (keeps remaining for the next attempt). Returns count flushed. */
+/** Replay queued commands oldest-first. Returns the number sent. */
 export async function flushQueue() {
-    let q = await loadQueue();
-    let sent = 0;
-    while (q.length) {
-        const item = q[0];
-        try {
-            await request('POST', `/devices/${item.uid}/command`, {
-                cmd: item.cmd,
-                params: item.params,
-            });
-            q = q.slice(1);
-            await saveQueue(q);
-            sent++;
-        } catch (e) {
-            if (e.status === undefined) break; // still offline — try again later
-            q = q.slice(1); // server rejected — drop it
-            await saveQueue(q);
-        }
-    }
+    const { sent } = await queue.flush(postCommand);
     return sent;
 }
 

@@ -63,7 +63,7 @@ export default function ScenesScreen() {
                     />
                     <TextInput
                         style={input}
-                        placeholder="command (ON / OFF / TOGGLE / SET_LEVEL…)"
+                        placeholder="command (ON / OFF / TOGGLE / SET_BRIGHTNESS…)"
                         placeholderTextColor={C.mute}
                         value={newCmd}
                         onChangeText={setNewCmd}

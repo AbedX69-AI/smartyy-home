@@ -2,7 +2,6 @@ node_modules/
 build/
 .expo/
 package-lock.json
-website/assets/vendor/
 # Generated or vendored
 tests/host/vendor/
 # Alembic's own scaffold file — extensionless, not ours to format.

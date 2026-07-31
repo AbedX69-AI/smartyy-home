@@ -1,6 +1,6 @@
 /**
  * ESLint flat config — covers the Express admin panel, the Expo phone app,
- * and the plain-browser website scripts.
+ * and the admin panel's browser scripts.
  *
  * Each of those runs in a different environment with different globals, so
  * they get separate blocks rather than one permissive union: a `window`
@@ -46,7 +46,7 @@ const commonRules = {
 
 module.exports = [
     {
-        ignores: ['**/node_modules/**', '**/build/**', '**/.expo/**', 'website/assets/vendor/**'],
+        ignores: ['**/node_modules/**', '**/build/**', '**/.expo/**'],
     },
 
     // ── Node: admin panel server, tools, tests ──────────────────────────────
@@ -131,33 +131,5 @@ module.exports = [
                 },
             ],
         },
-    },
-
-    // ── Browser: website simulator, dashboard, MQTT bridge ──────────────────
-    {
-        files: ['website/**/*.js'],
-        languageOptions: {
-            ecmaVersion: 2023,
-            sourceType: 'script',
-            globals: {
-                window: 'readonly',
-                document: 'readonly',
-                console: 'readonly',
-                fetch: 'readonly',
-                localStorage: 'readonly',
-                location: 'readonly',
-                navigator: 'readonly',
-                WebSocket: 'readonly',
-                setTimeout: 'readonly',
-                clearTimeout: 'readonly',
-                setInterval: 'readonly',
-                clearInterval: 'readonly',
-                requestAnimationFrame: 'readonly',
-                CustomEvent: 'readonly',
-                URLSearchParams: 'readonly',
-                mqtt: 'readonly', // loaded from CDN
-            },
-        },
-        rules: commonRules,
     },
 ];

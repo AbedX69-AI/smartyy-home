@@ -19,6 +19,24 @@ npm start                # http://localhost:3000
 npm test
 ```
 
+### Logging in
+
+`ADMIN_PASSWORD` seeds the first admin **on first run only**, while the users
+table is still empty. Leave it blank and a random password is generated and
+printed to the console once.
+
+If the database already exists, changing `ADMIN_PASSWORD` does nothing — the
+seeder never runs again. To get back in:
+
+```bash
+npm run reset-admin                        # random password, printed
+npm run reset-admin alice 'my-password'    # or choose one
+```
+
+> Until recently nothing loaded `.env` at all, so the password in it was
+> ignored and the generated one was the only thing that worked. If you tried
+> the value from `.env.example` and it was refused, that was why.
+
 No cloud backend to hand? Fake one:
 
 ```bash

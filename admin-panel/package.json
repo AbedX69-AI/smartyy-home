@@ -1,12 +1,13 @@
 {
   "name": "smarthome-admin",
   "version": "1.0.0",
-  "description": "SmartHome Admin Panel — Customer & Device Management",
+  "description": "SmartHome Admin Panel \u2014 Customer & Device Management",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "reset-admin": "node tools/reset-admin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

@@ -166,8 +166,7 @@ export default function AutomationsScreen() {
                 </View>
                 {circadianEnabled && (
                     <Text style={[s.desc, { marginTop: 8, color: C.gold }]}>
-                        Target now: {Math.round((circadianLevel() / 255) * 100)}% brightness ·
-                        applies while the app is open
+                        Target now: {circadianLevel()}% brightness · applies while the app is open
                     </Text>
                 )}
             </View>

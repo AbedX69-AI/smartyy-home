@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: ESLint (admin panel, phone app, website)
+      - name: ESLint (admin panel, phone app)
         run: |
           npm install --no-audit --no-fund
           npx eslint .
@@ -120,6 +120,13 @@ jobs:
       - name: Babel parse check
         working-directory: phone-app
         run: node scripts/parse-check.js
+
+      # Real tests, not just "does it parse". Cover the logic that was
+      # extracted out of React Native so it could be run at all: the offline
+      # command queue, the command vocabulary, the circadian curve.
+      - name: node:test
+        working-directory: phone-app
+        run: npm test
 
   # ── Firmware host-side unit tests (Unity, no toolchain) ───────────
   firmware-host-tests:

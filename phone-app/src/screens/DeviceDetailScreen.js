@@ -13,6 +13,7 @@ import {
 import Slider from './parts/Slider';
 import { C, card, btn, btnPrimary, btnText, input } from '../theme';
 import { useApp } from '../state/AppState';
+import { BRIGHTNESS_MAX, brightnessParams, clampBrightness } from '../lib/commands';
 
 /** Which command buttons each device type gets. */
 const CONTROLS = {
@@ -27,9 +28,11 @@ const CONTROLS = {
         ['Toggle', 'TOGGLE'],
     ],
     garage: [
-        ['Open', 'GARAGE_OPEN'],
-        ['Stop', 'GARAGE_STOP'],
-        ['Close', 'GARAGE_CLOSE'],
+        // Plain OPEN/CLOSE/STOP in v2 — the code is scoped by device type, so
+        // the GARAGE_ prefix that v1 needed is gone.
+        ['Open', 'OPEN'],
+        ['Stop', 'STOP'],
+        ['Close', 'CLOSE'],
     ],
     sensor_node: [
         ['Ping', 'PING'],
@@ -153,13 +156,11 @@ export default function DeviceDetailScreen({ route, navigation }) {
                 </View>
                 {dimmable && (
                     <View style={{ marginTop: 14 }}>
-                        <Text style={s.dimLabel}>
-                            Brightness: {Math.round((level / 255) * 100)}%
-                        </Text>
-                        <Slider value={level} min={0} max={255} onChange={setLevel} />
+                        <Text style={s.dimLabel}>Brightness: {clampBrightness(level)}%</Text>
+                        <Slider value={level} min={0} max={BRIGHTNESS_MAX} onChange={setLevel} />
                         <TouchableOpacity
                             style={[btnPrimary, { marginTop: 10 }]}
-                            onPress={() => cmd('SET_LEVEL', { level: Math.round(level) })}
+                            onPress={() => cmd('SET_BRIGHTNESS', brightnessParams(level))}
                         >
                             <Text style={btnText}>Set level</Text>
                         </TouchableOpacity>

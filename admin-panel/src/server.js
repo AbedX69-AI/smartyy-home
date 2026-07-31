@@ -1,3 +1,6 @@
+// Must come first: everything below reads process.env at require time.
+require('./env').loadEnv();
+
 const express = require('express');
 const cors = require('cors');
 const path = require('path');

@@ -68,7 +68,7 @@ Standard PEP 8, enforced by `ruff`:
 
 ---
 
-## JavaScript (admin panel, phone app, website)
+## JavaScript (admin panel, phone app)
 
 | Thing                     | Convention      | Example                          |
 | ------------------------- | --------------- | -------------------------------- |
