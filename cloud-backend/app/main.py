@@ -20,7 +20,7 @@ from .config import settings
 from .database import init_db
 from .headers import SecurityHeadersMiddleware
 from .ratelimit import limiter
-from .routers import auth, devices, fleet, guests, ota, push, telemetry, ws
+from .routers import auth, devices, fleet, gateway, guests, ota, push, telemetry, ws
 from .state import start_state, stop_state
 
 log = logging.getLogger("smartyy")
@@ -68,6 +68,7 @@ app.include_router(ws.router)
 app.include_router(push.router)
 app.include_router(guests.router)
 app.include_router(fleet.router)
+app.include_router(gateway.router)
 
 
 @app.get("/health", tags=["meta"])

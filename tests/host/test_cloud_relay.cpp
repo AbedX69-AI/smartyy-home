@@ -1,0 +1,167 @@
+/*
+ * Parsing the cloud's relay batch.
+ *
+ * This is the only part of the relay with rules rather than plumbing, which is
+ * why it is ESP-IDF-free and lives in a header. A parser that quietly returns
+ * the wrong device UID would send someone's front door command to a lamp.
+ */
+
+#include "unity.h"
+
+#include <cstring>
+
+#include "cloud_relay_parse.h"
+
+static RelayCommand out[RELAY_MAX_COMMANDS];
+
+void setUp(void) {
+    memset(out, 0, sizeof(out));
+}
+void tearDown(void) {}
+
+/* ─── The shape the server actually sends ────────────────────────────────── */
+
+static void test_a_single_command_parses(void) {
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"cmd\":\"ON\",\"params\":{}}],"
+            "\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("smartyy-ab12", out[0].uid);
+    TEST_ASSERT_EQUAL_STRING("ON", out[0].cmd);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].brightness);
+}
+
+static void test_several_commands_keep_their_order(void) {
+    const char* json =
+            "{\"commands\":["
+            "{\"uid\":\"smartyy-aa\",\"cmd\":\"ON\",\"params\":{}},"
+            "{\"uid\":\"smartyy-bb\",\"cmd\":\"OFF\",\"params\":{}},"
+            "{\"uid\":\"smartyy-cc\",\"cmd\":\"TOGGLE\",\"params\":{}}"
+            "],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(3, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("smartyy-aa", out[0].uid);
+    TEST_ASSERT_EQUAL_STRING("OFF", out[1].cmd);
+    TEST_ASSERT_EQUAL_STRING("smartyy-cc", out[2].uid);
+}
+
+static void test_params_are_read_out_of_the_nested_object(void) {
+    /* The nested params object is the thing most likely to break a naive
+     * scanner: its closing brace comes before the element's. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"cmd\":\"SET_BRIGHTNESS\","
+            "\"params\":{\"brightness\":40}}],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("SET_BRIGHTNESS", out[0].cmd);
+    TEST_ASSERT_EQUAL_INT32(40, out[0].brightness);
+}
+
+static void test_a_command_after_one_with_params_still_parses(void) {
+    /* The regression that a naive parser produces: the element after a nested
+     * object gets lost, or absorbs its neighbour. */
+    const char* json =
+            "{\"commands\":["
+            "{\"uid\":\"smartyy-aa\",\"cmd\":\"SET_BRIGHTNESS\",\"params\":{\"brightness\":40}},"
+            "{\"uid\":\"smartyy-bb\",\"cmd\":\"OFF\",\"params\":{}}"
+            "],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(2, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("smartyy-aa", out[0].uid);
+    TEST_ASSERT_EQUAL_INT32(40, out[0].brightness);
+    TEST_ASSERT_EQUAL_STRING("smartyy-bb", out[1].uid);
+    TEST_ASSERT_EQUAL_STRING("OFF", out[1].cmd);
+    TEST_ASSERT_EQUAL_INT32(-1, out[1].brightness);
+}
+
+/* ─── Nothing to do ──────────────────────────────────────────────────────── */
+
+static void test_an_empty_batch_yields_nothing(void) {
+    TEST_ASSERT_EQUAL_UINT8(
+            0, relayParseBatch("{\"commands\":[],\"truncated\":false}", out, RELAY_MAX_COMMANDS));
+}
+
+static void test_malformed_input_relays_nothing(void) {
+    /* A gateway that cannot understand the reply must do nothing rather than
+     * guess. Guessing here means operating someone's house at random. */
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch("not json at all", out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch("{\"commands\":", out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch("{}", out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch(nullptr, out, RELAY_MAX_COMMANDS));
+}
+
+static void test_an_element_missing_a_field_is_skipped(void) {
+    const char* json =
+            "{\"commands\":["
+            "{\"cmd\":\"ON\",\"params\":{}},"                        /* no uid */
+            "{\"uid\":\"smartyy-bb\",\"params\":{}},"                /* no cmd */
+            "{\"uid\":\"smartyy-cc\",\"cmd\":\"OFF\",\"params\":{}}" /* fine */
+            "],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("smartyy-cc", out[0].uid);
+}
+
+/* ─── Bounds ─────────────────────────────────────────────────────────────── */
+
+static void test_the_caller_cap_is_respected(void) {
+    char json[4096];
+    strcpy(json, "{\"commands\":[");
+    for (int i = 0; i < 20; i++) {
+        char element[80];
+        snprintf(element, sizeof(element),
+                 "%s{\"uid\":\"smartyy-%02d\",\"cmd\":\"ON\",\"params\":{}}", i ? "," : "", i);
+        strcat(json, element);
+    }
+    strcat(json, "],\"truncated\":false}");
+
+    TEST_ASSERT_EQUAL_UINT8(5, relayParseBatch(json, out, 5));
+    TEST_ASSERT_EQUAL_STRING("smartyy-00", out[0].uid);
+    TEST_ASSERT_EQUAL_STRING("smartyy-04", out[4].uid);
+}
+
+static void test_an_overlong_uid_does_not_overflow(void) {
+    char json[512];
+    snprintf(json, sizeof(json),
+             "{\"commands\":[{\"uid\":\"%s\",\"cmd\":\"ON\",\"params\":{}}],\"truncated\":false}",
+             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    relayParseBatch(json, out, RELAY_MAX_COMMANDS);
+    TEST_ASSERT_TRUE(strlen(out[0].uid) < RELAY_UID_LEN);
+}
+
+/* ─── Truncation ─────────────────────────────────────────────────────────── */
+
+static void test_truncated_is_read(void) {
+    TEST_ASSERT_TRUE(relayBatchTruncated("{\"commands\":[],\"truncated\":true}"));
+    TEST_ASSERT_FALSE(relayBatchTruncated("{\"commands\":[],\"truncated\":false}"));
+    TEST_ASSERT_FALSE(relayBatchTruncated("{\"commands\":[]}"));
+}
+
+/* ─── Field helpers ──────────────────────────────────────────────────────── */
+
+static void test_a_missing_field_is_distinguishable_from_an_empty_one(void) {
+    char buf[16];
+    TEST_ASSERT_FALSE(relayFindString("{\"other\":\"x\"}", "uid", buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(relayFindString("{\"uid\":\"\"}", "uid", buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("", buf);
+}
+
+static void test_int_fields_fall_back_when_absent(void) {
+    TEST_ASSERT_EQUAL_INT32(-1, relayFindInt("{\"a\":1}", "brightness", -1));
+    TEST_ASSERT_EQUAL_INT32(0, relayFindInt("{\"brightness\":0}", "brightness", -1));
+    TEST_ASSERT_EQUAL_INT32(100, relayFindInt("{\"brightness\":100}", "brightness", -1));
+    TEST_ASSERT_EQUAL_INT32(-5, relayFindInt("{\"brightness\":-5}", "brightness", -1));
+}
+
+int main(void) {
+    UNITY_BEGIN();
+    RUN_TEST(test_a_single_command_parses);
+    RUN_TEST(test_several_commands_keep_their_order);
+    RUN_TEST(test_params_are_read_out_of_the_nested_object);
+    RUN_TEST(test_a_command_after_one_with_params_still_parses);
+    RUN_TEST(test_an_empty_batch_yields_nothing);
+    RUN_TEST(test_malformed_input_relays_nothing);
+    RUN_TEST(test_an_element_missing_a_field_is_skipped);
+    RUN_TEST(test_the_caller_cap_is_respected);
+    RUN_TEST(test_an_overlong_uid_does_not_overflow);
+    RUN_TEST(test_truncated_is_read);
+    RUN_TEST(test_a_missing_field_is_distinguishable_from_an_empty_one);
+    RUN_TEST(test_int_fields_fall_back_when_absent);
+    return UNITY_END();
+}

@@ -13,7 +13,7 @@ BUILD    := build
 COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I ../../components/wireless/cloud_relay \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET -DDEVICE_RUNTIME_HAS_ESPNOW=0
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -28,7 +28,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
 
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
-          test_doorbell test_motion_detector
+          test_doorbell test_motion_detector test_cloud_relay
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run

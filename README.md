@@ -149,12 +149,12 @@ npm --prefix admin-panel test   # admin panel
 npm --prefix phone-app test     # phone app
 ```
 
-| Suite                 | Count | Covers                                                                                                                  |
-| --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 235   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion               |
-| `cloud-backend/tests` | 116   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, fleet |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                  |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                              |
+| Suite                 | Count | Covers                                                                                                                                 |
+| --------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 247   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing               |
+| `cloud-backend/tests` | 131   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                 |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                             |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -218,6 +218,12 @@ Being honest about these is more useful than a green checklist:
   rather than talking to the firmware. Native HomeKit (HAP) on the ESP32 was
   considered and rejected — see
   [ADR 0007](docs/architecture/decisions/0007-homekit-via-home-assistant.md).
+- **Remote control is half-built.** The phone app queues a command with the
+  cloud, and `GET /gateway/pending` lets a controller drain its house — both
+  tested. Nothing polls it yet, because cloud UIDs and protocol UIDs are
+  assigned by two unrelated acts and nothing links them. The options are set
+  out at the top of `cloud-backend/app/routers/gateway.py`. Local and
+  Home Assistant control are unaffected.
 - **Pairing is confirmed, not authenticated.** A device must be accepted by a
   button press on the controller, so it cannot pair itself. But the nonce only
   identifies a candidate — it does not prove anything — so anything in radio
