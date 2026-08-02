@@ -149,12 +149,12 @@ npm --prefix admin-panel test   # admin panel
 npm --prefix phone-app test     # phone app
 ```
 
-| Suite                 | Count | Covers                                                                                                                                 |
-| --------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 250   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing               |
-| `cloud-backend/tests` | 140   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                 |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                             |
+| Suite                 | Count | Covers                                                                                                                                            |
+| --------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 287   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log |
+| `cloud-backend/tests` | 140   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet            |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                            |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                        |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 

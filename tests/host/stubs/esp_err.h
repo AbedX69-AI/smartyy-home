@@ -1,5 +1,7 @@
 #pragma once
 /* Host-test stub of esp_err.h — just the codes the ecosystem components use. */
+#include <stdio.h>
+#include <stdlib.h>
 #include <stdint.h>
 
 typedef int esp_err_t;
@@ -22,4 +24,20 @@ extern "C" {
 const char* esp_err_to_name(esp_err_t code);
 #ifdef __cplusplus
 }
+
+/* Host stub: abort on an unexpected error, like the real macro. Tests that
+ * want to exercise a failure path must arrange for the call to succeed or
+ * check the code themselves rather than relying on this. */
+#ifndef ESP_ERROR_CHECK
+#define ESP_ERROR_CHECK(x)                                                     \
+    do {                                                                       \
+        esp_err_t _rc = (x);                                                   \
+        if (_rc != ESP_OK) {                                                   \
+            fprintf(stderr, "ESP_ERROR_CHECK failed: 0x%x at %s:%d\n", _rc,    \
+                    __FILE__, __LINE__);                                       \
+            abort();                                                           \
+        }                                                                      \
+    } while (0)
+#endif
+
 #endif

@@ -13,7 +13,7 @@ BUILD    := build
 COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I ../../components/wireless/cloud_relay \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I $(COMP)/event_logger -I $(COMP)/config_store -I ../../components/wireless/cloud_relay \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET -DDEVICE_RUNTIME_HAS_ESPNOW=0
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -24,11 +24,13 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
                $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o \
                $(BUILD)/room_controller.o $(BUILD)/automation.o \
                $(BUILD)/device_runtime.o \
-               $(BUILD)/doorbell.o $(BUILD)/motion_detector.o
+               $(BUILD)/doorbell.o $(BUILD)/motion_detector.o \
+               $(BUILD)/event_logger.o
 
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
-          test_doorbell test_motion_detector test_cloud_relay
+          test_doorbell test_motion_detector test_cloud_relay test_event_logger \
+          test_config_store
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -90,6 +92,10 @@ $(BUILD)/heartbeat.o: $(COMP)/heartbeat/heartbeat.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
+$(BUILD)/event_logger.o: $(COMP)/event_logger/event_logger.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
 $(BUILD)/doorbell.o: $(COMP)/doorbell/doorbell.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
@@ -101,6 +107,30 @@ $(BUILD)/motion_detector.o: $(COMP)/motion_detector/motion_detector.cpp
 $(BUILD)/pairing.o: $(COMP)/pairing/pairing.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+# test_config_store is the one suite that links the REAL ConfigStore, against
+# a stubbed NVS. Every other suite uses the hand-written in-memory stub, so the
+# two cannot be in the same binary — hence its own object set and link rule.
+CONFIG_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o \
+               $(BUILD)/config_store.o $(BUILD)/nvs_stub.o
+
+# The real config_store.h must win over stubs/config_store.h, so its directory
+# comes first on the include path for this suite only. Everything else still
+# gets the stub, which is what makes the two coexist.
+CONFIG_CPPFLAGS := -I $(COMP)/config_store -I stubs -I vendor/unity \
+                   -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET
+
+$(BUILD)/config_store.o: $(COMP)/config_store/config_store.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CONFIG_CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/nvs_stub.o: stubs/nvs_stub.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CONFIG_CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/test_config_store: test_config_store.cpp $(CONFIG_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CONFIG_CPPFLAGS) $(CXXFLAGS) $< $(CONFIG_OBJS) -o $@
 
 # ConfigStore is stubbed in-memory rather than dragging in NVS.
 $(BUILD)/config_store_stub.o: stubs/config_store_stub.cpp
