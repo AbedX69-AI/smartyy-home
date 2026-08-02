@@ -159,6 +159,37 @@ to change anything. See
 
 ---
 
+## Remote control
+
+The phone app queues a command with the cloud when it is away from home. The
+controller drains that queue and relays over the protocol — it is the only
+node with WiFi, so nothing else can.
+
+Three settings in the controller's NVS turn it on:
+
+| Key         | What it is                             |
+| ----------- | -------------------------------------- |
+| `cloud_url` | Cloud API root. **Must be `https://`** |
+| `cloud_uid` | The controller's own cloud UID         |
+| `cloud_key` | Its device key, from provisioning      |
+
+With any of them unset the relay does not start and everything local carries
+on working.
+
+**Devices must be claimed through the controller**, not from the app:
+
+```
+POST /gateway/claim   { "claim_code": "...", "protocol_uid": 258 }
+```
+
+authenticated with the controller's device headers. That is the only moment
+anything knows both the cloud UID (printed on the box) and the protocol UID
+(assigned when the controller paired it), so it is where they get linked. A
+device claimed the old way has a null `protocol_uid`; commands for it are
+skipped with a warning in the log rather than queueing up forever.
+
+---
+
 ## Firmware and OTA
 
 Upload requires an admin account:

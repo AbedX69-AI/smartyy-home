@@ -23,7 +23,8 @@ void tearDown(void) {}
 
 static void test_a_single_command_parses(void) {
     const char* json =
-            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"cmd\":\"ON\",\"params\":{}}],"
+            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"protocol_uid\":390,\"cmd\":\"ON\","
+            "\"params\":{}}],"
             "\"truncated\":false}";
     TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
     TEST_ASSERT_EQUAL_STRING("smartyy-ab12", out[0].uid);
@@ -34,9 +35,9 @@ static void test_a_single_command_parses(void) {
 static void test_several_commands_keep_their_order(void) {
     const char* json =
             "{\"commands\":["
-            "{\"uid\":\"smartyy-aa\",\"cmd\":\"ON\",\"params\":{}},"
-            "{\"uid\":\"smartyy-bb\",\"cmd\":\"OFF\",\"params\":{}},"
-            "{\"uid\":\"smartyy-cc\",\"cmd\":\"TOGGLE\",\"params\":{}}"
+            "{\"uid\":\"smartyy-aa\",\"protocol_uid\":392,\"cmd\":\"ON\",\"params\":{}},"
+            "{\"uid\":\"smartyy-bb\",\"protocol_uid\":434,\"cmd\":\"OFF\",\"params\":{}},"
+            "{\"uid\":\"smartyy-cc\",\"protocol_uid\":332,\"cmd\":\"TOGGLE\",\"params\":{}}"
             "],\"truncated\":false}";
     TEST_ASSERT_EQUAL_UINT8(3, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
     TEST_ASSERT_EQUAL_STRING("smartyy-aa", out[0].uid);
@@ -48,7 +49,8 @@ static void test_params_are_read_out_of_the_nested_object(void) {
     /* The nested params object is the thing most likely to break a naive
      * scanner: its closing brace comes before the element's. */
     const char* json =
-            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"cmd\":\"SET_BRIGHTNESS\","
+            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"protocol_uid\":390,\"cmd\":\"SET_"
+            "BRIGHTNESS\","
             "\"params\":{\"brightness\":40}}],\"truncated\":false}";
     TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
     TEST_ASSERT_EQUAL_STRING("SET_BRIGHTNESS", out[0].cmd);
@@ -60,8 +62,9 @@ static void test_a_command_after_one_with_params_still_parses(void) {
      * object gets lost, or absorbs its neighbour. */
     const char* json =
             "{\"commands\":["
-            "{\"uid\":\"smartyy-aa\",\"cmd\":\"SET_BRIGHTNESS\",\"params\":{\"brightness\":40}},"
-            "{\"uid\":\"smartyy-bb\",\"cmd\":\"OFF\",\"params\":{}}"
+            "{\"uid\":\"smartyy-aa\",\"protocol_uid\":392,\"cmd\":\"SET_BRIGHTNESS\",\"params\":{"
+            "\"brightness\":40}},"
+            "{\"uid\":\"smartyy-bb\",\"protocol_uid\":434,\"cmd\":\"OFF\",\"params\":{}}"
             "],\"truncated\":false}";
     TEST_ASSERT_EQUAL_UINT8(2, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
     TEST_ASSERT_EQUAL_STRING("smartyy-aa", out[0].uid);
@@ -90,9 +93,9 @@ static void test_malformed_input_relays_nothing(void) {
 static void test_an_element_missing_a_field_is_skipped(void) {
     const char* json =
             "{\"commands\":["
-            "{\"cmd\":\"ON\",\"params\":{}},"                        /* no uid */
-            "{\"uid\":\"smartyy-bb\",\"params\":{}},"                /* no cmd */
-            "{\"uid\":\"smartyy-cc\",\"cmd\":\"OFF\",\"params\":{}}" /* fine */
+            "{\"cmd\":\"ON\",\"params\":{}},"         /* no uid */
+            "{\"uid\":\"smartyy-bb\",\"params\":{}}," /* no cmd */
+            "{\"uid\":\"smartyy-cc\",\"protocol_uid\":332,\"cmd\":\"OFF\",\"params\":{}}" /* fine */
             "],\"truncated\":false}";
     TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
     TEST_ASSERT_EQUAL_STRING("smartyy-cc", out[0].uid);
@@ -106,7 +109,9 @@ static void test_the_caller_cap_is_respected(void) {
     for (int i = 0; i < 20; i++) {
         char element[80];
         snprintf(element, sizeof(element),
-                 "%s{\"uid\":\"smartyy-%02d\",\"cmd\":\"ON\",\"params\":{}}", i ? "," : "", i);
+                 "%s{\"uid\":\"smartyy-%02d\",\"protocol_uid\":%d,\"cmd\":\"ON\","
+                 "\"params\":{}}",
+                 i ? "," : "", i, 256 + i);
         strcat(json, element);
     }
     strcat(json, "],\"truncated\":false}");
@@ -126,6 +131,34 @@ static void test_an_overlong_uid_does_not_overflow(void) {
 }
 
 /* ─── Truncation ─────────────────────────────────────────────────────────── */
+
+static void test_a_command_without_an_address_is_refused(void) {
+    /*
+     * The server skips devices with no protocol_uid rather than emitting them,
+     * so this should never arrive. If it ever does, guessing an address would
+     * operate the wrong device — refuse instead.
+     */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-aa\",\"cmd\":\"ON\",\"params\":{}}],"
+            "\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+}
+
+static void test_an_out_of_range_address_is_refused(void) {
+    /* Protocol UIDs are 16-bit. Anything else is a bug upstream. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-aa\",\"protocol_uid\":70000,"
+            "\"cmd\":\"ON\",\"params\":{}}],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(0, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+}
+
+static void test_the_address_is_carried_through(void) {
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-aa\",\"protocol_uid\":322,"
+            "\"cmd\":\"ON\",\"params\":{}}],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_UINT16(322, out[0].protocol_uid);
+}
 
 static void test_truncated_is_read(void) {
     TEST_ASSERT_TRUE(relayBatchTruncated("{\"commands\":[],\"truncated\":true}"));
@@ -160,6 +193,9 @@ int main(void) {
     RUN_TEST(test_an_element_missing_a_field_is_skipped);
     RUN_TEST(test_the_caller_cap_is_respected);
     RUN_TEST(test_an_overlong_uid_does_not_overflow);
+    RUN_TEST(test_a_command_without_an_address_is_refused);
+    RUN_TEST(test_an_out_of_range_address_is_refused);
+    RUN_TEST(test_the_address_is_carried_through);
     RUN_TEST(test_truncated_is_read);
     RUN_TEST(test_a_missing_field_is_distinguishable_from_an_empty_one);
     RUN_TEST(test_int_fields_fall_back_when_absent);

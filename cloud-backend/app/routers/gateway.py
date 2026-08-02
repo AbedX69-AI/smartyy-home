@@ -23,34 +23,21 @@ another household's traffic even if its key leaks.
 The gateway must be claimed before it can do anything. An unclaimed
 controller has no owner, so there is no house for it to act on.
 
-STILL MISSING: IDENTITY LINKING
--------------------------------
-This half is done. The firmware half is not, and it is blocked on a design
-decision rather than on effort.
+LINKING THE TWO IDENTIFIER SPACES
+---------------------------------
+A command is addressed by **cloud UID** — the public string on the box. The
+protocol addresses by a 16-bit **protocol UID** assigned at pairing. Nothing
+linked them, because claiming (in the app) and pairing (to a controller) were
+two unrelated acts.
 
-A command here is addressed by **cloud UID** — the public string printed on the
-box, e.g. `smartyy-ab12cd34ef`. The protocol addresses devices by a 16-bit
-**protocol UID** assigned at pairing. Nothing currently links the two: a device
-is claimed in the app (cloud UID) and paired to the controller (protocol UID)
-as two unrelated acts, so the controller receiving `smartyy-ab12cd34ef` has no
-way to know which of its paired devices that is.
+`POST /gateway/claim` makes them one act. The controller pairs a device,
+learns its protocol UID, and performs the claim itself — so the cloud records
+both identifiers at the only moment anything knows both.
 
-Three ways to close it, roughly in order of how much they change:
-
-1. **Controller reports its directory.** After pairing, the controller POSTs
-   {protocol_uid, name, type} for each device and the cloud matches them to
-   claimed rows. Puts the mapping where both sides can see it; needs a new
-   endpoint and a matching rule.
-2. **Claim through the controller.** The claim flow goes via the controller
-   instead of straight to the cloud, so it holds both identifiers from the
-   start. Cleanest model, largest change to the app.
-3. **Carry the protocol UID in the relay batch.** The cloud stores it on the
-   Device row, set at claim time by whoever knows it. Smallest change, but
-   only works if something already knows both — which is the original problem.
-
-Until one is chosen, `/gateway/pending` is correct and tested and nothing
-polls it. Deliberately not guessed at: a wrong mapping sends one device's
-command to another, and one of those devices opens a door.
+The relay batch then carries `protocol_uid` directly. The controller needs no
+lookup table and no mapping of its own: the address to send to is in the
+message. A device claimed the old way has a null protocol_uid and is simply
+not relayable, which is honest — nothing knows how to reach it.
 """
 
 import logging
@@ -62,7 +49,7 @@ from sqlmodel import Session, select
 from .. import state
 from ..clock import utcnow
 from ..database import get_session
-from ..models import Device
+from ..models import Device, DeviceOut, GatewayClaimIn
 from ..security import get_current_device
 
 router = APIRouter(prefix="/gateway", tags=["gateway"])
@@ -79,6 +66,9 @@ MAX_RELAY_BATCH = 64
 
 class RelayCommand(BaseModel):
     uid: str
+    # The address the controller actually sends to. Present because the claim
+    # went through a controller, which is the only way the cloud can know it.
+    protocol_uid: int
     cmd: str
     params: dict = {}
 
@@ -127,12 +117,28 @@ async def gateway_pending(
     for device in siblings:
         if device.uid == gateway.uid:
             continue  # the gateway does not relay to itself
+        if device.protocol_uid is None:
+            # Claimed from the app rather than through a controller, so nothing
+            # knows its wireless address. Leaving its commands queued would be
+            # a queue that never drains; dropping them silently would be worse.
+            if await state.command_queue.depth(device.uid):
+                log.warning(
+                    "device %s has queued commands but no protocol_uid — "
+                    "re-claim it through a controller",
+                    device.uid,
+                )
+            continue
         if len(commands) >= MAX_RELAY_BATCH:
             truncated = True
             break
         for item in await state.command_queue.pop_all(device.uid):
             commands.append(
-                RelayCommand(uid=device.uid, cmd=item["cmd"], params=item.get("params", {}))
+                RelayCommand(
+                    uid=device.uid,
+                    protocol_uid=device.protocol_uid,
+                    cmd=item["cmd"],
+                    params=item.get("params", {}),
+                )
             )
             if len(commands) >= MAX_RELAY_BATCH:
                 truncated = True
@@ -149,6 +155,67 @@ async def gateway_pending(
         log.info("gateway %s relaying %d command(s)", gateway.uid, len(commands))
 
     return RelayBatch(commands=commands, truncated=truncated)
+
+
+@router.post("/claim", response_model=DeviceOut)
+def gateway_claim(
+    body: GatewayClaimIn,
+    gateway: Device = Depends(get_gateway),
+    session: Session = Depends(get_session),
+):
+    """Claim a device on behalf of the gateway's owner, recording its address.
+
+    This is the flow that makes remote control possible. The controller has
+    just paired the device and is the only thing that knows its protocol UID;
+    it claims with both identifiers, and the pair is stored together.
+
+    The device joins the gateway's owner, not some separately-authenticated
+    user: physical access to the controller is what authorises pairing in the
+    first place, so re-proving it here would be theatre.
+    """
+    device = session.exec(select(Device).where(Device.claim_code == body.claim_code)).first()
+    if not device:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown claim code")
+
+    if device.owner_id is not None and device.owner_id != gateway.owner_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Device belongs to another household")
+
+    if device.uid == gateway.uid:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A gateway cannot claim itself")
+
+    # A protocol UID is unique within one house. Reusing one would silently
+    # redirect an existing device's commands to a new device.
+    clash = session.exec(
+        select(Device).where(
+            Device.owner_id == gateway.owner_id,
+            Device.protocol_uid == body.protocol_uid,
+            Device.uid != device.uid,
+        )
+    ).first()
+    if clash:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"protocol_uid {body.protocol_uid} is already used by {clash.uid}",
+        )
+
+    device.owner_id = gateway.owner_id
+    device.protocol_uid = body.protocol_uid
+    if body.name:
+        device.name = body.name
+    if body.room:
+        device.room = body.room
+
+    session.add(device)
+    session.commit()
+    session.refresh(device)
+
+    log.info(
+        "gateway %s claimed %s as protocol uid 0x%04X",
+        gateway.uid,
+        device.uid,
+        body.protocol_uid,
+    )
+    return DeviceOut(**device.model_dump())
 
 
 class RelayResult(BaseModel):

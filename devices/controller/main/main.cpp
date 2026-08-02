@@ -67,6 +67,7 @@
 
 /* Ecosystem */
 #include "automation.h"
+#include "cloud_relay.h"
 #include "config_store.h"
 #include "device_directory.h"
 #include "device_runtime.h"
@@ -1550,6 +1551,124 @@ static void handleEncoders() {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
+ * CLOUD RELAY
+ * ═══════════════════════════════════════════════════════════════════════
+ *
+ * The phone app queues commands with the cloud when it is away from home.
+ * Nothing collected them: devices are on ESP-NOW with no IP stack, and the
+ * cloud's per-device endpoint assumed each would poll for itself. This
+ * controller is the only node with WiFi, so it drains the whole house's queue
+ * and relays each command over the protocol.
+ *
+ * The address to send to arrives in the message. That works because claiming
+ * goes through this controller — it pairs the device, learns its protocol UID,
+ * and claims with both identifiers — so the cloud can put the wireless address
+ * in the relay batch and no mapping table is needed here.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/**
+ * @brief Turn one relayed command into a protocol send.
+ *
+ * Returns false for anything it cannot map. That is reported back to the
+ * cloud rather than dropped, because an unmappable command means the app and
+ * the firmware disagree about the vocabulary, and that should be visible
+ * somewhere rather than silently doing nothing.
+ */
+static bool relayCommand(const RelayCommand& command) {
+    const uint16_t uid = command.protocol_uid;
+
+    const DeviceEntry* dev = DeviceDirectory::instance().find(uid);
+    if (dev == nullptr) {
+        /* Claimed in the cloud but not paired here, or unpaired since. */
+        ESP_LOGW(TAG, "relay: 0x%04X (%s) is not in this directory", uid, command.uid);
+        return false;
+    }
+
+    uint8_t fn        = 0;
+    uint8_t params[1] = {0};
+    uint8_t param_len = 0;
+
+    /* Same vocabulary the MQTT bridge speaks, for the same reason: these are
+     * the v2 function codes, scoped by device type. */
+    if (strcmp(command.cmd, "ON") == 0) {
+        switch (dev->type) {
+            case DeviceType::LIGHT:
+                fn = static_cast<uint8_t>(FnLight::ON);
+                break;
+            case DeviceType::OUTLET:
+                fn = static_cast<uint8_t>(FnOutlet::ON);
+                break;
+            case DeviceType::SWITCH:
+                fn = static_cast<uint8_t>(FnSwitch::ON);
+                break;
+            case DeviceType::FAN:
+                fn = static_cast<uint8_t>(FnFan::ON);
+                break;
+            default:
+                break;
+        }
+    } else if (strcmp(command.cmd, "OFF") == 0) {
+        switch (dev->type) {
+            case DeviceType::LIGHT:
+                fn = static_cast<uint8_t>(FnLight::OFF);
+                break;
+            case DeviceType::OUTLET:
+                fn = static_cast<uint8_t>(FnOutlet::OFF);
+                break;
+            case DeviceType::SWITCH:
+                fn = static_cast<uint8_t>(FnSwitch::OFF);
+                break;
+            case DeviceType::FAN:
+                fn = static_cast<uint8_t>(FnFan::OFF);
+                break;
+            default:
+                break;
+        }
+    } else if (strcmp(command.cmd, "TOGGLE") == 0) {
+        switch (dev->type) {
+            case DeviceType::LIGHT:
+                fn = static_cast<uint8_t>(FnLight::TOGGLE);
+                break;
+            case DeviceType::OUTLET:
+                fn = static_cast<uint8_t>(FnOutlet::TOGGLE);
+                break;
+            case DeviceType::SWITCH:
+                fn = static_cast<uint8_t>(FnSwitch::TOGGLE);
+                break;
+            default:
+                break;
+        }
+    } else if (strcmp(command.cmd, "SET_BRIGHTNESS") == 0 && dev->type == DeviceType::LIGHT) {
+        if (command.brightness < 0) {
+            return false;
+        }
+        fn        = static_cast<uint8_t>(FnLight::SET_BRIGHTNESS);
+        params[0] = static_cast<uint8_t>(command.brightness > 100 ? 100 : command.brightness);
+        param_len = 1;
+    } else if (dev->type == DeviceType::GARAGE_DOOR) {
+        if (strcmp(command.cmd, "OPEN") == 0)
+            fn = static_cast<uint8_t>(FnGarage::OPEN);
+        else if (strcmp(command.cmd, "CLOSE") == 0)
+            fn = static_cast<uint8_t>(FnGarage::CLOSE);
+        else if (strcmp(command.cmd, "STOP") == 0)
+            fn = static_cast<uint8_t>(FnGarage::STOP);
+    } else if (dev->type == DeviceType::LOCK) {
+        /* Explicit only: no "anything that is not LOCK unlocks the door". */
+        if (strcmp(command.cmd, "LOCK") == 0)
+            fn = static_cast<uint8_t>(FnLock::LOCK);
+        else if (strcmp(command.cmd, "UNLOCK") == 0)
+            fn = static_cast<uint8_t>(FnLock::UNLOCK);
+    }
+
+    if (fn == 0) {
+        ESP_LOGW(TAG, "relay: %s is not valid for a %s", command.cmd, deviceTypeName(dev->type));
+        return false;
+    }
+
+    return commandDevice(uid, dev->type, fn, param_len ? params : nullptr, param_len);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
  * PROTOCOL HANDLERS
  * ═══════════════════════════════════════════════════════════════════════ */
 
@@ -1950,6 +2069,30 @@ extern "C" void app_main() {
     /* MQTT bridge to Home Assistant */
     initMQTT();
 
+    /*
+     * Cloud relay: commands the app queued while away from home. All three
+     * settings live in NVS; with no cloud URL configured the relay simply does
+     * not start, and everything local keeps working.
+     */
+    {
+        char cloud_url[128];
+        char cloud_uid[40];
+        char cloud_key[80];
+        ConfigStore& cfg = ConfigStore::instance();
+        cfg.getString("cloud_url", cloud_url, sizeof(cloud_url), "");
+        cfg.getString("cloud_uid", cloud_uid, sizeof(cloud_uid), "");
+        cfg.getString("cloud_key", cloud_key, sizeof(cloud_key), "");
+
+        if (cloud_url[0] != '\0' && cloud_uid[0] != '\0' && cloud_key[0] != '\0') {
+            if (CloudRelay::instance().begin(cloud_url, cloud_uid, cloud_key, relayCommand) !=
+                ESP_OK) {
+                ESP_LOGE(TAG, "cloud relay refused its configuration");
+            }
+        } else {
+            ESP_LOGI(TAG, "no cloud configured - remote control is off, local is unaffected");
+        }
+    }
+
     /* Setup wizard (runs once) */
     SetupWizard& wiz = SetupWizard::instance();
     if (wiz.needsSetup()) {
@@ -2004,6 +2147,7 @@ extern "C" void app_main() {
         /* Ecosystem ticks */
         DeviceRuntime::instance().tick();
         Notify::instance().update();
+        CloudRelay::instance().update();
 
         /* Once a second is plenty for anything time- rather than event-driven,
          * and keeps the 100 ms input loop responsive. */

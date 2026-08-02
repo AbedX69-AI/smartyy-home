@@ -7,10 +7,15 @@
  *
  * The cloud answers GET /gateway/pending with:
  *
- *   {"commands":[{"uid":"smartyy-ab12","cmd":"ON","params":{}},
- *                {"uid":"smartyy-cd34","cmd":"SET_BRIGHTNESS",
- *                 "params":{"brightness":40}}],
+ *   {"commands":[{"uid":"smartyy-ab12","protocol_uid":257,"cmd":"ON",
+ *                 "params":{}},
+ *                {"uid":"smartyy-cd34","protocol_uid":258,
+ *                 "cmd":"SET_BRIGHTNESS","params":{"brightness":40}}],
  *    "truncated":false}
+ *
+ * `protocol_uid` is the address to send to. It is in the message because the
+ * claim went through a controller, which is the only thing that ever knows
+ * both identifiers — so the gateway needs no mapping table of its own.
  *
  * This header turns that into RelayCommand structs, and turns a command name
  * into a protocol function code. Both are pure functions over buffers, which
@@ -44,7 +49,8 @@
 
 /** One command, as it arrived from the cloud. */
 struct RelayCommand {
-    char uid[RELAY_UID_LEN] = {0};  ///< Cloud UID of the target device.
+    char uid[RELAY_UID_LEN] = {0};  ///< Cloud UID, for logging.
+    uint16_t protocol_uid   = 0;    ///< Wireless address to send to.
     char cmd[RELAY_CMD_LEN] = {0};  ///< Command name, e.g. "SET_BRIGHTNESS".
     int32_t brightness      = -1;   ///< params.brightness, or -1 if absent.
     int32_t position        = -1;   ///< params.position, or -1 if absent.
@@ -178,12 +184,21 @@ inline uint8_t relayParseBatch(const char* json, RelayCommand* out, uint8_t max)
         element[len] = '\0';
 
         RelayCommand parsed;
+        const int32_t protocol_uid = relayFindInt(element, "protocol_uid", -1);
+
+        /*
+         * No address means nothing to send to. The server does not emit these
+         * — it skips unlinked devices — but a gateway that guesses an address
+         * would operate the wrong device, so refuse rather than assume.
+         */
         if (relayFindString(element, "uid", parsed.uid, sizeof(parsed.uid)) &&
             relayFindString(element, "cmd", parsed.cmd, sizeof(parsed.cmd)) &&
-            parsed.uid[0] != '\0' && parsed.cmd[0] != '\0') {
-            parsed.brightness = relayFindInt(element, "brightness", -1);
-            parsed.position   = relayFindInt(element, "position", -1);
-            out[count++]      = parsed;
+            parsed.uid[0] != '\0' && parsed.cmd[0] != '\0' && protocol_uid > 0 &&
+            protocol_uid <= 0xFFFF) {
+            parsed.protocol_uid = static_cast<uint16_t>(protocol_uid);
+            parsed.brightness   = relayFindInt(element, "brightness", -1);
+            parsed.position     = relayFindInt(element, "position", -1);
+            out[count++]        = parsed;
         }
 
         cursor = element_end + 1;

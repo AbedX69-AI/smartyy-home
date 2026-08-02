@@ -27,6 +27,10 @@ class Device(SQLModel, table=True):
     room: str = ""
     owner_id: int | None = Field(default=None, foreign_key="user.id", index=True)
     claim_code: str = Field(index=True)  # printed on the device / QR for pairing
+    # The device's address on the wireless protocol, learned when a controller
+    # claims it. Null until then — a device claimed straight from the app has
+    # no controller and so nothing can relay to it. See routers/gateway.py.
+    protocol_uid: int | None = Field(default=None, index=True)
     device_key: str  # SHA-256 of the device's secret, never the secret itself
     fw_version: str = "0.0.0"
     hw_revision: str = "A"
@@ -144,6 +148,17 @@ class ClaimIn(BaseModel):
     claim_code: str
     name: str | None = None
     room: str | None = None
+
+
+class GatewayClaimIn(ClaimIn):
+    """A claim performed by a controller on behalf of its owner.
+
+    Carries the protocol UID the controller assigned when it paired the
+    device, which is the whole point: claiming and pairing become one act, so
+    the two identifier spaces are linked at the moment both are known.
+    """
+
+    protocol_uid: int
 
 
 class DeviceOut(BaseModel):

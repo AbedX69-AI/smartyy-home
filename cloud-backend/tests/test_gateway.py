@@ -28,10 +28,27 @@ def _hdr(prov):
     return {"X-Device-Uid": prov["uid"], "X-Device-Key": prov["device_key"]}
 
 
+_next_protocol_uid = [0x0100]
+
+
+def _gateway_claim(client, gw, prov, protocol_uid=None, **extra):
+    """Claim through the controller — the flow that links the two UID spaces."""
+    if protocol_uid is None:
+        protocol_uid = _next_protocol_uid[0]
+        _next_protocol_uid[0] += 1
+    r = client.post(
+        "/gateway/claim",
+        json={"claim_code": prov["claim_code"], "protocol_uid": protocol_uid, **extra},
+        headers=_hdr(gw),
+    )
+    return r
+
+
 def _house(client, auth):
-    """A claimed controller and a claimed light belonging to the same user."""
+    """A claimed controller and a light claimed *through* it."""
     gw = _claim(client, _provision(client, "controller"), auth)
-    light = _claim(client, _provision(client, "smart_light"), auth)
+    light = _provision(client, "smart_light")
+    assert _gateway_claim(client, gw, light).status_code == 200
     return gw, light
 
 
@@ -56,6 +73,10 @@ def test_a_gateway_drains_commands_for_its_house(client, auth):
     assert body["commands"][0]["uid"] == light["uid"]
     assert body["commands"][1]["params"] == {"brightness": 40}
     assert body["truncated"] is False
+
+    # The address the controller sends to travels with the command, so it needs
+    # no mapping table of its own.
+    assert body["commands"][0]["protocol_uid"] >= 0x0100
 
 
 def test_draining_empties_the_queue(client, auth):
@@ -164,7 +185,11 @@ def test_a_large_backlog_is_batched_rather_than_returned_whole(client, auth):
     gw, _ = _house(client, auth)
 
     needed = MAX_RELAY_BATCH // MAX_PENDING_PER_DEVICE + 2
-    lights = [_claim(client, _provision(client, "smart_light"), auth) for _ in range(needed)]
+    lights = []
+    for _ in range(needed):
+        light = _provision(client, "smart_light")
+        assert _gateway_claim(client, gw, light).status_code == 200
+        lights.append(light)
 
     for light in lights:
         for i in range(MAX_PENDING_PER_DEVICE):
@@ -219,5 +244,118 @@ def test_ack_needs_gateway_credentials(client, auth):
         "/gateway/ack",
         json=[{"uid": light["uid"], "cmd": "ON", "ok": True}],
         headers=_hdr(light),
+    )
+    assert r.status_code == 403
+
+
+# ─── Claiming through the controller ──────────────────────────────────────
+
+
+def test_a_gateway_claim_records_both_identifiers(client, auth, engine):
+    """The whole point of routing the claim through the controller."""
+    from app.models import Device
+
+    gw = _claim(client, _provision(client, "controller"), auth)
+    light = _provision(client, "smart_light")
+
+    r = _gateway_claim(client, gw, light, protocol_uid=0x0142, name="Hall", room="Hallway")
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Hall"
+
+    with Session(engine) as s:
+        row = s.exec(select(Device).where(Device.uid == light["uid"])).first()
+        assert row.protocol_uid == 0x0142
+        assert row.owner_id is not None, "the device joined the gateway's household"
+        assert row.room == "Hallway"
+
+
+def test_a_device_claimed_the_old_way_is_not_relayable(client, auth):
+    """Honest behaviour rather than a queue that never drains.
+
+    Claiming straight from the app leaves protocol_uid null, so nothing knows
+    the device's wireless address. Its commands are skipped with a warning,
+    not silently dropped and not left to accumulate forever.
+    """
+    gw = _claim(client, _provision(client, "controller"), auth)
+    orphan = _claim(client, _provision(client, "smart_light"), auth)  # app-side claim
+
+    client.post(f"/devices/{orphan['uid']}/command", json={"cmd": "ON"}, headers=auth)
+    assert client.get("/gateway/pending", headers=_hdr(gw)).json()["commands"] == []
+
+
+def test_re_claiming_through_a_gateway_makes_it_relayable(client, auth):
+    gw = _claim(client, _provision(client, "controller"), auth)
+    orphan = _claim(client, _provision(client, "smart_light"), auth)
+
+    assert _gateway_claim(client, gw, orphan, protocol_uid=0x0155).status_code == 200
+
+    client.post(f"/devices/{orphan['uid']}/command", json={"cmd": "ON"}, headers=auth)
+    body = client.get("/gateway/pending", headers=_hdr(gw)).json()
+    assert len(body["commands"]) == 1
+    assert body["commands"][0]["protocol_uid"] == 0x0155
+
+
+def test_a_duplicate_protocol_uid_is_refused(client, auth):
+    """Reusing an address would redirect an existing device's commands."""
+    gw = _claim(client, _provision(client, "controller"), auth)
+    first = _provision(client, "smart_light")
+    second = _provision(client, "smart_socket")
+
+    assert _gateway_claim(client, gw, first, protocol_uid=0x0180).status_code == 200
+    r = _gateway_claim(client, gw, second, protocol_uid=0x0180)
+    assert r.status_code == 409
+    assert "already used" in r.json()["detail"]
+
+
+def test_re_claiming_the_same_device_may_change_its_address(client, auth):
+    # Re-pairing legitimately reassigns a protocol UID; the clash check must
+    # not block a device from updating its own.
+    gw = _claim(client, _provision(client, "controller"), auth)
+    light = _provision(client, "smart_light")
+
+    assert _gateway_claim(client, gw, light, protocol_uid=0x0190).status_code == 200
+    assert _gateway_claim(client, gw, light, protocol_uid=0x0191).status_code == 200
+
+
+def test_a_gateway_cannot_claim_another_households_device(client, auth):
+    alice_gw = _claim(client, _provision(client, "controller"), auth)
+    light = _provision(client, "smart_light")
+    assert _gateway_claim(client, alice_gw, light, protocol_uid=0x01A0).status_code == 200
+
+    r = client.post("/auth/register", json={"email": "carol@test.com", "password": "pw123456"})
+    carol_auth = {"Authorization": f"Bearer {r.json()['access_token']}"}
+    carol_gw = _claim(client, _provision(client, "controller"), carol_auth)
+
+    assert _gateway_claim(client, carol_gw, light, protocol_uid=0x01A0).status_code == 409
+
+
+def test_an_unknown_claim_code_is_refused(client, auth):
+    gw = _claim(client, _provision(client, "controller"), auth)
+    r = client.post(
+        "/gateway/claim",
+        json={"claim_code": "NOPE", "protocol_uid": 0x0111},
+        headers=_hdr(gw),
+    )
+    assert r.status_code == 404
+
+
+def test_a_gateway_cannot_claim_itself(client, auth):
+    gw = _claim(client, _provision(client, "controller"), auth)
+    r = client.post(
+        "/gateway/claim",
+        json={"claim_code": gw["claim_code"], "protocol_uid": 0x0001},
+        headers=_hdr(gw),
+    )
+    assert r.status_code == 400
+
+
+def test_claiming_needs_gateway_credentials(client, auth):
+    """A light must not be able to enrol devices into the household."""
+    _, existing = _house(client, auth)
+    victim = _provision(client, "smart_socket")
+    r = client.post(
+        "/gateway/claim",
+        json={"claim_code": victim["claim_code"], "protocol_uid": 0x01B0},
+        headers=_hdr(existing),
     )
     assert r.status_code == 403
