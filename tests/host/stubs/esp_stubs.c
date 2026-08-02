@@ -10,18 +10,30 @@
 /* ── esp_err ─────────────────────────────────────────────────────────── */
 const char* esp_err_to_name(esp_err_t code) {
     switch (code) {
-        case ESP_OK:                return "ESP_OK";
-        case ESP_FAIL:              return "ESP_FAIL";
-        case ESP_ERR_NO_MEM:        return "ESP_ERR_NO_MEM";
-        case ESP_ERR_INVALID_ARG:   return "ESP_ERR_INVALID_ARG";
-        case ESP_ERR_INVALID_STATE: return "ESP_ERR_INVALID_STATE";
-        case ESP_ERR_INVALID_SIZE:  return "ESP_ERR_INVALID_SIZE";
-        case ESP_ERR_NOT_FOUND:     return "ESP_ERR_NOT_FOUND";
-        case ESP_ERR_NOT_SUPPORTED: return "ESP_ERR_NOT_SUPPORTED";
-        case ESP_ERR_TIMEOUT:       return "ESP_ERR_TIMEOUT";
-        case ESP_ERR_INVALID_CRC:   return "ESP_ERR_INVALID_CRC";
-        case ESP_ERR_INVALID_MAC:   return "ESP_ERR_INVALID_MAC";
-        default:                    return "ESP_ERR_UNKNOWN";
+        case ESP_OK:
+            return "ESP_OK";
+        case ESP_FAIL:
+            return "ESP_FAIL";
+        case ESP_ERR_NO_MEM:
+            return "ESP_ERR_NO_MEM";
+        case ESP_ERR_INVALID_ARG:
+            return "ESP_ERR_INVALID_ARG";
+        case ESP_ERR_INVALID_STATE:
+            return "ESP_ERR_INVALID_STATE";
+        case ESP_ERR_INVALID_SIZE:
+            return "ESP_ERR_INVALID_SIZE";
+        case ESP_ERR_NOT_FOUND:
+            return "ESP_ERR_NOT_FOUND";
+        case ESP_ERR_NOT_SUPPORTED:
+            return "ESP_ERR_NOT_SUPPORTED";
+        case ESP_ERR_TIMEOUT:
+            return "ESP_ERR_TIMEOUT";
+        case ESP_ERR_INVALID_CRC:
+            return "ESP_ERR_INVALID_CRC";
+        case ESP_ERR_INVALID_MAC:
+            return "ESP_ERR_INVALID_MAC";
+        default:
+            return "ESP_ERR_UNKNOWN";
     }
 }
 
@@ -35,11 +47,40 @@ esp_err_t esp_read_mac(uint8_t* mac, esp_mac_type_t type) {
 }
 
 /* ── esp_timer (fake clock) ──────────────────────────────────────────── */
-static int64_t fake_time_us = 1000000;   /* start at t=1s, not 0 */
+static int64_t fake_time_us = 1000000; /* start at t=1s, not 0 */
 
-int64_t esp_timer_get_time(void) { return fake_time_us; }
-void test_time_set_us(int64_t us) { fake_time_us = us; }
-void test_time_advance_us(int64_t us) { fake_time_us += us; }
+int64_t esp_timer_get_time(void) {
+    return fake_time_us;
+}
+void test_time_set_us(int64_t us) {
+    fake_time_us = us;
+}
+void test_time_advance_us(int64_t us) {
+    fake_time_us += us;
+}
+
+/*
+ * A fresh, always-later starting point for the next test.
+ *
+ * esp_timer_get_time() is monotonic since boot on a real device, so components
+ * are entitled to latch a timestamp and compare against it forever. Several do:
+ * PairingAgent's announce limiter and Notify's auto-dismiss both hold one.
+ *
+ * A setUp() that rewinds the clock to a fixed origin leaves those timestamps
+ * in the future, and the comparison silently reads as "not due yet" — the
+ * component stops doing its job for the rest of the run, with no error. Both
+ * of those suites lost a test to exactly that before this existed.
+ *
+ * Singletons cannot be torn down between tests, so isolation has to come from
+ * the clock moving forward instead. An hour is far more than any interval in
+ * this codebase, so every timer is comfortably expired when a test begins.
+ */
+int64_t test_time_next_epoch(void) {
+    static int64_t epoch = 1000000;
+    epoch += 3600LL * 1000000;
+    fake_time_us = epoch;
+    return epoch;
+}
 
 /* ── freertos semaphores ─────────────────────────────────────────────── */
 /*
@@ -48,42 +89,58 @@ void test_time_advance_us(int64_t us) { fake_time_us += us; }
  * the transport fallback chain — is actually exercised. See semphr.h.
  */
 #define MAX_TEST_SEMS 16
-typedef struct { int used; int is_mutex; int token; } test_sem_t;
+typedef struct {
+    int used;
+    int is_mutex;
+    int token;
+} test_sem_t;
 static test_sem_t sems[MAX_TEST_SEMS];
 
 static SemaphoreHandle_t sem_alloc(int is_mutex) {
     for (int i = 0; i < MAX_TEST_SEMS; i++) {
         if (!sems[i].used) {
-            sems[i].used = 1;
+            sems[i].used     = 1;
             sems[i].is_mutex = is_mutex;
-            sems[i].token = 0;
+            sems[i].token    = 0;
             return (SemaphoreHandle_t)&sems[i];
         }
     }
     return 0;
 }
 
-SemaphoreHandle_t xSemaphoreCreateMutex(void)  { return sem_alloc(1); }
-SemaphoreHandle_t xSemaphoreCreateBinary(void) { return sem_alloc(0); }
+SemaphoreHandle_t xSemaphoreCreateMutex(void) {
+    return sem_alloc(1);
+}
+SemaphoreHandle_t xSemaphoreCreateBinary(void) {
+    return sem_alloc(0);
+}
 
 BaseType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t t) {
     (void)t;
-    if (!s) return pdFALSE;
+    if (!s)
+        return pdFALSE;
     test_sem_t* sem = (test_sem_t*)s;
-    if (sem->is_mutex) return pdTRUE;
-    if (sem->token > 0) { sem->token = 0; return pdTRUE; }
-    return pdFALSE;   /* models an expired timeout */
+    if (sem->is_mutex)
+        return pdTRUE;
+    if (sem->token > 0) {
+        sem->token = 0;
+        return pdTRUE;
+    }
+    return pdFALSE; /* models an expired timeout */
 }
 
 BaseType_t xSemaphoreGive(SemaphoreHandle_t s) {
-    if (!s) return pdFALSE;
+    if (!s)
+        return pdFALSE;
     test_sem_t* sem = (test_sem_t*)s;
-    if (!sem->is_mutex) sem->token = 1;
+    if (!sem->is_mutex)
+        sem->token = 1;
     return pdTRUE;
 }
 
 void vSemaphoreDelete(SemaphoreHandle_t s) {
-    if (s) ((test_sem_t*)s)->used = 0;
+    if (s)
+        ((test_sem_t*)s)->used = 0;
 }
 
 /* ── freertos timers (manual fire) ───────────────────────────────────── */
@@ -97,13 +154,14 @@ typedef struct {
 
 static test_timer_t timers[MAX_TEST_TIMERS];
 
-TimerHandle_t xTimerCreate(const char* name, TickType_t period,
-                           BaseType_t auto_reload, void* id,
+TimerHandle_t xTimerCreate(const char* name, TickType_t period, BaseType_t auto_reload, void* id,
                            TimerCallbackFunction_t cb) {
-    (void)name; (void)period; (void)auto_reload;
+    (void)name;
+    (void)period;
+    (void)auto_reload;
     for (int i = 0; i < MAX_TEST_TIMERS; i++) {
         if (!timers[i].used) {
-            timers[i] = (test_timer_t){ .cb = cb, .id = id, .started = 0, .used = 1 };
+            timers[i] = (test_timer_t){.cb = cb, .id = id, .started = 0, .used = 1};
             return (TimerHandle_t)&timers[i];
         }
     }
@@ -112,19 +170,22 @@ TimerHandle_t xTimerCreate(const char* name, TickType_t period,
 
 BaseType_t xTimerStart(TimerHandle_t t, TickType_t ticks) {
     (void)ticks;
-    if (t) ((test_timer_t*)t)->started = 1;
+    if (t)
+        ((test_timer_t*)t)->started = 1;
     return pdPASS;
 }
 
 BaseType_t xTimerStop(TimerHandle_t t, TickType_t ticks) {
     (void)ticks;
-    if (t) ((test_timer_t*)t)->started = 0;
+    if (t)
+        ((test_timer_t*)t)->started = 0;
     return pdPASS;
 }
 
 BaseType_t xTimerDelete(TimerHandle_t t, TickType_t ticks) {
     (void)ticks;
-    if (t) ((test_timer_t*)t)->used = 0;
+    if (t)
+        ((test_timer_t*)t)->used = 0;
     return pdPASS;
 }
 
@@ -151,4 +212,6 @@ uint32_t esp_random(void) {
     return rng_state;
 }
 
-void test_random_seed(uint32_t seed) { rng_state = seed ? seed : 1u; }
+void test_random_seed(uint32_t seed) {
+    rng_state = seed ? seed : 1u;
+}

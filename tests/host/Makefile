@@ -13,7 +13,7 @@ BUILD    := build
 COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I $(COMP)/event_logger -I $(COMP)/config_store -I ../../components/wireless/cloud_relay \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I $(COMP)/event_logger -I $(COMP)/config_store -I $(COMP)/notify -I $(COMP)/sleep_manager -I ../../components/wireless/cloud_relay \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET -DDEVICE_RUNTIME_HAS_ESPNOW=0
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -39,7 +39,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
           test_doorbell test_motion_detector test_cloud_relay test_event_logger \
-          test_config_store test_names
+          test_config_store test_names test_notify test_sleep_manager
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -146,6 +146,40 @@ $(BUILD)/config_store_stub.o: stubs/config_store_stub.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
+# Notify draws through LVGL, so LVGL is stubbed rather than the queue logic
+# being lifted out into a testable copy. What runs here is what ships.
+$(BUILD)/lvgl_stub.o: stubs/lvgl_stub.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/notify.o: $(COMP)/notify/notify.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+NOTIFY_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/lvgl_stub.o $(BUILD)/notify.o
+
+$(BUILD)/test_notify: test_notify.cpp $(NOTIFY_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(NOTIFY_OBJS) $(LDFLAGS) -o $@
+
+# SleepManager needs esp_sleep stubbed so that esp_deep_sleep_start() returns.
+# On a device it never does — which is exactly why the ordering around it is
+# the part worth testing.
+$(BUILD)/esp_sleep_stub.o: stubs/esp_sleep_stub.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/sleep_manager.o: $(COMP)/sleep_manager/sleep_manager.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+SLEEP_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/esp_sleep_stub.o \
+              $(BUILD)/sleep_manager.o
+
+$(BUILD)/test_sleep_manager: test_sleep_manager.cpp $(SLEEP_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(SLEEP_OBJS) $(LDFLAGS) -o $@
+
 $(BUILD)/test_%: test_%.cpp $(COMMON_OBJS)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(COMMON_OBJS) $(LDFLAGS) -o $@
@@ -154,8 +188,8 @@ $(BUILD)/test_%: test_%.cpp $(COMMON_OBJS)
 # components/system only: the hardware drivers are register writes with no
 # host tests by design, and including them would bury the number that matters.
 coverage:
-	@$(MAKE) clean
-	@$(MAKE) COVERAGE=1 run
+	@$(MAKE) -s clean
+	@$(MAKE) -s COVERAGE=1 run
 	@command -v gcovr >/dev/null || { echo "gcovr missing: pip install gcovr"; exit 1; }
 	@gcovr --root ../../components/system \
 	       --exclude '.*/tests/.*' \
@@ -163,7 +197,7 @@ coverage:
 	       $(BUILD)
 	@# Leave no instrumented objects behind: a plain `make` afterwards would
 	@# link them without --coverage and fail on __gcov_init.
-	@$(MAKE) clean
+	@$(MAKE) -s clean
 
 clean:
 	rm -rf $(BUILD)

@@ -20,7 +20,7 @@
 #include "protocol.h"
 #include "room_directory.h"
 
-extern "C" void test_time_set_us(int64_t us);
+extern "C" int64_t test_time_next_epoch(void);
 extern "C" void test_time_advance_us(int64_t us);
 
 static DeviceDirectory& dir() {
@@ -125,18 +125,13 @@ static void bootOnce() {
 
 void setUp(void) {
     /*
-     * The fake clock only ever moves forward, never back to a fixed origin.
-     *
-     * PairingAgent::begin() is idempotent by design — it must not mint a new
-     * nonce if something calls it twice — so its announce timer survives from
-     * one test to the next. Rewinding the clock would leave that timer holding
-     * a timestamp in the future, and the rate limiter would silently swallow
-     * the next announcement. Every test that measures elapsed time does so
-     * relative to now, so the origin itself is arbitrary.
+     * Forward, never back. PairingAgent::begin() is idempotent by design — it
+     * must not mint a new nonce if something calls it twice — so its announce
+     * timer survives from one test to the next, and rewinding the clock would
+     * leave that timer holding a timestamp in the future. See
+     * test_time_next_epoch() in stubs/esp_stubs.c.
      */
-    static int64_t epoch = 1000000;
-    epoch += 3600LL * 1000000; /* an hour of daylight between tests */
-    test_time_set_us(epoch);
+    test_time_next_epoch();
     bootOnce();
     test_config_reset();
     ConfigStore::instance().begin();

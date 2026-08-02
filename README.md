@@ -149,12 +149,12 @@ npm --prefix admin-panel test   # admin panel
 npm --prefix phone-app test     # phone app
 ```
 
-| Suite                 | Count | Covers                                                                                                                                            |
-| --------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 324   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log |
-| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet            |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                            |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                        |
+| Suite                 | Count | Covers                                                                                                                                                                       |
+| --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 376   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep |
+| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                       |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                       |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                   |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -165,7 +165,7 @@ make -C tests/host coverage            # firmware (needs gcovr)
 pytest cloud-backend/tests --cov=app   # cloud backend
 ```
 
-Firmware **86%** of `components/system`; cloud backend **95%**. CI reports both
+Firmware **87%** of `components/system`; cloud backend **95%**. CI reports both
 and gates on neither, deliberately — a coverage threshold rewards tests that
 touch lines over tests that check behaviour, and this project has already been
 bitten once by verification that measured the wrong property.
@@ -185,6 +185,18 @@ fallback, `sendAnnouncement`, and the pairing announce rate limiter had no test
 touching them at all. Each new test was then checked by mutating the code it
 covers and confirming it failed — a test that has never been seen to fail
 proves nothing.
+
+Two components that display code had kept out of reach are now covered too, by
+stubbing what they draw through rather than by lifting their logic into a
+testable copy — so what runs under test is what ships:
+
+- **`notify`** (98%) — LVGL is stubbed, and the stub counts live objects, so a
+  banner that is created without the previous one being freed fails a test
+  instead of draining the heap of a panel that has been up for a week.
+- **`sleep_manager`** (95%) — `esp_deep_sleep_start()` returns instead of
+  ending the process, which is the only way to check that the pre-sleep
+  callback runs _before_ it. One line later and it never runs at all: the
+  device simply stops reporting and nothing anywhere says why.
 
 ### Linting
 

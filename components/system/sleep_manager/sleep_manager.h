@@ -84,11 +84,11 @@
 /* ─── Wakeup Reason ──────────────────────────────────────────────────────── */
 
 enum class WakeReason : uint8_t {
-    FIRST_BOOT,     ///< First power on (not a wake from sleep)
-    TIMER,          ///< Timer expired
-    GPIO,           ///< External GPIO triggered wake
-    TOUCHPAD,       ///< Capacitive touch
-    OTHER,          ///< ULP, UART, etc.
+    FIRST_BOOT,  ///< First power on (not a wake from sleep)
+    TIMER,       ///< Timer expired
+    GPIO,        ///< External GPIO triggered wake
+    TOUCHPAD,    ///< Capacitive touch
+    OTHER,       ///< ULP, UART, etc.
 };
 
 /* ─── Pre-sleep callback ─────────────────────────────────────────────────── */
@@ -99,7 +99,7 @@ using PreSleepCb = std::function<void()>;
 class SleepManager {
 public:
     static SleepManager& instance();
-    SleepManager(const SleepManager&) = delete;
+    SleepManager(const SleepManager&)            = delete;
     SleepManager& operator=(const SleepManager&) = delete;
 
     /* ─── Wake Info ────────────────────────────────────────────────── */
@@ -115,6 +115,27 @@ public:
 
     /** @brief Which GPIO triggered the wakeup (if GPIO wake) */
     int getWakeGPIO() const;
+
+    /* ─── Pure helpers ─────────────────────────────────────────────── */
+    /*
+     * The two pieces of real logic in this class, pulled out so they can be
+     * exercised directly.
+     *
+     * The wake reason is a boot-time fact: the constructor reads the cause
+     * once and latches it, which is correct behaviour but means a single
+     * process only ever observes one of the five mappings. Keeping the table
+     * as a pure function is the difference between testing all five and
+     * testing whichever one the test binary happened to boot with.
+     */
+
+    /** @brief Map an ESP-IDF wake cause onto a WakeReason. */
+    static WakeReason reasonFromCause(esp_sleep_wakeup_cause_t cause);
+
+    /**
+     * @brief Index of the lowest set bit in an ext1 wake mask.
+     * @return 0-63, or -1 if no bit is set.
+     */
+    static int lowestSetBit(uint64_t mask);
 
     /* ─── Sleep Configuration ──────────────────────────────────────── */
 
@@ -164,8 +185,8 @@ private:
     SleepManager();
     ~SleepManager() = default;
 
-    WakeReason  _reason;
-    PreSleepCb  _pre_sleep_cb;
+    WakeReason _reason;
+    PreSleepCb _pre_sleep_cb;
 };
 
-#endif // SLEEP_MANAGER_H
+#endif  // SLEEP_MANAGER_H

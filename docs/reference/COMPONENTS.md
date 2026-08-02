@@ -21,21 +21,21 @@ Protocol, registries, and the logic that makes the house a system rather than a 
 | Status     | Component         | Lines | What it does                                                                                                                   |
 | ---------- | ----------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **tested** | `automation`      | 880   | Rules and scheduled tasks, both mode-aware. Safety rules default to running in every mode.                                     |
-| built      | `config_store`    | 603   | Typed key/value settings in NVS, with bounds-checked getters.                                                                  |
+| **tested** | `config_store`    | 603   | Typed key/value settings in NVS, with bounds-checked getters.                                                                  |
 | built      | `debug_dashboard` | 1408  | **Development only, no authentication.** Web UI to read and write variables and call functions live. Never ship it enabled.    |
 | **tested** | `device_runtime`  | 528   | The half of every device firmware that is identical: identity, protocol wiring, universal commands, heartbeat.                 |
 | **tested** | `doorbell`        | 165   | Doorbell button logic: debounce, ring cooldown, press counting, sessions. No ESP-IDF, so it is testable.                       |
-| built      | `event_logger`    | 481   | Ring buffer of categorised events for the controller's UI and support.                                                         |
+| **tested** | `event_logger`    | 481   | Ring buffer of categorised events for the controller's UI and support.                                                         |
 | **tested** | `heartbeat`       | 545   | Liveness. Devices suppress their own beats when nothing changes; the controller notices when they stop.                        |
 | **tested** | `modes`           | 1017  | Room modes (Home, Sleep, Outside), manual-override tracking and snap-back.                                                     |
 | **tested** | `motion_detector` | 199   | Frame-difference motion detection over a grayscale buffer, with warm-up and cooldown. Also ESP-IDF-free.                       |
-| built      | `notify`          | 390   | On-screen notification queue for the LVGL panels.                                                                              |
+| **tested** | `notify`          | 390   | On-screen notification queue for the LVGL panels.                                                                              |
 | **tested** | `pairing`         | 691   | Both sides of joining a network. `PairingAgent` announces, `PairingManager` accepts and assigns a UID.                         |
 | **tested** | `protocol`        | 2855  | The v2 wire format, transport fallback chain, encryption and device identity. Everything else on the network is built on this. |
 | **tested** | `registry`        | 1407  | UID-keyed device and room directories. Persists pairing data; never persists observed state.                                   |
 | **tested** | `room_controller` | 578   | Lets a room controller act for its room and relay for the main controller, with or without one present.                        |
 | built      | `setup_wizard`    | 849   | First-boot LVGL flow: network, discovered devices, naming, rooms.                                                              |
-| built      | `sleep_manager`   | 319   | Light and deep sleep scheduling for battery devices.                                                                           |
+| **tested** | `sleep_manager`   | 319   | Light and deep sleep scheduling for battery devices.                                                                           |
 
 ## Hardware
 
