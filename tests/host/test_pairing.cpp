@@ -124,7 +124,19 @@ static void bootOnce() {
 }
 
 void setUp(void) {
-    test_time_set_us(1000000);
+    /*
+     * The fake clock only ever moves forward, never back to a fixed origin.
+     *
+     * PairingAgent::begin() is idempotent by design — it must not mint a new
+     * nonce if something calls it twice — so its announce timer survives from
+     * one test to the next. Rewinding the clock would leave that timer holding
+     * a timestamp in the future, and the rate limiter would silently swallow
+     * the next announcement. Every test that measures elapsed time does so
+     * relative to now, so the origin itself is arbitrary.
+     */
+    static int64_t epoch = 1000000;
+    epoch += 3600LL * 1000000; /* an hour of daylight between tests */
+    test_time_set_us(epoch);
     bootOnce();
     test_config_reset();
     ConfigStore::instance().begin();
@@ -436,6 +448,138 @@ static void test_device_rejects_a_short_pair_command(void) {
                           (int)agent().handlePairCommand(UID_MAIN_CONTROLLER, p, 4));
 }
 
+/* ─── The device end: announcing until somebody answers ──────────────────
+ *
+ * A factory-fresh device announces itself on a timer until a controller pairs
+ * it. Two things have to hold, and neither was covered: it announces at all,
+ * and it does not announce faster than the interval — an unthrottled seeker
+ * would sit on the channel, and several of them would drown out the traffic
+ * of the house they are trying to join.
+ *
+ * These tests need a genuinely unpaired identity, which only factoryReset()
+ * produces, so each rebuilds the singleton before asserting anything. A failed
+ * assertion longjmps out; leaving the identity reset would break every test
+ * after it.
+ */
+
+/** Wipe our identity so isSeeking() is true. Caller must restore. */
+static void becomeUnpaired() {
+    DeviceIdentity::instance().factoryReset();
+    agent().begin(); /* no-op if a previous test already started it */
+    resetSent();
+}
+
+static void restoreIdentity() {
+    DeviceIdentity::instance().setUid(0x0001);
+}
+
+static int announcementsSent() {
+    int n = 0;
+    for (int i = 0; i < g_sent_count; i++) {
+        PacketType t;
+        if (protoInspect(g_sent[i].frame, g_sent[i].len, &t) == ProtoParse::OK &&
+            t == PacketType::ANNOUNCE) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static void test_an_unpaired_device_announces_on_its_first_update(void) {
+    becomeUnpaired();
+    const bool seeking   = agent().isSeeking();
+    const uint32_t nonce = agent().nonce();
+
+    agent().update();
+
+    AnnouncementPacket pkt;
+    const bool got = lastAnnouncement(pkt);
+    const int n    = announcementsSent();
+    restoreIdentity();
+
+    TEST_ASSERT_TRUE(seeking);
+    TEST_ASSERT_TRUE(got);
+    TEST_ASSERT_EQUAL_INT(1, n);
+    TEST_ASSERT_EQUAL_UINT8(STATE_PAIRING, pkt.state_flags);
+    TEST_ASSERT_EQUAL_UINT32(nonce, pkt.pair_nonce);
+}
+
+static void test_a_seeking_device_does_not_announce_faster_than_the_interval(void) {
+    becomeUnpaired();
+
+    agent().update();
+    const int after_first = announcementsSent();
+
+    agent().update(); /* same instant */
+    const int after_immediate_retry = announcementsSent();
+
+    test_time_advance_us(static_cast<int64_t>(PAIRING_ANNOUNCE_INTERVAL_MS) * 1000 - 1000);
+    agent().update(); /* one millisecond early */
+    const int after_just_early = announcementsSent();
+
+    test_time_advance_us(2000); /* now past due */
+    agent().update();
+    const int after_due = announcementsSent();
+
+    restoreIdentity();
+
+    TEST_ASSERT_EQUAL_INT(1, after_first);
+    TEST_ASSERT_EQUAL_INT(1, after_immediate_retry);
+    TEST_ASSERT_EQUAL_INT(1, after_just_early);
+    TEST_ASSERT_EQUAL_INT(2, after_due);
+}
+
+static void test_a_paired_device_stops_announcing(void) {
+    /* The whole loop is gated on isSeeking(); once a UID lands, it goes quiet
+     * even though update() keeps being called from the main loop. */
+    becomeUnpaired();
+    agent().update();
+    const int while_seeking = announcementsSent();
+
+    restoreIdentity(); /* a controller just assigned us a UID */
+    const bool still_seeking = agent().isSeeking();
+    resetSent();
+    test_time_advance_us(static_cast<int64_t>(PAIRING_ANNOUNCE_INTERVAL_MS) * 10000);
+    agent().update();
+    const int while_paired = announcementsSent();
+
+    TEST_ASSERT_EQUAL_INT(1, while_seeking);
+    TEST_ASSERT_FALSE(still_seeking);
+    TEST_ASSERT_EQUAL_INT(0, while_paired);
+}
+
+/* ─── Walking the candidate list ─────────────────────────────────────────── */
+
+static void test_for_each_visits_every_candidate(void) {
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    pm().onAnnouncement(announceOf(DeviceType::SENSOR, 0xBBBB2222), Transport::ESPNOW, nullptr);
+
+    int seen = 0;
+    pm().forEach([&](const PairCandidate&) {
+        seen++;
+        return true;
+    });
+    TEST_ASSERT_EQUAL_INT(2, seen);
+}
+
+static void test_for_each_stops_when_the_callback_says_so(void) {
+    /* Returning false is how the UI stops after filling a screen. */
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    pm().onAnnouncement(announceOf(DeviceType::SENSOR, 0xBBBB2222), Transport::ESPNOW, nullptr);
+
+    int seen = 0;
+    pm().forEach([&](const PairCandidate&) {
+        seen++;
+        return false;
+    });
+    TEST_ASSERT_EQUAL_INT(1, seen);
+}
+
+static void test_for_each_tolerates_a_null_callback(void) {
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    pm().forEach(nullptr); /* must not dereference it */
+}
+
 /* ─── Runner ─────────────────────────────────────────────────────────────── */
 
 int main(void) {
@@ -468,6 +612,13 @@ int main(void) {
     RUN_TEST(test_device_ignores_a_pair_command_for_another_nonce);
     RUN_TEST(test_device_rejects_a_reserved_uid);
     RUN_TEST(test_device_rejects_a_short_pair_command);
+
+    RUN_TEST(test_an_unpaired_device_announces_on_its_first_update);
+    RUN_TEST(test_a_seeking_device_does_not_announce_faster_than_the_interval);
+    RUN_TEST(test_a_paired_device_stops_announcing);
+    RUN_TEST(test_for_each_visits_every_candidate);
+    RUN_TEST(test_for_each_stops_when_the_callback_says_so);
+    RUN_TEST(test_for_each_tolerates_a_null_callback);
 
     return UNITY_END();
 }

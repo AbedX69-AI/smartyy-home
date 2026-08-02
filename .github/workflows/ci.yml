@@ -171,6 +171,19 @@ jobs:
         working-directory: tests/host
         run: make
 
+      # Reported, never gated. A coverage threshold rewards tests that touch
+      # lines over tests that check behaviour, and the gap here is honest:
+      # what is left uncovered is mostly logging and allocation-failure paths
+      # that cannot be reached without injecting a failing malloc.
+      #
+      # `|| true` so a gcovr hiccup never fails a green build — the suites
+      # above are the gate, this step is a number to look at.
+      - name: Coverage (report only)
+        working-directory: tests/host
+        run: |
+          pip install gcovr
+          make coverage || true
+
   # ── Firmware compile check — real idf.py build per device ─────────
   # All seven devices build here. intercom pulls espressif/esp32-camera from
   # the component registry via its idf_component.yml.

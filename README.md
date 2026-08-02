@@ -151,12 +151,40 @@ npm --prefix phone-app test     # phone app
 
 | Suite                 | Count | Covers                                                                                                                                            |
 | --------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 287   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log |
-| `cloud-backend/tests` | 140   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet            |
+| `tests/host`          | 324   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log |
+| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet            |
 | `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                            |
 | `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                        |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
+
+### Coverage
+
+```bash
+make -C tests/host coverage            # firmware (needs gcovr)
+pytest cloud-backend/tests --cov=app   # cloud backend
+```
+
+Firmware **86%** of `components/system`; cloud backend **95%**. CI reports both
+and gates on neither, deliberately — a coverage threshold rewards tests that
+touch lines over tests that check behaviour, and this project has already been
+bitten once by verification that measured the wrong property.
+
+What is still uncovered is mostly honest:
+
+- Allocation-failure paths (`ESP_ERR_NO_MEM` after a failed semaphore create)
+  that cannot be reached without injecting a failing `malloc`.
+- `Protocol::logFrame`, which formats packets for the debug log and asserts
+  nothing.
+- The hardware drivers, which are register writes with no host tests by design.
+  They are excluded from the report rather than quietly averaged into it.
+
+The number was worth chasing for what it exposed rather than for itself: the
+HEARTBEAT and DEVICE_LIST ingest paths, every fire-and-forget transport
+fallback, `sendAnnouncement`, and the pairing announce rate limiter had no test
+touching them at all. Each new test was then checked by mutating the code it
+covers and confirming it failed — a test that has never been seen to fail
+proves nothing.
 
 ### Linting
 

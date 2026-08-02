@@ -15,7 +15,13 @@
 static RelayCommand out[RELAY_MAX_COMMANDS];
 
 void setUp(void) {
-    memset(out, 0, sizeof(out));
+    /* Not memset: brightness and position default to -1, meaning "the server
+     * did not send this field". Zeroing the array would hand the parser 0
+     * instead, and a test for an absent field would be checking against a
+     * value the struct never really holds. */
+    for (RelayCommand& c : out) {
+        c = RelayCommand{};
+    }
 }
 void tearDown(void) {}
 

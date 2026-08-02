@@ -18,6 +18,15 @@ CPPFLAGS := -I stubs -I vendor/unity \
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
 
+# `make coverage` rebuilds with instrumentation and reports what the suites
+# actually reach. Kept off the normal build: --coverage roughly doubles build
+# time and leaves .gcda files everywhere.
+ifdef COVERAGE
+CXXFLAGS += --coverage
+CFLAGS   += --coverage
+LDFLAGS  += --coverage
+endif
+
 COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.o \
                $(BUILD)/protocol.o $(BUILD)/protocol_types.o $(BUILD)/device_identity.o \
                $(BUILD)/device_directory.o $(BUILD)/room_directory.o \
@@ -30,7 +39,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
           test_doorbell test_motion_detector test_cloud_relay test_event_logger \
-          test_config_store
+          test_config_store test_names
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -130,7 +139,7 @@ $(BUILD)/nvs_stub.o: stubs/nvs_stub.cpp
 
 $(BUILD)/test_config_store: test_config_store.cpp $(CONFIG_OBJS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(CONFIG_CPPFLAGS) $(CXXFLAGS) $< $(CONFIG_OBJS) -o $@
+	$(CXX) $(CONFIG_CPPFLAGS) $(CXXFLAGS) $< $(CONFIG_OBJS) $(LDFLAGS) -o $@
 
 # ConfigStore is stubbed in-memory rather than dragging in NVS.
 $(BUILD)/config_store_stub.o: stubs/config_store_stub.cpp
@@ -139,9 +148,25 @@ $(BUILD)/config_store_stub.o: stubs/config_store_stub.cpp
 
 $(BUILD)/test_%: test_%.cpp $(COMMON_OBJS)
 	@mkdir -p $(BUILD)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(COMMON_OBJS) -o $@
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(COMMON_OBJS) $(LDFLAGS) -o $@
+
+# Coverage over the components the suites actually exercise. Reports on
+# components/system only: the hardware drivers are register writes with no
+# host tests by design, and including them would bury the number that matters.
+coverage:
+	@$(MAKE) clean
+	@$(MAKE) COVERAGE=1 run
+	@command -v gcovr >/dev/null || { echo "gcovr missing: pip install gcovr"; exit 1; }
+	@gcovr --root ../../components/system \
+	       --exclude '.*/tests/.*' \
+	       --gcov-ignore-parse-errors all \
+	       $(BUILD)
+	@# Leave no instrumented objects behind: a plain `make` afterwards would
+	@# link them without --coverage and fail on __gcov_init.
+	@$(MAKE) clean
 
 clean:
 	rm -rf $(BUILD)
+	find . -name '*.gcda' -o -name '*.gcno' | xargs rm -f 2>/dev/null || true
 
-.PHONY: all build run clean
+.PHONY: all build run clean coverage
