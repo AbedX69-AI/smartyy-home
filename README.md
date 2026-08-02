@@ -161,11 +161,19 @@ npm --prefix phone-app test     # phone app
 ### Linting
 
 ```bash
-npx eslint .                          # JS
-ruff check cloud-backend tests/load   # Python
-clang-format -i <files you changed>   # C++
-pre-commit install                    # run the fast checks on commit
+npx eslint .                              # JS
+ruff check cloud-backend tests/load       # Python
+clang-format -i <files you changed>       # C++
+python3 tools/check-member-naming.py      # C++ member naming
+cppcheck --enable=warning,portability components/ devices/
+pre-commit install                        # run the fast checks on commit
 ```
+
+`check-member-naming.py` exists because a repo-wide rename to `_snake_case`
+renamed 228 member _declarations_ and missed their _uses_ — every one a
+compile error, none caught, because the verification at the time checked that
+structure and string literals survived. They had. It checked the wrong
+property.
 
 Firmware formatting is checked on changed files only — reformatting the
 existing 120 files would rewrite ~15k lines that cannot be compile-verified

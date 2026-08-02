@@ -84,11 +84,11 @@ EPaper::EPaper(gpio_num_t mosi_pin, gpio_num_t sck_pin, gpio_num_t cs_pin, gpio_
  */
 EPaper::~EPaper() {
     if (_buffer_bw)
-        free(buffer_bw);
+        free(_buffer_bw);
     if (_buffer_red)
-        free(buffer_red);
+        free(_buffer_red);
 
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
         spi_bus_free(spi_host);
     }
@@ -111,17 +111,17 @@ bool EPaper::init() {
     // Buffer size: (122 * 250) / 8 = 3813 bytes (rounded up to 4000)
     _buffer_size = ((EPAPER_WIDTH + 7) / 8) * EPAPER_HEIGHT;
 
-    _buffer_bw  = (uint8_t*)malloc(buffer_size);
-    _buffer_red = (uint8_t*)malloc(buffer_size);
+    _buffer_bw  = (uint8_t*)malloc(_buffer_size);
+    _buffer_red = (uint8_t*)malloc(_buffer_size);
 
-    if (!buffer_bw || !buffer_red) {
+    if (!_buffer_bw || !_buffer_red) {
         ESP_LOGE(TAG, "Failed to allocate frame buffers");
         return false;
     }
 
     // Initialize to white
-    memset(buffer_bw, 0xFF, buffer_size);   // 0xFF = white for BW
-    memset(buffer_red, 0x00, buffer_size);  // 0x00 = no red
+    memset(_buffer_bw, 0xFF, _buffer_size);   // 0xFF = white for BW
+    memset(_buffer_red, 0x00, _buffer_size);  // 0x00 = no red
 
     /*
      * -------------------------------------------------------------------------
@@ -240,7 +240,7 @@ bool EPaper::init() {
     waitBusy();
 
     _initialized = true;
-    ESP_LOGI(TAG, "E-Paper initialized successfully (buffer: %d bytes)", buffer_size);
+    ESP_LOGI(TAG, "E-Paper initialized successfully (buffer: %d bytes)", _buffer_size);
     return true;
 }
 
@@ -304,8 +304,8 @@ void EPaper::clear(uint8_t color) {
     uint8_t bwValue  = (color == EPAPER_BLACK) ? 0x00 : 0xFF;
     uint8_t redValue = (color == EPAPER_RED) ? 0xFF : 0x00;
 
-    memset(buffer_bw, bwValue, buffer_size);
-    memset(buffer_red, redValue, buffer_size);
+    memset(_buffer_bw, bwValue, _buffer_size);
+    memset(_buffer_red, redValue, _buffer_size);
 }
 
 void EPaper::update() {
@@ -321,11 +321,11 @@ void EPaper::update() {
 
     // Write B/W data
     sendCommand(CMD_WRITE_RAM_BW);
-    sendData(buffer_bw, buffer_size);
+    sendData(_buffer_bw, _buffer_size);
 
     // Write Red data
     sendCommand(CMD_WRITE_RAM_RED);
-    sendData(buffer_red, buffer_size);
+    sendData(_buffer_red, _buffer_size);
 
     // Trigger display update
     sendCommand(CMD_DISPLAY_UPDATE_CONTROL_2);
@@ -351,7 +351,7 @@ void EPaper::sleep() {
  */
 
 void EPaper::getBufferPosition(int16_t x, int16_t y, int16_t* bufX, int16_t* bufY) {
-    switch (rotation) {
+    switch (_rotation) {
         case 0:
             *bufX = x;
             *bufY = y;
@@ -578,7 +578,7 @@ void EPaper::drawString(int16_t x, int16_t y, const char* str, uint8_t color, ui
 void EPaper::setRotation(uint8_t r) {
     _rotation = r & 3;
 
-    if (rotation == 0 || rotation == 2) {
+    if (_rotation == 0 || _rotation == 2) {
         _width  = EPAPER_WIDTH;
         _height = EPAPER_HEIGHT;
     } else {
@@ -724,14 +724,14 @@ void EPaper::partialUpdate(int16_t x, int16_t y, int16_t w, int16_t h) {
     sendCommand(CMD_WRITE_RAM_BW);
     for (int16_t row = y0; row <= y1; row++) {
         uint16_t rowOffset = row * bytesPerRow + (x0 / 8);
-        sendData(&buffer_bw[rowOffset], partialBytesPerRow);
+        sendData(&_buffer_bw[rowOffset], partialBytesPerRow);
     }
 
     // Write Red data for partial region
     sendCommand(CMD_WRITE_RAM_RED);
     for (int16_t row = y0; row <= y1; row++) {
         uint16_t rowOffset = row * bytesPerRow + (x0 / 8);
-        sendData(&buffer_red[rowOffset], partialBytesPerRow);
+        sendData(&_buffer_red[rowOffset], partialBytesPerRow);
     }
 
     // Trigger partial update (faster waveform)

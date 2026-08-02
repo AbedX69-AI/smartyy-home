@@ -251,7 +251,7 @@ void Button::update() {
      * If the raw reading is different from last time, the button might be
      * changing state (or it might be bouncing). Start the debounce timer.
      */
-    if (rawState != last_raw_state) {
+    if (rawState != _last_raw_state) {
         _last_change_time = now;       // Reset debounce timer
         _last_raw_state   = rawState;  // Remember this reading
     }
@@ -264,12 +264,12 @@ void Button::update() {
      * Only update the debounced state if the raw reading has been STABLE
      * (unchanged) for at least debounceTimeUs microseconds.
      */
-    if ((now - last_change_time) >= debounce_time_us) {
+    if ((now - _last_change_time) >= _debounce_time_us) {
         /*
          * Raw state has been stable long enough.
          * Check if the debounced state actually changed.
          */
-        if (rawState != current_state) {
+        if (rawState != _current_state) {
             /*
              * -----------------------------------------------------------------
              * STEP 3: State actually changed - update and set flags
@@ -283,14 +283,14 @@ void Button::update() {
             _current_state = rawState;
 
             // Set edge flags
-            if (current_state && !last_state) {
+            if (_current_state && !last_state) {
                 /*
                  * Transition: released → pressed
                  * Button was just pressed!
                  */
                 _pressed_flag     = true;
                 _press_start_time = now;
-            } else if (!current_state && last_state) {
+            } else if (!_current_state && last_state) {
                 /*
                  * Transition: pressed → released
                  * Button was just released!
@@ -342,7 +342,7 @@ bool Button::isPressed() const {
  *     - Single actions on button press (toggle, select, etc.)
  */
 bool Button::wasPressed() {
-    if (pressed_flag) {
+    if (_pressed_flag) {
         _pressed_flag = false;  // Clear the flag
         return true;
     }
@@ -368,7 +368,7 @@ bool Button::wasPressed() {
  *     - Actions that should happen when releasing (like stopping movement)
  */
 bool Button::wasReleased() {
-    if (released_flag) {
+    if (_released_flag) {
         _released_flag = false;  // Clear the flag
         return true;
     }
@@ -407,7 +407,7 @@ bool Button::wasReleased() {
  *     }
  */
 uint32_t Button::getPressedDuration() const {
-    if (!current_state) {
+    if (!_current_state) {
         return 0;  // Not pressed, no duration
     }
 

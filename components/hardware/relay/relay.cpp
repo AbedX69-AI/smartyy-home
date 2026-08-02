@@ -114,7 +114,7 @@ Relay::Relay(gpio_num_t pin, bool active_low)
  * if the Relay object goes out of scope.
  */
 Relay::~Relay() {
-    if (initialized) {
+    if (_initialized) {
         off();
     }
 }
@@ -235,7 +235,7 @@ void Relay::applyState() {
  * For SSRs, it's silent.
  */
 void Relay::on() {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
@@ -255,7 +255,7 @@ void Relay::on() {
  * =============================================================================
  */
 void Relay::off() {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
@@ -278,14 +278,14 @@ void Relay::off() {
  * Useful for light switches, button-controlled outlets, etc.
  */
 void Relay::toggle() {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
 
     _current_state = !_current_state;
     applyState();
-    ESP_LOGI(TAG, "GPIO %d: %s (toggled)", pin, current_state ? "ON" : "OFF");
+    ESP_LOGI(TAG, "GPIO %d: %s (toggled)", pin, _current_state ? "ON" : "OFF");
 }
 
 /**

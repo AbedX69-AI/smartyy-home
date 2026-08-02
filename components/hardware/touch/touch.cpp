@@ -109,12 +109,12 @@ bool TouchSensor::init() {
     _current_state = (_active_high) ? level : !level;
     _last_state    = _current_state;
 
-    if (current_state) {
+    if (_current_state) {
         _touch_start_time = esp_timer_get_time();
     }
 
     ESP_LOGI(TAG, "Touch sensor initialized (initial state: %s)",
-             current_state ? "TOUCHED" : "not touched");
+             _current_state ? "TOUCHED" : "not touched");
     return true;
 }
 
@@ -156,7 +156,7 @@ void TouchSensor::update() {
     /*
      * Check if state changed.
      */
-    if (newState != current_state) {
+    if (newState != _current_state) {
         // Save previous state
         _last_state = _current_state;
 
@@ -164,11 +164,11 @@ void TouchSensor::update() {
         _current_state = newState;
 
         // Set edge flags
-        if (current_state && !last_state) {
+        if (_current_state && !last_state) {
             // Just touched!
             _touched_flag     = true;
             _touch_start_time = esp_timer_get_time();
-        } else if (!current_state && last_state) {
+        } else if (!_current_state && last_state) {
             // Just released!
             _released_flag = true;
         }
@@ -186,7 +186,7 @@ bool TouchSensor::isTouched() const {
  * @brief Check if just touched (edge).
  */
 bool TouchSensor::wasTouched() {
-    if (touched_flag) {
+    if (_touched_flag) {
         _touched_flag = false;
         return true;
     }
@@ -197,7 +197,7 @@ bool TouchSensor::wasTouched() {
  * @brief Check if just released (edge).
  */
 bool TouchSensor::wasReleased() {
-    if (released_flag) {
+    if (_released_flag) {
         _released_flag = false;
         return true;
     }
@@ -208,7 +208,7 @@ bool TouchSensor::wasReleased() {
  * @brief Get touch duration.
  */
 uint32_t TouchSensor::getTouchedDuration() const {
-    if (!current_state) {
+    if (!_current_state) {
         return 0;
     }
 

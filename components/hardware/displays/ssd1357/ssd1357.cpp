@@ -173,7 +173,7 @@ SSD1357::SSD1357(gpio_num_t mosi_pin, gpio_num_t sck_pin, gpio_num_t cs_pin, gpi
  * =============================================================================
  */
 SSD1357::~SSD1357() {
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
         spi_bus_free(spi_host);
     }

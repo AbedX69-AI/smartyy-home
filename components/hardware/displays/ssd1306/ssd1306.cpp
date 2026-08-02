@@ -162,7 +162,7 @@ SSD1306::SSD1306(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address, i2c_po
       _ext_bus_handle(nullptr),
       _dev_handle(nullptr) {
     // Clear frame buffer
-    memset(buffer, 0, SSD1306_BUFFER_SIZE);
+    memset(_buffer, 0, SSD1306_BUFFER_SIZE);
 }
 
 /*
@@ -183,7 +183,7 @@ SSD1306::SSD1306(i2c_master_bus_handle_t busHandle, uint8_t address)
       _ext_bus_handle(busHandle),
       _dev_handle(nullptr) {
     // Clear frame buffer
-    memset(buffer, 0, SSD1306_BUFFER_SIZE);
+    memset(_buffer, 0, SSD1306_BUFFER_SIZE);
 }
 
 /*
@@ -192,8 +192,8 @@ SSD1306::SSD1306(i2c_master_bus_handle_t busHandle, uint8_t address)
  * =============================================================================
  */
 SSD1306::~SSD1306() {
-    if (initialized) {
-        if (use_shared_bus) {
+    if (_initialized) {
+        if (_use_shared_bus) {
             // Shared bus mode: remove our device, but don't delete the bus
             if (dev_handle) {
                 i2c_master_bus_rm_device(dev_handle);
@@ -216,7 +216,7 @@ SSD1306::~SSD1306() {
 bool SSD1306::init() {
     esp_err_t err;
 
-    if (use_shared_bus) {
+    if (_use_shared_bus) {
         /*
          * ---------------------------------------------------------------------
          * SHARED BUS MODE: Add device to existing bus
@@ -224,7 +224,7 @@ bool SSD1306::init() {
          */
         ESP_LOGI(TAG, "Initializing SSD1306 on shared I2C bus (addr=0x%02X)", address);
 
-        if (!ext_bus_handle) {
+        if (!_ext_bus_handle) {
             ESP_LOGE(TAG, "Invalid bus handle");
             return false;
         }
@@ -235,7 +235,7 @@ bool SSD1306::init() {
         devConfig.device_address      = _address;
         devConfig.scl_speed_hz        = 400000;  // 400kHz
 
-        err = i2c_master_bus_add_device(ext_bus_handle, &devConfig, &dev_handle);
+        err = i2c_master_bus_add_device(_ext_bus_handle, &devConfig, &dev_handle);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to add device to bus: %s", esp_err_to_name(err));
             return false;
@@ -274,10 +274,10 @@ bool SSD1306::init() {
     // Initialize the display hardware
     if (!initDisplay()) {
         // Cleanup on failure
-        if (use_shared_bus && dev_handle) {
+        if (_use_shared_bus && dev_handle) {
             i2c_master_bus_rm_device(dev_handle);
             _dev_handle = nullptr;
-        } else if (!use_shared_bus) {
+        } else if (!_use_shared_bus) {
             i2c_driver_delete(i2c_port);
         }
         return false;
@@ -360,7 +360,7 @@ bool SSD1306::initDisplay() {
 void SSD1306::sendCommand(uint8_t cmd) {
     uint8_t data[2] = {0x00, cmd};  // 0x00 = command mode
 
-    if (use_shared_bus) {
+    if (_use_shared_bus) {
         // New API
         i2c_master_transmit(dev_handle, data, 2, pdMS_TO_TICKS(100));
     } else {
@@ -390,7 +390,7 @@ void SSD1306::sendData(const uint8_t* data, size_t len) {
     txBuffer[0] = 0x40;  // Data mode
     memcpy(txBuffer + 1, data, len);
 
-    if (use_shared_bus) {
+    if (_use_shared_bus) {
         // New API
         i2c_master_transmit(dev_handle, txBuffer, len + 1, pdMS_TO_TICKS(100));
     } else {
@@ -418,7 +418,7 @@ void SSD1306::update() {
     sendCommand(SSD1306_PAGES - 1);  // End page
 
     // Send entire buffer
-    sendData(buffer, SSD1306_BUFFER_SIZE);
+    sendData(_buffer, SSD1306_BUFFER_SIZE);
 }
 
 /*
@@ -428,11 +428,11 @@ void SSD1306::update() {
  */
 
 void SSD1306::clear() {
-    memset(buffer, 0x00, SSD1306_BUFFER_SIZE);
+    memset(_buffer, 0x00, SSD1306_BUFFER_SIZE);
 }
 
 void SSD1306::fill() {
-    memset(buffer, 0xFF, SSD1306_BUFFER_SIZE);
+    memset(_buffer, 0xFF, SSD1306_BUFFER_SIZE);
 }
 
 /*

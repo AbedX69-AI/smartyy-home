@@ -168,11 +168,11 @@ Buzzer::Buzzer(gpio_num_t pin)
  * @brief Destructor.
  */
 Buzzer::~Buzzer() {
-    if (initialized) {
+    if (_initialized) {
         stop();
     }
-    if (mutex != NULL) {
-        vSemaphoreDelete(mutex);
+    if (_mutex != NULL) {
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
     }
 }
@@ -189,7 +189,7 @@ bool Buzzer::init() {
      * Create mutex for thread-safe access.
      */
     _mutex = xSemaphoreCreateMutex();
-    if (mutex == NULL) {
+    if (_mutex == NULL) {
         ESP_LOGE(TAG, "Failed to create mutex");
         return false;
     }
@@ -207,7 +207,7 @@ bool Buzzer::init() {
     esp_err_t ret = ledc_timer_config(&timerCfg);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "LEDC timer config failed: %s", esp_err_to_name(ret));
-        vSemaphoreDelete(mutex);
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
         return false;
     }
@@ -228,7 +228,7 @@ bool Buzzer::init() {
     ret = ledc_channel_config(&channelCfg);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "LEDC channel config failed: %s", esp_err_to_name(ret));
-        vSemaphoreDelete(mutex);
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
         return false;
     }
@@ -274,7 +274,7 @@ void Buzzer::setOutput(uint32_t frequencyHz, uint32_t duty) {
  * @note MUST be called while holding the mutex.
  */
 void Buzzer::killCurrentTask() {
-    if (task_handle != NULL) {
+    if (_task_handle != NULL) {
         /*
          * GRACEFUL TERMINATION:
          * 1. Set flag telling task to stop
@@ -286,23 +286,23 @@ void Buzzer::killCurrentTask() {
         _stop_requested = true;
 
         // Release mutex so the task can finish its current operation
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
 
         // Wait for task to exit gracefully
         uint32_t waited = 0;
-        while (task_handle != NULL && waited < BUZZER_STOP_TIMEOUT_MS) {
+        while (_task_handle != NULL && waited < BUZZER_STOP_TIMEOUT_MS) {
             vTaskDelay(pdMS_TO_TICKS(5));
             waited += 5;
         }
 
         // Re-acquire mutex
-        xSemaphoreTake(mutex, portMAX_DELAY);
+        xSemaphoreTake(_mutex, portMAX_DELAY);
 
         // If task still running after timeout, force-delete it
         // This is a fallback - should rarely happen
-        if (task_handle != NULL) {
+        if (_task_handle != NULL) {
             ESP_LOGW(TAG, "Task didn't exit gracefully, forcing delete");
-            vTaskDelete(task_handle);
+            vTaskDelete(_task_handle);
             _task_handle = NULL;
         }
 
@@ -430,16 +430,16 @@ void Buzzer::melodyTask(void* pvParameters) {
  * @brief Play a tone.
  */
 void Buzzer::tone(uint32_t frequencyHz, uint32_t durationMs, uint8_t volume) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
 
     if (frequencyHz == 0 || volume == 0) {
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
         return;
     }
 
@@ -449,7 +449,7 @@ void Buzzer::tone(uint32_t frequencyHz, uint32_t durationMs, uint8_t volume) {
     if (durationMs > 0) {
         ToneParams* params = new ToneParams{this, durationMs};
         BaseType_t ret     = xTaskCreate(toneTask, "buz_tone", BUZZER_TASK_STACK, params,
-                                         BUZZER_TASK_PRIORITY, &task_handle);
+                                         BUZZER_TASK_PRIORITY, &_task_handle);
         if (ret != pdPASS) {
             ESP_LOGE(TAG, "Failed to create tone task");
             setOutput(0, 0);
@@ -457,7 +457,7 @@ void Buzzer::tone(uint32_t frequencyHz, uint32_t durationMs, uint8_t volume) {
         }
     }
 
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
 }
 
 /**
@@ -467,9 +467,9 @@ void Buzzer::stop() {
     if (!_initialized)
         return;
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
 }
 
 /**
@@ -477,7 +477,7 @@ void Buzzer::stop() {
  */
 void Buzzer::sweepLog(uint32_t startHz, uint32_t endHz, uint32_t durationMs, uint8_t volume,
                       uint32_t stepMs) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
@@ -488,17 +488,17 @@ void Buzzer::sweepLog(uint32_t startHz, uint32_t endHz, uint32_t durationMs, uin
 
     SweepParams* params = new SweepParams{this, startHz, endHz, durationMs, volume, stepMs};
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
 
     BaseType_t ret = xTaskCreate(sweepTask, "buz_sweep", BUZZER_TASK_STACK + 1024, params,
-                                 BUZZER_TASK_PRIORITY, &task_handle);
+                                 BUZZER_TASK_PRIORITY, &_task_handle);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "Failed to create sweep task");
         delete params;
     }
 
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
 }
 
 /* ============================= Public API: Presets ============================= */
@@ -570,7 +570,7 @@ void Buzzer::click() {
  * @brief Play a melody.
  */
 bool Buzzer::playMelody(const BuzzerNote* notes, int count, uint16_t gapMs) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return false;
     }
@@ -587,20 +587,24 @@ bool Buzzer::playMelody(const BuzzerNote* notes, int count, uint16_t gapMs) {
 
     MelodyParams* params = new MelodyParams{this, notesCopy, count, gapMs};
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
 
     BaseType_t ret = xTaskCreate(melodyTask, "buz_melody", BUZZER_TASK_STACK, params,
-                                 BUZZER_TASK_PRIORITY, &task_handle);
+                                 BUZZER_TASK_PRIORITY, &_task_handle);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "Failed to create melody task");
         delete[] notesCopy;
         delete params;
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
         return false;
     }
 
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
+    /* cppcheck-suppress memleak
+     * notesCopy and params are owned by the task from here on, and it
+     * frees both before vTaskDelete. cppcheck cannot follow
+     * ownership through xTaskCreate's void* parameter. */
     return true;
 }
 

@@ -48,7 +48,7 @@ PWMDimmer::PWMDimmer(gpio_num_t pin, ledc_channel_t channel, ledc_timer_t timer)
  * =============================================================================
  */
 PWMDimmer::~PWMDimmer() {
-    if (initialized) {
+    if (_initialized) {
         off();
         ledc_stop(LEDC_LOW_SPEED_MODE, channel, 0);
     }
@@ -113,7 +113,7 @@ bool PWMDimmer::init(uint32_t frequency, ledc_timer_bit_t res) {
     ledc_fade_func_install(0);
 
     _initialized = true;
-    ESP_LOGI(TAG, "PWM dimmer initialized (maxDuty=%lu)", max_duty);
+    ESP_LOGI(TAG, "PWM dimmer initialized (maxDuty=%lu)", _max_duty);
     return true;
 }
 

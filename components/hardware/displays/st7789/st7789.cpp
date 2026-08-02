@@ -90,7 +90,7 @@ ST7789::ST7789(uint16_t width, uint16_t height, gpio_num_t mosi_pin, gpio_num_t 
  * =============================================================================
  */
 ST7789::~ST7789() {
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
         spi_bus_free(spi_host);
     }
@@ -103,7 +103,7 @@ ST7789::~ST7789() {
  */
 bool ST7789::init() {
     ESP_LOGI(TAG, "Initializing ST7789 %dx%d (MOSI=%d, SCK=%d, CS=%d, DC=%d, RST=%d, BLK=%d)",
-             disp_width, disp_height, mosi_pin, sck_pin, cs_pin, dc_pin, rst_pin, blk_pin);
+             _disp_width, disp_height, mosi_pin, sck_pin, cs_pin, dc_pin, rst_pin, blk_pin);
 
     /*
      * -------------------------------------------------------------------------
@@ -206,7 +206,7 @@ bool ST7789::init() {
     _initialized = true;
 
     // Set default offset for 240x280 display
-    if (disp_width == 240 && disp_height == 280) {
+    if (_disp_width == 240 && disp_height == 280) {
         setOffset(0, 20);
     }
 
@@ -615,7 +615,7 @@ void ST7789::setRotation(uint8_t r) {
 
     sendCommand(ST7789_MADCTL);
 
-    switch (rotation) {
+    switch (_rotation) {
         case 0:
             sendData(0x00);
             _width  = _disp_width;
@@ -685,7 +685,7 @@ void ST7789::setPartialArea(uint16_t startRow, uint16_t endRow) {
     sendCommand(ST7789_PTLON);
     _partial_mode = true;
 
-    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - y_offset, endRow - y_offset);
+    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - _y_offset, endRow - _y_offset);
 }
 
 void ST7789::setNormalMode() {
@@ -746,17 +746,17 @@ void ST7789::setupScroll(uint16_t topFixedRows, uint16_t bottomFixedRows) {
     // Send vertical scrolling definition
     sendCommand(ST7789_VSCRDEF);
     sendData16(topFixedRows);     // Top fixed area
-    sendData16(scroll_height);    // Scroll area height
+    sendData16(_scroll_height);   // Scroll area height
     sendData16(bottomFixedRows);  // Bottom fixed area
 
     _scroll_enabled = true;
 
-    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d", topFixedRows, scroll_height,
+    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d", topFixedRows, _scroll_height,
              bottomFixedRows);
 }
 
 void ST7789::scroll(uint16_t scrollOffset) {
-    if (!scroll_enabled) {
+    if (!_scroll_enabled) {
         ESP_LOGW(TAG, "Call setupScroll() before scroll()");
         return;
     }

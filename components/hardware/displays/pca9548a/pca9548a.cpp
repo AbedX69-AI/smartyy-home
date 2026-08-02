@@ -107,16 +107,16 @@ PCA9548A::PCA9548A(gpio_num_t sda_pin, gpio_num_t scl_pin, uint8_t address, gpio
  * Make sure to destroy those devices first.
  */
 PCA9548A::~PCA9548A() {
-    if (dev_handle) {
-        i2c_master_bus_rm_device(dev_handle);
+    if (_dev_handle) {
+        i2c_master_bus_rm_device(_dev_handle);
         _dev_handle = nullptr;
     }
-    if (bus_handle) {
-        i2c_del_master_bus(bus_handle);
+    if (_bus_handle) {
+        i2c_del_master_bus(_bus_handle);
         _bus_handle = nullptr;
     }
-    if (mutex) {
-        vSemaphoreDelete(mutex);
+    if (_mutex) {
+        vSemaphoreDelete(_mutex);
         _mutex = nullptr;
     }
     _initialized = false;
@@ -164,7 +164,7 @@ bool PCA9548A::init() {
      * -------------------------------------------------------------------------
      */
     _mutex = xSemaphoreCreateMutex();
-    if (mutex == nullptr) {
+    if (_mutex == nullptr) {
         ESP_LOGE(TAG, "Failed to create mutex");
         return false;
     }
@@ -185,7 +185,7 @@ bool PCA9548A::init() {
     busConfig.glitch_ignore_cnt            = 7;
     busConfig.flags.enable_internal_pullup = true;
 
-    esp_err_t err = i2c_new_master_bus(&busConfig, &bus_handle);
+    esp_err_t err = i2c_new_master_bus(&busConfig, &_bus_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "I2C bus init failed: %s", esp_err_to_name(err));
         return false;
@@ -204,10 +204,10 @@ bool PCA9548A::init() {
     devConfig.device_address      = _address;
     devConfig.scl_speed_hz        = 400000;  // 400kHz (fast mode)
 
-    err = i2c_master_bus_add_device(bus_handle, &devConfig, &dev_handle);
+    err = i2c_master_bus_add_device(_bus_handle, &devConfig, &_dev_handle);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to add PCA9548A device: %s", esp_err_to_name(err));
-        i2c_del_master_bus(bus_handle);
+        i2c_del_master_bus(_bus_handle);
         _bus_handle = nullptr;
         return false;
     }
@@ -228,9 +228,9 @@ bool PCA9548A::init() {
     if (!writeRegister(0x00)) {
         ESP_LOGE(TAG, "Failed to communicate with PCA9548A - check wiring!");
         _initialized = false;
-        i2c_master_bus_rm_device(dev_handle);
+        i2c_master_bus_rm_device(_dev_handle);
         _dev_handle = nullptr;
-        i2c_del_master_bus(bus_handle);
+        i2c_del_master_bus(_bus_handle);
         _bus_handle = nullptr;
         return false;
     }
@@ -261,7 +261,7 @@ bool PCA9548A::selectChannel(uint8_t channel) {
 }
 
 bool PCA9548A::enableChannels(uint8_t channelMask) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized");
         return false;
     }
@@ -282,12 +282,12 @@ bool PCA9548A::disableAll() {
      * 
      * We check initialized flag, but we also need the device handle.
      */
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGW(TAG, "disableAll called before initialization");
         return false;
     }
 
-    if (!dev_handle) {
+    if (!_dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return false;
     }
@@ -301,7 +301,7 @@ bool PCA9548A::disableAll() {
 }
 
 uint8_t PCA9548A::getEnabledChannels() const {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized");
         return 0xFF;
     }
@@ -359,7 +359,7 @@ void PCA9548A::reset() {
  */
 
 uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAddresses) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized");
         return 0;
     }
@@ -395,7 +395,7 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
         probeConfig.scl_speed_hz        = 100000;  // 100kHz for safety
 
         i2c_master_dev_handle_t probeHandle = nullptr;
-        esp_err_t err = i2c_master_bus_add_device(bus_handle, &probeConfig, &probeHandle);
+        esp_err_t err = i2c_master_bus_add_device(_bus_handle, &probeConfig, &probeHandle);
         if (err != ESP_OK) {
             continue;  // Failed to add device, skip
         }
@@ -427,19 +427,19 @@ uint8_t PCA9548A::scanChannel(uint8_t channel, uint8_t* addresses, uint8_t maxAd
  */
 
 bool PCA9548A::writeRegister(uint8_t value) {
-    if (!dev_handle) {
+    if (!_dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return false;
     }
 
-    if (mutex) {
-        xSemaphoreTake(mutex, pdMS_TO_TICKS(100));
+    if (_mutex) {
+        xSemaphoreTake(_mutex, pdMS_TO_TICKS(100));
     }
 
-    esp_err_t err = i2c_master_transmit(dev_handle, &value, 1, pdMS_TO_TICKS(100));
+    esp_err_t err = i2c_master_transmit(_dev_handle, &value, 1, pdMS_TO_TICKS(100));
 
-    if (mutex) {
-        xSemaphoreGive(mutex);
+    if (_mutex) {
+        xSemaphoreGive(_mutex);
     }
 
     if (err != ESP_OK) {
@@ -450,20 +450,20 @@ bool PCA9548A::writeRegister(uint8_t value) {
 }
 
 uint8_t PCA9548A::readRegister() const {
-    if (!dev_handle) {
+    if (!_dev_handle) {
         ESP_LOGE(TAG, "No device handle");
         return 0xFF;
     }
 
-    if (mutex) {
-        xSemaphoreTake(mutex, pdMS_TO_TICKS(100));
+    if (_mutex) {
+        xSemaphoreTake(_mutex, pdMS_TO_TICKS(100));
     }
 
     uint8_t value = 0xFF;
-    esp_err_t err = i2c_master_receive(dev_handle, &value, 1, pdMS_TO_TICKS(100));
+    esp_err_t err = i2c_master_receive(_dev_handle, &value, 1, pdMS_TO_TICKS(100));
 
-    if (mutex) {
-        xSemaphoreGive(mutex);
+    if (_mutex) {
+        xSemaphoreGive(_mutex);
     }
 
     if (err != ESP_OK) {

@@ -64,6 +64,40 @@ jobs:
           echo "$files"
           clang-format --dry-run --Werror $files
 
+  # ── Firmware static analysis ───────────────────────────────────────
+  #
+  # There is no ESP-IDF toolchain here, so nothing ever compiled the drivers.
+  # These two checks are what stands in for a compiler until CI's idf.py build
+  # runs, and they are the reason a whole class of breakage was found at all.
+  firmware-static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # A member renamed in a header but not at its uses is a compile error
+      # that no formatter, linter or test will notice. 228 of them shipped.
+      - name: Member naming matches its declarations
+        run: python3 tools/check-member-naming.py components devices
+
+      - name: cppcheck
+        run: |
+          pip install cppcheck
+          # Gates on warning + portability: the severities that mean
+          # "this is wrong". performance and style are advisory here —
+          # useStlAlgorithm on a fixed-size embedded array is not advice
+          # worth failing a build over.
+          cppcheck --enable=warning,portability \
+                   --inline-suppr --std=c++17 --error-exitcode=2 --quiet \
+                   --suppress=missingInclude --suppress=missingIncludeSystem \
+                   --suppress=unknownMacro \
+                   --suppress=normalCheckLevelMaxBranches \
+                   --suppress=memleak:components/hardware/buzzer/buzzer.cpp \
+                   --suppress=memleak:components/hardware/vibration/vibration.cpp \
+                   components/ devices/
+
   # ── cloud-backend (FastAPI) ────────────────────────────────────────
   backend-tests:
     runs-on: ubuntu-latest

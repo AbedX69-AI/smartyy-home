@@ -64,7 +64,7 @@ GC9A01::GC9A01(gpio_num_t mosi_pin, gpio_num_t sck_pin, gpio_num_t cs_pin, gpio_
  * =============================================================================
  */
 GC9A01::~GC9A01() {
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
         spi_bus_free(spi_host);
     }
@@ -472,7 +472,7 @@ void GC9A01::setWindow(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
  */
 
 void GC9A01::fillScreen(uint16_t color) {
-    fillRect(0, 0, width, height, color);
+    fillRect(0, 0, _width, _height, color);
 }
 
 void GC9A01::drawPixel(int16_t x, int16_t y, uint16_t color) {
@@ -792,7 +792,7 @@ void GC9A01::setRotation(uint8_t r) {
 
     sendCommand(GC9A01_MADCTL);
 
-    switch (rotation) {
+    switch (_rotation) {
         case 0:
             sendData(0x48);
             _width  = GC9A01_WIDTH;

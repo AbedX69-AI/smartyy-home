@@ -39,7 +39,7 @@ MAX98357::MAX98357(gpio_num_t din_pin, gpio_num_t bclk_pin, gpio_num_t lrc_pin, 
  * =============================================================================
  */
 MAX98357::~MAX98357() {
-    if (initialized && tx_handle) {
+    if (_initialized && tx_handle) {
         i2s_channel_disable(tx_handle);
         i2s_del_channel(tx_handle);
     }

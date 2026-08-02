@@ -101,7 +101,7 @@ ILI9341::ILI9341(gpio_num_t mosi_pin, gpio_num_t miso_pin, gpio_num_t sck_pin, g
  * =============================================================================
  */
 ILI9341::~ILI9341() {
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
         spi_bus_free(spi_host);
     }
@@ -404,7 +404,7 @@ void ILI9341::setWindow(int16_t x0, int16_t y0, int16_t x1, int16_t y1) {
  */
 
 void ILI9341::fillScreen(uint16_t color) {
-    fillRect(0, 0, width, height, color);
+    fillRect(0, 0, _width, _height, color);
 }
 
 void ILI9341::drawPixel(int16_t x, int16_t y, uint16_t color) {
@@ -721,7 +721,7 @@ void ILI9341::setRotation(uint8_t r) {
 
     sendCommand(ILI9341_MADCTL);
 
-    switch (rotation) {
+    switch (_rotation) {
         case 0:
             sendData(0x48);
             _width  = ILI9341_WIDTH;
@@ -845,7 +845,7 @@ void ILI9341::setPartialArea(uint16_t startRow, uint16_t endRow) {
     sendCommand(ILI9341_PTLON);
     _partial_mode = true;
 
-    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - y_offset, endRow - y_offset);
+    ESP_LOGI(TAG, "Partial mode: rows %d-%d", startRow - _y_offset, endRow - _y_offset);
 }
 
 void ILI9341::setNormalMode() {
@@ -904,17 +904,17 @@ void ILI9341::setupScroll(uint16_t topFixedRows, uint16_t bottomFixedRows) {
     // Send vertical scrolling definition
     sendCommand(ILI9341_VSCRDEF);
     sendData16(topFixedRows);     // Top fixed area
-    sendData16(scroll_height);    // Scroll area height
+    sendData16(_scroll_height);   // Scroll area height
     sendData16(bottomFixedRows);  // Bottom fixed area
 
     _scroll_enabled = true;
 
-    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d", topFixedRows, scroll_height,
+    ESP_LOGI(TAG, "Scroll setup: top=%d, scroll=%d, bottom=%d", topFixedRows, _scroll_height,
              bottomFixedRows);
 }
 
 void ILI9341::scroll(uint16_t scrollOffset) {
-    if (!scroll_enabled) {
+    if (!_scroll_enabled) {
         ESP_LOGW(TAG, "Call setupScroll() before scroll()");
         return;
     }

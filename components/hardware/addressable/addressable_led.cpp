@@ -305,7 +305,7 @@ AddressableLED::AddressableLED(gpio_num_t pin, uint16_t num_leds, LedType type, 
     _buffer_size = _num_leds * _bytes_per_led;
 
     ESP_LOGI(TAG, "Created AddressableLED: %d LEDs, %d bytes/LED, buffer=%d bytes", num_leds,
-             bytes_per_led, buffer_size);
+             _bytes_per_led, _buffer_size);
 }
 
 /*
@@ -321,23 +321,23 @@ AddressableLED::~AddressableLED() {
      * 3. Free buffers
      */
 
-    if (rmt_encoder) {
-        rmt_del_encoder(rmt_encoder);
+    if (_rmt_encoder) {
+        rmt_del_encoder(_rmt_encoder);
         _rmt_encoder = nullptr;
     }
 
-    if (rmt_channel) {
-        rmt_disable(rmt_channel);
-        rmt_del_channel(rmt_channel);
+    if (_rmt_channel) {
+        rmt_disable(_rmt_channel);
+        rmt_del_channel(_rmt_channel);
         _rmt_channel = nullptr;
     }
 
-    if (front_buffer) {
+    if (_front_buffer) {
         delete[] _front_buffer;
         _front_buffer = nullptr;
     }
 
-    if (back_buffer) {
+    if (_back_buffer) {
         delete[] _back_buffer;
         _back_buffer = nullptr;
     }
@@ -368,16 +368,16 @@ bool AddressableLED::init() {
     _front_buffer = new uint8_t[_buffer_size];
     _back_buffer  = new uint8_t[_buffer_size];
 
-    if (!front_buffer || !back_buffer) {
-        ESP_LOGE(TAG, "Failed to allocate buffers (%d bytes each)", buffer_size);
+    if (!_front_buffer || !_back_buffer) {
+        ESP_LOGE(TAG, "Failed to allocate buffers (%d bytes each)", _buffer_size);
         return false;
     }
 
     // Initialize buffers to zero (all LEDs off)
-    memset(front_buffer, 0, buffer_size);
-    memset(back_buffer, 0, buffer_size);
+    memset(_front_buffer, 0, _buffer_size);
+    memset(_back_buffer, 0, _buffer_size);
 
-    ESP_LOGI(TAG, "Allocated double buffers: %d bytes each", buffer_size);
+    ESP_LOGI(TAG, "Allocated double buffers: %d bytes each", _buffer_size);
 
     /*
      * -------------------------------------------------------------------------
@@ -399,7 +399,7 @@ bool AddressableLED::init() {
     tx_config.flags.invert_out        = false;
     tx_config.flags.with_dma          = false;  // DMA not needed for most strips
 
-    esp_err_t err = rmt_new_tx_channel(&tx_config, &rmt_channel);
+    esp_err_t err = rmt_new_tx_channel(&tx_config, &_rmt_channel);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to create RMT channel: %s", esp_err_to_name(err));
         return false;
@@ -417,7 +417,7 @@ bool AddressableLED::init() {
      */
     if (!createEncoder()) {
         ESP_LOGE(TAG, "Failed to create encoder");
-        rmt_del_channel(rmt_channel);
+        rmt_del_channel(_rmt_channel);
         return false;
     }
 
@@ -428,7 +428,7 @@ bool AddressableLED::init() {
      * STEP 4: Enable RMT channel
      * -------------------------------------------------------------------------
      */
-    err = rmt_enable(rmt_channel);
+    err = rmt_enable(_rmt_channel);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Failed to enable RMT: %s", esp_err_to_name(err));
         return false;
@@ -623,7 +623,7 @@ void AddressableLED::writeToBuffer(uint16_t index, uint8_t r, uint8_t g, uint8_t
      * Write bytes in the correct order based on colorOrder.
      * Each case assigns bytes 0, 1, 2, ... in the order specified.
      */
-    switch (color_order) {
+    switch (_color_order) {
         // 3-channel orders
         case ColorOrder::GRB:
             _back_buffer[offset + 0] = cg;
@@ -722,7 +722,7 @@ void AddressableLED::writeToBuffer(uint16_t index, uint8_t r, uint8_t g, uint8_t
  * =============================================================================
  */
 void AddressableLED::setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGW(TAG, "setPixel called before init()");
         return;
     }
@@ -736,13 +736,13 @@ void AddressableLED::setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b) {
  * =============================================================================
  */
 void AddressableLED::setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t w) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGW(TAG, "setPixel called before init()");
         return;
     }
 
     // Warn if using RGBW on RGB strip
-    if (led_type == LedType::WS2812B) {
+    if (_led_type == LedType::WS2812B) {
         ESP_LOGW(TAG, "setPixel(RGBW) called on WS2812B strip - W ignored");
         writeToBuffer(index, r, g, b, 0, 0, 0);
         return;
@@ -758,19 +758,19 @@ void AddressableLED::setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b, u
  */
 void AddressableLED::setPixel(uint16_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t ww,
                               uint8_t cw) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGW(TAG, "setPixel called before init()");
         return;
     }
 
     // Warn if using RGBWW on non-RGBWW strip
-    if (led_type == LedType::WS2812B) {
+    if (_led_type == LedType::WS2812B) {
         ESP_LOGW(TAG, "setPixel(RGBWW) called on WS2812B - WW/CW ignored");
         writeToBuffer(index, r, g, b, 0, 0, 0);
         return;
     }
 
-    if (led_type == LedType::SK6812_RGBW) {
+    if (_led_type == LedType::SK6812_RGBW) {
         ESP_LOGW(TAG, "setPixel(RGBWW) called on RGBW strip - CW ignored, WW used as W");
         writeToBuffer(index, r, g, b, ww, 0, 0);
         return;
@@ -812,7 +812,7 @@ void AddressableLED::clear() {
         return;
 
     // Faster than calling setPixel for each LED
-    memset(back_buffer, 0, buffer_size);
+    memset(_back_buffer, 0, _buffer_size);
 }
 
 /*
@@ -864,7 +864,7 @@ bool AddressableLED::isGammaCorrectionEnabled() const {
  * requires more complex state management.
  */
 void AddressableLED::show() {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGW(TAG, "show() called before init()");
         return;
     }
@@ -894,14 +894,15 @@ void AddressableLED::show() {
     rmt_transmit_config_t tx_config = {};
     tx_config.loop_count            = 0;  // No looping
 
-    esp_err_t err = rmt_transmit(rmt_channel, rmt_encoder, front_buffer, buffer_size, &tx_config);
+    esp_err_t err =
+            rmt_transmit(_rmt_channel, _rmt_encoder, _front_buffer, _buffer_size, &tx_config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "RMT transmit failed: %s", esp_err_to_name(err));
         return;
     }
 
     // Wait for transmission to complete
-    err = rmt_tx_wait_all_done(rmt_channel, pdMS_TO_TICKS(1000));
+    err = rmt_tx_wait_all_done(_rmt_channel, pdMS_TO_TICKS(1000));
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "RMT wait failed: %s", esp_err_to_name(err));
     }

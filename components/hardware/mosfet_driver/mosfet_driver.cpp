@@ -85,7 +85,7 @@ MosfetDriver::MosfetDriver(gpio_num_t pin, ledc_channel_t channel, ledc_timer_t 
  * =============================================================================
  */
 MosfetDriver::~MosfetDriver() {
-    if (initialized) {
+    if (_initialized) {
         off();
         ledc_stop(LEDC_LOW_SPEED_MODE, channel, 0);
     }
@@ -150,7 +150,7 @@ bool MosfetDriver::init(uint32_t frequency, ledc_timer_bit_t res) {
     ledc_fade_func_install(0);
 
     _initialized = true;
-    ESP_LOGI(TAG, "MOSFET driver initialized (maxDuty=%lu)", max_duty);
+    ESP_LOGI(TAG, "MOSFET driver initialized (maxDuty=%lu)", _max_duty);
     return true;
 }
 

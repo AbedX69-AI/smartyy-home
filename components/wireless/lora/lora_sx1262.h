@@ -143,11 +143,11 @@
 #define SX1262_CMD_SET_PA_CONFIG        0x95
 #define SX1262_CMD_SET_FALLBACK_MODE    0x93
 
-#define SX1262_CMD_SET_DIO_IRQ_PARAMS   0x08
-#define SX1262_CMD_GET_IRQ_STATUS       0x12
-#define SX1262_CMD_CLR_IRQ_STATUS       0x02
-#define SX1262_CMD_SET_DIO2_AS_RF_SW    0x9D
-#define SX1262_CMD_SET_DIO3_AS_TCXO     0x97
+#define SX1262_CMD_SET_DIO_IRQ_PARAMS 0x08
+#define SX1262_CMD_GET_IRQ_STATUS     0x12
+#define SX1262_CMD_CLR_IRQ_STATUS     0x02
+#define SX1262_CMD_SET_DIO2_AS_RF_SW  0x9D
+#define SX1262_CMD_SET_DIO3_AS_TCXO   0x97
 
 #define SX1262_CMD_SET_RF_FREQUENCY     0x86
 #define SX1262_CMD_SET_PKT_TYPE         0x8A
@@ -165,102 +165,98 @@
 #define SX1262_CMD_GET_STATS            0x10
 #define SX1262_CMD_RESET_STATS          0x00
 
-#define SX1262_CMD_WRITE_REGISTER       0x0D
-#define SX1262_CMD_READ_REGISTER        0x1D
-#define SX1262_CMD_WRITE_BUFFER         0x0E
-#define SX1262_CMD_READ_BUFFER          0x1E
+#define SX1262_CMD_WRITE_REGISTER 0x0D
+#define SX1262_CMD_READ_REGISTER  0x1D
+#define SX1262_CMD_WRITE_BUFFER   0x0E
+#define SX1262_CMD_READ_BUFFER    0x1E
 
-#define SX1262_CMD_GET_DEVICE_ERRORS    0x17
-#define SX1262_CMD_CLR_DEVICE_ERRORS    0x07
+#define SX1262_CMD_GET_DEVICE_ERRORS 0x17
+#define SX1262_CMD_CLR_DEVICE_ERRORS 0x07
 
 /* ─── IRQ Flags ──────────────────────────────────────────────────────────── */
-#define SX1262_IRQ_TX_DONE              0x0001
-#define SX1262_IRQ_RX_DONE              0x0002
-#define SX1262_IRQ_PREAMBLE_DETECTED    0x0004
-#define SX1262_IRQ_SYNC_WORD_VALID      0x0008
-#define SX1262_IRQ_HEADER_VALID         0x0010
-#define SX1262_IRQ_HEADER_ERR           0x0020
-#define SX1262_IRQ_CRC_ERR              0x0040
-#define SX1262_IRQ_CAD_DONE             0x0080
-#define SX1262_IRQ_CAD_DETECTED         0x0100
-#define SX1262_IRQ_TIMEOUT              0x0200
-#define SX1262_IRQ_ALL                  0x03FF
+#define SX1262_IRQ_TX_DONE           0x0001
+#define SX1262_IRQ_RX_DONE           0x0002
+#define SX1262_IRQ_PREAMBLE_DETECTED 0x0004
+#define SX1262_IRQ_SYNC_WORD_VALID   0x0008
+#define SX1262_IRQ_HEADER_VALID      0x0010
+#define SX1262_IRQ_HEADER_ERR        0x0020
+#define SX1262_IRQ_CRC_ERR           0x0040
+#define SX1262_IRQ_CAD_DONE          0x0080
+#define SX1262_IRQ_CAD_DETECTED      0x0100
+#define SX1262_IRQ_TIMEOUT           0x0200
+#define SX1262_IRQ_ALL               0x03FF
 
 /* ─── Constants ──────────────────────────────────────────────────────────── */
-#define LORA_MAX_PAYLOAD    255
+#define LORA_MAX_PAYLOAD 255
 
 /* ─── Pin Configuration ──────────────────────────────────────────────────── */
 
 struct LoRaPins {
-    int sck;
-    int mosi;
-    int miso;
-    int nss;        ///< Chip select
-    int reset;      ///< NRESET
-    int busy;       ///< BUSY pin
-    int dio1;       ///< DIO1 (interrupt)
+    /*
+     * -1 rather than 0. Zero is a real, usable GPIO, so a default-constructed
+     * LoRaPins used before begin() would silently drive pin 0 instead of
+     * failing. An invalid pin is the honest default.
+     */
+    int sck   = -1;
+    int mosi  = -1;
+    int miso  = -1;
+    int nss   = -1;  ///< Chip select
+    int reset = -1;  ///< NRESET
+    int busy  = -1;  ///< BUSY pin
+    int dio1  = -1;  ///< DIO1 (interrupt)
 };
 
 /* Predefined pin configs for known boards */
 namespace LoRaPinPresets {
-    /* XIAO ESP32-S3 + Wio-SX1262 (B2B connector / kit version) */
-    static constexpr LoRaPins XIAO_S3_WIO_B2B = {
+/* XIAO ESP32-S3 + Wio-SX1262 (B2B connector / kit version) */
+static constexpr LoRaPins XIAO_S3_WIO_B2B = {
+        .sck = 7, .mosi = 9, .miso = 8, .nss = 41, .reset = 3, .busy = 4, .dio1 = 2};
+
+/* XIAO ESP32-S3 + Wio-SX1262 (edge pin / non-kit version) */
+static constexpr LoRaPins XIAO_S3_WIO_EDGE = {
         .sck   = 7,
         .mosi  = 9,
         .miso  = 8,
-        .nss   = 41,
-        .reset = 3,
-        .busy  = 4,
-        .dio1  = 2
-    };
+        .nss   = 4,  // D2
+        .reset = 3,  // D1
+        .busy  = 2,  // D0
+        .dio1  = 1   // D0 area
+};
 
-    /* XIAO ESP32-S3 + Wio-SX1262 (edge pin / non-kit version) */
-    static constexpr LoRaPins XIAO_S3_WIO_EDGE = {
-        .sck   = 7,
-        .mosi  = 9,
-        .miso  = 8,
-        .nss   = 4,     // D2
-        .reset = 3,     // D1
-        .busy  = 2,     // D0
-        .dio1  = 1      // D0 area
-    };
-
-    /* Generic: user must fill in pins */
-    static constexpr LoRaPins CUSTOM = {
-        .sck = -1, .mosi = -1, .miso = -1,
-        .nss = -1, .reset = -1, .busy = -1, .dio1 = -1
-    };
-}
+/* Generic: user must fill in pins */
+static constexpr LoRaPins CUSTOM = {
+        .sck = -1, .mosi = -1, .miso = -1, .nss = -1, .reset = -1, .busy = -1, .dio1 = -1};
+}  // namespace LoRaPinPresets
 
 /* ─── LoRa Configuration ─────────────────────────────────────────────────── */
 
 struct LoRaConfig {
-    uint32_t    frequency       = 915000000;    ///< Hz (868000000 for EU, 915000000 for US)
-    uint8_t     spreading_factor = 7;           ///< 7-12
-    uint8_t     bandwidth       = 4;            ///< 0=7.8k 1=10.4k 2=15.6k 3=20.8k 4=31.25k
-                                                ///< 5=41.7k 6=62.5k 7=125k 8=250k 9=500k
-    uint8_t     coding_rate     = 1;            ///< 1=4/5 2=4/6 3=4/7 4=4/8
-    int8_t      tx_power        = 22;           ///< dBm (-9 to +22)
-    uint16_t    preamble_length = 8;
-    bool        crc_on          = true;
-    bool        implicit_header = false;        ///< false = explicit (includes length)
-    uint8_t     sync_word       = 0x12;         ///< 0x12=private, 0x34=public (LoRaWAN)
-    bool        use_dcdc        = true;         ///< DC-DC converter (lower power)
-    bool        use_dio2_rf_sw  = true;         ///< DIO2 controls RF switch (common on modules)
+    uint32_t frequency       = 915000000;  ///< Hz (868000000 for EU, 915000000 for US)
+    uint8_t spreading_factor = 7;          ///< 7-12
+    uint8_t bandwidth        = 4;          ///< 0=7.8k 1=10.4k 2=15.6k 3=20.8k 4=31.25k
+                                           ///< 5=41.7k 6=62.5k 7=125k 8=250k 9=500k
+    uint8_t coding_rate      = 1;          ///< 1=4/5 2=4/6 3=4/7 4=4/8
+    int8_t tx_power          = 22;         ///< dBm (-9 to +22)
+    uint16_t preamble_length = 8;
+    bool crc_on              = true;
+    bool implicit_header     = false;  ///< false = explicit (includes length)
+    uint8_t sync_word        = 0x12;   ///< 0x12=private, 0x34=public (LoRaWAN)
+    bool use_dcdc            = true;   ///< DC-DC converter (lower power)
+    bool use_dio2_rf_sw      = true;   ///< DIO2 controls RF switch (common on modules)
 };
 
 /* ─── RX Packet Info ─────────────────────────────────────────────────────── */
 
 struct LoRaRxPacket {
-    uint8_t     data[LORA_MAX_PAYLOAD];
-    uint8_t     length;
-    int16_t     rssi;       ///< Received signal strength in dBm
-    int8_t      snr;        ///< Signal-to-noise ratio in dB
+    uint8_t data[LORA_MAX_PAYLOAD];
+    uint8_t length;
+    int16_t rssi;  ///< Received signal strength in dBm
+    int8_t snr;    ///< Signal-to-noise ratio in dB
 };
 
 /* ─── Callbacks ──────────────────────────────────────────────────────────── */
 
-using LoRaRxCb = std::function<void(const LoRaRxPacket* packet)>;
+using LoRaRxCb     = std::function<void(const LoRaRxPacket* packet)>;
 using LoRaTxDoneCb = std::function<void()>;
 
 /* ─── Main Class ─────────────────────────────────────────────────────────── */
@@ -268,7 +264,7 @@ using LoRaTxDoneCb = std::function<void()>;
 class LoRaSX1262 {
 public:
     static LoRaSX1262& instance();
-    LoRaSX1262(const LoRaSX1262&) = delete;
+    LoRaSX1262(const LoRaSX1262&)            = delete;
     LoRaSX1262& operator=(const LoRaSX1262&) = delete;
 
     /* ─── Lifecycle ────────────────────────────────────────────────────── */
@@ -280,7 +276,7 @@ public:
      * @param config  LoRa radio parameters
      * @return ESP_OK on success
      */
-    esp_err_t begin(const LoRaPins& pins = LoRaPinPresets::XIAO_S3_WIO_B2B,
+    esp_err_t begin(const LoRaPins& pins     = LoRaPinPresets::XIAO_S3_WIO_B2B,
                     const LoRaConfig& config = LoRaConfig{});
 
     /**
@@ -382,19 +378,19 @@ private:
     void reset();
     void setStandby(uint8_t mode = 0x00);  // 0=STDBY_RC, 1=STDBY_XOSC
     void setSleep(uint8_t config = 0x00);
-    void setPacketType(uint8_t type);       // 0=FSK, 1=LoRa
+    void setPacketType(uint8_t type);  // 0=FSK, 1=LoRa
     void setRfFrequency(uint32_t freq_hz);
     void setPaConfig(int8_t power_dbm);
     void setTxParams(int8_t power, uint8_t ramp_time);
     void setModulationParams(uint8_t sf, uint8_t bw, uint8_t cr, uint8_t ldro);
     void setPacketParams(uint16_t preamble, uint8_t header_type, uint8_t payload_len,
-                          uint8_t crc_type, uint8_t invert_iq);
+                         uint8_t crc_type, uint8_t invert_iq);
     void setBufferBaseAddress(uint8_t tx_base, uint8_t rx_base);
-    void setDioIrqParams(uint16_t irq_mask, uint16_t dio1_mask,
-                          uint16_t dio2_mask, uint16_t dio3_mask);
+    void setDioIrqParams(uint16_t irq_mask, uint16_t dio1_mask, uint16_t dio2_mask,
+                         uint16_t dio3_mask);
     uint16_t getIrqStatus() const;
     void clearIrqStatus(uint16_t mask);
-    void setRegulatorMode(uint8_t mode);    // 0=LDO, 1=DC-DC
+    void setRegulatorMode(uint8_t mode);  // 0=LDO, 1=DC-DC
     void setDio2AsRfSwitch(bool enable);
     void calibrateImage(uint32_t freq_hz);
     void setSyncWord(uint8_t sync);
@@ -406,18 +402,18 @@ private:
     void handleIrq();
 
     /* State */
-    bool                _initialized;
-    LoRaPins            _pins;
-    LoRaConfig          _config;
+    bool _initialized;
+    LoRaPins _pins;
+    LoRaConfig _config;
     spi_device_handle_t _spi;
-    SemaphoreHandle_t   _spi_mutex;
-    SemaphoreHandle_t   _tx_done_sem;
-    TaskHandle_t        _irq_task;
-    SemaphoreHandle_t   _irq_sem;
-    bool                _receiving;
+    SemaphoreHandle_t _spi_mutex;
+    SemaphoreHandle_t _tx_done_sem;
+    TaskHandle_t _irq_task;
+    SemaphoreHandle_t _irq_sem;
+    bool _receiving;
 
-    LoRaRxCb            _rx_cb;
-    LoRaTxDoneCb        _tx_done_cb;
+    LoRaRxCb _rx_cb;
+    LoRaTxDoneCb _tx_done_cb;
 };
 
-#endif // LORA_SX1262_H
+#endif  // LORA_SX1262_H

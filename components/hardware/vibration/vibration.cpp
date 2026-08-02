@@ -129,11 +129,11 @@ Vibration::Vibration(gpio_num_t pin)
  * @brief Destructor.
  */
 Vibration::~Vibration() {
-    if (initialized) {
+    if (_initialized) {
         stop();
     }
-    if (mutex != NULL) {
-        vSemaphoreDelete(mutex);
+    if (_mutex != NULL) {
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
     }
 }
@@ -150,7 +150,7 @@ bool Vibration::init() {
      * Create mutex for thread-safe access.
      */
     _mutex = xSemaphoreCreateMutex();
-    if (mutex == NULL) {
+    if (_mutex == NULL) {
         ESP_LOGE(TAG, "Failed to create mutex");
         return false;
     }
@@ -168,7 +168,7 @@ bool Vibration::init() {
     esp_err_t ret = ledc_timer_config(&timerCfg);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "LEDC timer config failed: %s", esp_err_to_name(ret));
-        vSemaphoreDelete(mutex);
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
         return false;
     }
@@ -189,7 +189,7 @@ bool Vibration::init() {
     ret = ledc_channel_config(&channelCfg);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "LEDC channel config failed: %s", esp_err_to_name(ret));
-        vSemaphoreDelete(mutex);
+        vSemaphoreDelete(_mutex);
         _mutex = NULL;
         return false;
     }
@@ -227,7 +227,7 @@ void Vibration::setOutput(uint32_t duty) {
  * @note MUST be called while holding the mutex.
  */
 void Vibration::killCurrentTask() {
-    if (task_handle != NULL) {
+    if (_task_handle != NULL) {
         /*
          * GRACEFUL TERMINATION:
          * 1. Set flag telling task to stop
@@ -239,22 +239,22 @@ void Vibration::killCurrentTask() {
         _stop_requested = true;
 
         // Release mutex so the task can finish its current operation
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
 
         // Wait for task to exit gracefully
         uint32_t waited = 0;
-        while (task_handle != NULL && waited < VIB_STOP_TIMEOUT_MS) {
+        while (_task_handle != NULL && waited < VIB_STOP_TIMEOUT_MS) {
             vTaskDelay(pdMS_TO_TICKS(5));
             waited += 5;
         }
 
         // Re-acquire mutex
-        xSemaphoreTake(mutex, portMAX_DELAY);
+        xSemaphoreTake(_mutex, portMAX_DELAY);
 
         // If task still running after timeout, force-delete it
-        if (task_handle != NULL) {
+        if (_task_handle != NULL) {
             ESP_LOGW(TAG, "Task didn't exit gracefully, forcing delete");
-            vTaskDelete(task_handle);
+            vTaskDelete(_task_handle);
             _task_handle = NULL;
         }
 
@@ -347,16 +347,16 @@ void Vibration::patternTask(void* pvParameters) {
  * @brief Vibrate for a duration.
  */
 void Vibration::vibrate(uint32_t durationMs, uint8_t intensity) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return;
     }
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
 
     if (intensity == 0) {
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
         return;
     }
 
@@ -366,7 +366,7 @@ void Vibration::vibrate(uint32_t durationMs, uint8_t intensity) {
     if (durationMs > 0) {
         VibrateParams* params = new VibrateParams{this, durationMs};
         BaseType_t ret        = xTaskCreate(vibrateTask, "vib_pulse", VIB_TASK_STACK, params,
-                                            VIB_TASK_PRIORITY, &task_handle);
+                                            VIB_TASK_PRIORITY, &_task_handle);
         if (ret != pdPASS) {
             ESP_LOGE(TAG, "Failed to create vibrate task");
             setOutput(0);
@@ -374,7 +374,7 @@ void Vibration::vibrate(uint32_t durationMs, uint8_t intensity) {
         }
     }
 
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
 }
 
 /**
@@ -384,9 +384,9 @@ void Vibration::stop() {
     if (!_initialized)
         return;
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
 }
 
 /* ============================= Public API: Presets ============================= */
@@ -472,7 +472,7 @@ void Vibration::pulse() {
  * @brief Play a custom pattern.
  */
 bool Vibration::playPattern(const VibrationStep* steps, int count) {
-    if (!initialized) {
+    if (!_initialized) {
         ESP_LOGE(TAG, "Not initialized - call init() first");
         return false;
     }
@@ -486,20 +486,24 @@ bool Vibration::playPattern(const VibrationStep* steps, int count) {
 
     PatternParams* params = new PatternParams{this, stepsCopy, count};
 
-    xSemaphoreTake(mutex, portMAX_DELAY);
+    xSemaphoreTake(_mutex, portMAX_DELAY);
     killCurrentTask();
 
     BaseType_t ret = xTaskCreate(patternTask, "vib_pattern", VIB_TASK_STACK, params,
-                                 VIB_TASK_PRIORITY, &task_handle);
+                                 VIB_TASK_PRIORITY, &_task_handle);
     if (ret != pdPASS) {
         ESP_LOGE(TAG, "Failed to create pattern task");
         delete[] stepsCopy;
         delete params;
-        xSemaphoreGive(mutex);
+        xSemaphoreGive(_mutex);
         return false;
     }
 
-    xSemaphoreGive(mutex);
+    xSemaphoreGive(_mutex);
+    /* cppcheck-suppress memleak
+     * stepsCopy and params are owned by the task from here on, and it
+     * frees both before vTaskDelete. cppcheck cannot follow
+     * ownership through xTaskCreate's void* parameter. */
     return true;
 }
 

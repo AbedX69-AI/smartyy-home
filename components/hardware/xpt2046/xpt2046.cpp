@@ -79,7 +79,7 @@ XPT2046::XPT2046(spi_host_device_t spi_host, gpio_num_t cs_pin, gpio_num_t irq_p
  * =============================================================================
  */
 XPT2046::~XPT2046() {
-    if (initialized && spi_device) {
+    if (_initialized && spi_device) {
         spi_bus_remove_device(spi_device);
     }
 }
@@ -213,8 +213,8 @@ bool XPT2046::getPosition(int16_t* x, int16_t* y) const {
     }
 
     // Map raw to screen coordinates
-    int16_t screenX = mapValue(rawX, cal_x_min, cal_x_max, 0, screen_width - 1);
-    int16_t screenY = mapValue(rawY, cal_y_min, cal_y_max, 0, screen_height - 1);
+    int16_t screenX = mapValue(rawX, _cal_x_min, _cal_x_max, 0, _screen_width - 1);
+    int16_t screenY = mapValue(rawY, _cal_y_min, _cal_y_max, 0, _screen_height - 1);
 
     // Clamp to screen bounds
     if (screenX < 0)
@@ -227,7 +227,7 @@ bool XPT2046::getPosition(int16_t* x, int16_t* y) const {
         screenY = _screen_height - 1;
 
     // Apply rotation
-    switch (rotation) {
+    switch (_rotation) {
         case 0:  // No rotation
             *x = screenX;
             *y = screenY;

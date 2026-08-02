@@ -283,8 +283,8 @@ RotaryEncoder::~RotaryEncoder() {
      * 
      * We remove handlers for both CLK and DT.
      */
-    gpio_isr_handler_remove(pin_clk);
-    gpio_isr_handler_remove(pin_dt);
+    gpio_isr_handler_remove(_pin_clk);
+    gpio_isr_handler_remove(_pin_dt);
 }
 
 /**
@@ -316,7 +316,8 @@ bool RotaryEncoder::init() {
      * TAG = "RotaryEncoder" (defined at top of file)
      * %d = format specifier for integers
      */
-    ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d", pin_clk, pin_dt, pin_sw);
+    ESP_LOGI(TAG, "Initializing rotary encoder on CLK=%d, DT=%d, SW=%d", _pin_clk, _pin_dt,
+             _pin_sw);
 
     /*
      * -------------------------------------------------------------------------
@@ -411,8 +412,8 @@ bool RotaryEncoder::init() {
     /*
      * gpio_get_level() returns 0 or 1 for the pin's current voltage.
      */
-    uint8_t clk = gpio_get_level(pin_clk);
-    uint8_t dt  = gpio_get_level(pin_dt);
+    uint8_t clk = gpio_get_level(_pin_clk);
+    uint8_t dt  = gpio_get_level(_pin_dt);
 
     /*
      * Combine into a 2-bit state value:
@@ -429,7 +430,7 @@ bool RotaryEncoder::init() {
      * Read initial button state.
      * Button is active LOW: pressed = pin reads 0
      */
-    _last_button_state = (gpio_get_level(pin_sw) == 0);
+    _last_button_state = (gpio_get_level(_pin_sw) == 0);
 
     /*
      * Initialize timing for debounce.
@@ -481,8 +482,8 @@ bool RotaryEncoder::init() {
      * 'this' is a pointer to the current encoder object.
      * Inside isrHandler, we cast it back to RotaryEncoder*.
      */
-    gpio_isr_handler_add(pin_clk, isrHandler, this);
-    gpio_isr_handler_add(pin_dt, isrHandler, this);
+    gpio_isr_handler_add(_pin_clk, isrHandler, this);
+    gpio_isr_handler_add(_pin_dt, isrHandler, this);
 
     ESP_LOGI(TAG, "Encoder initialized successfully");
     return true;
@@ -798,7 +799,7 @@ void RotaryEncoder::setPosition(int32_t pos) {
  * So: pressed = (level == 0)
  */
 bool RotaryEncoder::isButtonPressed() const {
-    return gpio_get_level(pin_sw) == 0;
+    return gpio_get_level(_pin_sw) == 0;
 }
 
 /**
@@ -849,7 +850,7 @@ bool RotaryEncoder::wasButtonPressed() {
      * If the button changed recently (within 50ms), ignore this check.
      * This filters out the rapid on/off bouncing of mechanical contacts.
      */
-    if (now - last_button_change_time < BUTTON_DEBOUNCE_US) {
+    if (now - _last_button_change_time < BUTTON_DEBOUNCE_US) {
         return false;  // Still in debounce window, ignore
     }
 
@@ -869,7 +870,7 @@ bool RotaryEncoder::wasButtonPressed() {
      * If state changed (either pressed or released), remember the new state
      * and when it changed.
      */
-    if (currentState != last_button_state) {
+    if (currentState != _last_button_state) {
         _last_button_state       = currentState;
         _last_button_change_time = now;
     }
