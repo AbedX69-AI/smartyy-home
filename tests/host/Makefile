@@ -30,7 +30,7 @@ endif
 COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.o \
                $(BUILD)/protocol.o $(BUILD)/protocol_types.o $(BUILD)/device_identity.o \
                $(BUILD)/device_directory.o $(BUILD)/room_directory.o \
-               $(BUILD)/pairing.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o \
+               $(BUILD)/pairing.o $(BUILD)/install_code.o $(BUILD)/heartbeat.o $(BUILD)/room_modes.o \
                $(BUILD)/room_controller.o $(BUILD)/automation.o \
                $(BUILD)/device_runtime.o \
                $(BUILD)/doorbell.o $(BUILD)/motion_detector.o \
@@ -39,7 +39,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
           test_doorbell test_motion_detector test_cloud_relay test_event_logger \
-          test_config_store test_names test_notify test_sleep_manager
+          test_config_store test_names test_notify test_sleep_manager test_install_code
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -116,6 +116,19 @@ $(BUILD)/motion_detector.o: $(COMP)/motion_detector/motion_detector.cpp
 $(BUILD)/pairing.o: $(COMP)/pairing/pairing.cpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+# install_code is free of ESP-IDF on purpose: the SHA-256 and HMAC in it are
+# written out rather than called out to mbedTLS precisely so they can be run
+# here and checked against the published vectors.
+$(BUILD)/install_code.o: $(COMP)/pairing/install_code.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+CODE_OBJS := $(BUILD)/unity.o $(BUILD)/install_code.o
+
+$(BUILD)/test_install_code: test_install_code.cpp $(CODE_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(CODE_OBJS) $(LDFLAGS) -o $@
 
 # test_config_store is the one suite that links the REAL ConfigStore, against
 # a stubbed NVS. Every other suite uses the hand-written in-memory stub, so the

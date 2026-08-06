@@ -332,6 +332,15 @@ enum class Transport : uint8_t {
 #define STATE_OTA_READY   0x10
 #define STATE_SUPPRESSED  0x20  ///< Heartbeat suppressed by controller
 
+/**
+ * The announcement's reserved bytes carry an install-code proof.
+ *
+ * A flag rather than "the bytes are non-zero": a real proof is four bytes of
+ * HMAC output and is all-zero once every four billion times, and a device
+ * whose nonce happened to hash that way would be unpairable until it rebooted.
+ */
+#define STATE_HAS_PROOF 0x40
+
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
 
 /** True if @p uid may be assigned to a device (not broadcast, not sentinel). */

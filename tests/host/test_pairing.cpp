@@ -575,6 +575,274 @@ static void test_for_each_tolerates_a_null_callback(void) {
     pm().forEach(nullptr); /* must not dereference it */
 }
 
+/* ─── The install code ───────────────────────────────────────────────────
+ *
+ * Pairing used to be confirmed but not authenticated: the nonce identified a
+ * candidate and proved nothing, so anything in radio range during the window
+ * could be put in front of the user. Somebody installing a light will press
+ * yes on the light-shaped thing that just appeared.
+ *
+ * The install code closes the silent half of that. It does not replace the
+ * accept button; it decides what is allowed to reach it.
+ */
+
+static const char* HOUSE_CODE = "kitchen-brick-lamp";
+static const char* OTHER_CODE = "somebody-elses-code";
+
+/** An announcement carrying a proof computed with @p code. */
+static AnnouncementPacket announceWithCode(DeviceType type, uint32_t nonce, const char* code) {
+    uint8_t proof[PAIR_PROOF_LEN];
+    pairComputeProof(code, nonce, static_cast<uint8_t>(type), 0x0200, 1, proof);
+
+    AnnouncementPacket a;
+    protoBuildAnnouncement(a, UID_BROADCAST, type, TRANSPORT_MASK_ESPNOW, 0x0200, 1, STATE_PAIRING,
+                           0, UID_NONE, nonce, proof);
+    return a;
+}
+
+static void test_without_a_code_everything_still_pairs(void) {
+    /* The behaviour every already-installed house has. Turning this into a
+     * hard failure would brick pairing for devices flashed before the code
+     * existed. */
+    TEST_ASSERT_FALSE(pm().requiresProof());
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+}
+
+static void test_without_a_code_nothing_claims_to_be_verified(void) {
+    /* Absence of a check is not evidence. A UI that showed a green tick here
+     * would be lying, and the tick is the whole point. */
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    const PairCandidate* c = pm().find(0xAAAA1111);
+    TEST_ASSERT_NOT_NULL(c);
+    TEST_ASSERT_FALSE(c->authenticated);
+}
+
+static void test_a_matching_proof_is_accepted_and_marked(void) {
+    TEST_ASSERT_EQUAL_INT(ESP_OK, pm().setInstallCode(HOUSE_CODE));
+    TEST_ASSERT_TRUE(pm().requiresProof());
+
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xAAAA1111, HOUSE_CODE),
+                        Transport::ESPNOW, nullptr);
+
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+    const PairCandidate* c = pm().find(0xAAAA1111);
+    TEST_ASSERT_NOT_NULL(c);
+    TEST_ASSERT_TRUE(c->authenticated);
+    pm().setInstallCode(nullptr);
+}
+
+static void test_a_device_with_the_wrong_code_never_reaches_the_user(void) {
+    /* The headline case: the neighbour's light, or an attacker's. */
+    pm().setInstallCode(HOUSE_CODE);
+    /* The counter is a lifetime total across the whole run, not per test, so
+     * measure the change rather than the value. */
+    const uint32_t before = pm().rejectedForProof();
+
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xBBBB2222, OTHER_CODE),
+                        Transport::ESPNOW, nullptr);
+
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+    TEST_ASSERT_NULL(pm().find(0xBBBB2222));
+    TEST_ASSERT_EQUAL_INT(0, g_candidate_calls); /* the UI was never told */
+    TEST_ASSERT_EQUAL_UINT32(1, pm().rejectedForProof() - before);
+    pm().setInstallCode(nullptr);
+}
+
+static void test_a_device_with_no_proof_at_all_is_dropped(void) {
+    /* An older device, or something that simply did not bother. */
+    pm().setInstallCode(HOUSE_CODE);
+    const uint32_t before = pm().rejectedForProof();
+
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xCCCC3333), Transport::ESPNOW, nullptr);
+
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+    TEST_ASSERT_EQUAL_UINT32(1, pm().rejectedForProof() - before);
+    pm().setInstallCode(nullptr);
+}
+
+static void test_claiming_to_have_a_proof_is_not_having_one(void) {
+    /* The flag says "look in reserved"; it is not itself the credential. */
+    pm().setInstallCode(HOUSE_CODE);
+
+    AnnouncementPacket a = announceOf(DeviceType::LIGHT, 0xDDDD4444);
+    a.state_flags |= STATE_HAS_PROOF; /* lying */
+    std::memset(a.reserved, 0, sizeof(a.reserved));
+    pm().onAnnouncement(a, Transport::ESPNOW, nullptr);
+
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+    pm().setInstallCode(nullptr);
+}
+
+static void test_a_proof_cannot_be_moved_to_a_different_device_type(void) {
+    /*
+     * A tag overheard from a light must not let something be queued as a lock.
+     * The two get very different commands, and a user who accepts "a new lock"
+     * is expecting the lock they just fitted.
+     */
+    pm().setInstallCode(HOUSE_CODE);
+
+    const AnnouncementPacket light = announceWithCode(DeviceType::LIGHT, 0xEEEE5555, HOUSE_CODE);
+    AnnouncementPacket forged      = light;
+    forged.device_type             = static_cast<uint8_t>(DeviceType::LOCK);
+
+    pm().onAnnouncement(forged, Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+
+    /* The unmodified one still works, so the rejection was the type change
+     * and not something incidental about the packet. */
+    pm().onAnnouncement(light, Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+    pm().setInstallCode(nullptr);
+}
+
+static void test_a_proof_cannot_be_moved_to_a_different_nonce(void) {
+    pm().setInstallCode(HOUSE_CODE);
+
+    AnnouncementPacket a = announceWithCode(DeviceType::LIGHT, 0x11112222, HOUSE_CODE);
+    a.pair_nonce         = 0x33334444; /* same tag, new identity */
+
+    pm().onAnnouncement(a, Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+    pm().setInstallCode(nullptr);
+}
+
+static void test_clearing_the_code_returns_to_open_pairing(void) {
+    pm().setInstallCode(HOUSE_CODE);
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+
+    TEST_ASSERT_EQUAL_INT(ESP_OK, pm().setInstallCode(nullptr));
+    TEST_ASSERT_FALSE(pm().requiresProof());
+
+    pm().onAnnouncement(announceOf(DeviceType::LIGHT, 0xAAAA1111), Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+}
+
+static void test_the_controller_refuses_a_weak_code(void) {
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, pm().setInstallCode("short"));
+    TEST_ASSERT_FALSE(pm().requiresProof()); /* and did not half-apply it */
+
+    char too_long[INSTALL_CODE_MAX + 8];
+    std::memset(too_long, 'x', sizeof(too_long) - 1);
+    too_long[sizeof(too_long) - 1] = '\0';
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, pm().setInstallCode(too_long));
+    TEST_ASSERT_FALSE(pm().requiresProof());
+}
+
+static void test_a_rejected_code_does_not_replace_the_working_one(void) {
+    /* Fat-fingering a new code must not silently disable the check. */
+    pm().setInstallCode(HOUSE_CODE);
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, pm().setInstallCode("abc"));
+    TEST_ASSERT_TRUE(pm().requiresProof());
+
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xAAAA1111, HOUSE_CODE),
+                        Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+    pm().setInstallCode(nullptr);
+}
+
+static void test_the_code_survives_a_restart(void) {
+    /* It lives in NVS; a controller that forgot it on reboot would fail open,
+     * which is the failure mode that matters. */
+    pm().setInstallCode(HOUSE_CODE);
+    pm().clear();
+
+    PairingManager& fresh = pm();
+    TEST_ASSERT_EQUAL_INT(ESP_OK, fresh.begin());
+    TEST_ASSERT_TRUE(fresh.requiresProof());
+
+    fresh.onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xAAAA1111, HOUSE_CODE),
+                         Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, fresh.pending());
+    pm().setInstallCode(nullptr);
+}
+
+/* ─── Both halves agreeing ───────────────────────────────────────────────
+ *
+ * The tests above build announcements the way the controller expects them.
+ * These take what the device actually transmits and feed it to the controller,
+ * which is the only thing that proves the two sides derive the same tag.
+ */
+
+static bool lastAnnouncementFrame(AnnouncementPacket& out) {
+    return lastAnnouncement(out);
+}
+
+static void test_a_device_and_controller_sharing_a_code_pair(void) {
+    DeviceIdentity& me = DeviceIdentity::instance();
+    me.factoryReset();
+    agent().begin();
+    TEST_ASSERT_EQUAL_INT(ESP_OK, agent().setInstallCode(HOUSE_CODE));
+    resetSent();
+
+    agent().update();
+    AnnouncementPacket sent;
+    const bool got = lastAnnouncementFrame(sent);
+
+    me.setUid(0x0001); /* restore before any assertion can longjmp out */
+
+    TEST_ASSERT_TRUE(got);
+    TEST_ASSERT_TRUE((sent.state_flags & STATE_HAS_PROOF) != 0);
+
+    pm().setInstallCode(HOUSE_CODE);
+    pm().onAnnouncement(sent, Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+    const PairCandidate* c = pm().find(sent.pair_nonce);
+    TEST_ASSERT_NOT_NULL(c);
+    TEST_ASSERT_TRUE(c->authenticated);
+
+    pm().setInstallCode(nullptr);
+    agent().setInstallCode(nullptr);
+}
+
+static void test_a_device_from_another_house_does_not_pair(void) {
+    DeviceIdentity& me = DeviceIdentity::instance();
+    me.factoryReset();
+    agent().begin();
+    agent().setInstallCode(OTHER_CODE);
+    resetSent();
+
+    agent().update();
+    AnnouncementPacket sent;
+    const bool got = lastAnnouncementFrame(sent);
+
+    me.setUid(0x0001);
+
+    TEST_ASSERT_TRUE(got);
+
+    pm().setInstallCode(HOUSE_CODE);
+    pm().onAnnouncement(sent, Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());
+    TEST_ASSERT_EQUAL_INT(0, g_candidate_calls);
+
+    pm().setInstallCode(nullptr);
+    agent().setInstallCode(nullptr);
+}
+
+static void test_a_device_with_no_code_announces_without_a_proof(void) {
+    DeviceIdentity& me = DeviceIdentity::instance();
+    me.factoryReset();
+    agent().begin();
+    agent().setInstallCode(nullptr);
+    resetSent();
+
+    agent().update();
+    AnnouncementPacket sent;
+    const bool got = lastAnnouncementFrame(sent);
+
+    me.setUid(0x0001);
+
+    TEST_ASSERT_TRUE(got);
+    TEST_ASSERT_EQUAL_INT(0, sent.state_flags & STATE_HAS_PROOF);
+    TEST_ASSERT_FALSE(agent().hasInstallCode());
+}
+
+static void test_the_device_refuses_a_weak_code_too(void) {
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_ARG, agent().setInstallCode("nope"));
+    TEST_ASSERT_FALSE(agent().hasInstallCode());
+}
+
 /* ─── Runner ─────────────────────────────────────────────────────────────── */
 
 int main(void) {
@@ -614,6 +882,23 @@ int main(void) {
     RUN_TEST(test_for_each_visits_every_candidate);
     RUN_TEST(test_for_each_stops_when_the_callback_says_so);
     RUN_TEST(test_for_each_tolerates_a_null_callback);
+
+    RUN_TEST(test_without_a_code_everything_still_pairs);
+    RUN_TEST(test_without_a_code_nothing_claims_to_be_verified);
+    RUN_TEST(test_a_matching_proof_is_accepted_and_marked);
+    RUN_TEST(test_a_device_with_the_wrong_code_never_reaches_the_user);
+    RUN_TEST(test_a_device_with_no_proof_at_all_is_dropped);
+    RUN_TEST(test_claiming_to_have_a_proof_is_not_having_one);
+    RUN_TEST(test_a_proof_cannot_be_moved_to_a_different_device_type);
+    RUN_TEST(test_a_proof_cannot_be_moved_to_a_different_nonce);
+    RUN_TEST(test_clearing_the_code_returns_to_open_pairing);
+    RUN_TEST(test_the_controller_refuses_a_weak_code);
+    RUN_TEST(test_a_rejected_code_does_not_replace_the_working_one);
+    RUN_TEST(test_the_code_survives_a_restart);
+    RUN_TEST(test_a_device_and_controller_sharing_a_code_pair);
+    RUN_TEST(test_a_device_from_another_house_does_not_pair);
+    RUN_TEST(test_a_device_with_no_code_announces_without_a_proof);
+    RUN_TEST(test_the_device_refuses_a_weak_code_too);
 
     return UNITY_END();
 }

@@ -85,10 +85,21 @@
 #include "esp_err.h"
 
 #include "device_directory.h"
+#include "install_code.h"
 #include "protocol.h"
 #include "protocol_packet.h"
 #include "protocol_types.h"
 #include "registry_limits.h"
+
+/**
+ * ConfigStore key holding this node's install code.
+ *
+ * Same key on both sides: a controller stores the house code the installer
+ * typed in, a device stores the one it was provisioned with. There is no
+ * default — see install_code.h for why shipping one would be worse than
+ * shipping none.
+ */
+#define PAIRING_INSTALL_CODE_KEY "install_code"
 
 /* ─── Tunables ───────────────────────────────────────────────────────────── */
 
@@ -119,6 +130,15 @@ struct PairCandidate {
     int64_t first_seen_us                  = 0;
     int64_t last_seen_us                   = 0;
     bool used                              = false;
+
+    /**
+     * Did this device prove it knows the house install code?
+     *
+     * Always false when the controller has no code configured — absence of a
+     * check is not evidence of anything, and a UI that showed "verified"
+     * because nothing was verified would be worse than showing nothing.
+     */
+    bool authenticated = false;
 };
 
 /** Fired when a new candidate appears (not on every re-announcement). */
@@ -160,6 +180,22 @@ public:
     uint32_t nonce() const { return _nonce; }
 
     /**
+     * @brief Set the install code this device proves knowledge of, and store it.
+     *
+     * Normally written once at provisioning. Passing nullptr or an empty
+     * string clears it, after which announcements carry no proof and only a
+     * controller that has no code of its own will queue them.
+     *
+     * @retval ESP_OK                 Stored.
+     * @retval ESP_ERR_INVALID_ARG    Fails installCodeIsValid().
+     * @retval ESP_ERR_INVALID_STATE  begin() has not run.
+     */
+    esp_err_t setInstallCode(const char* code);
+
+    /** True if this device has an install code to prove. */
+    bool hasInstallCode() const { return _install_code[0] != '\0'; }
+
+    /**
      * @brief Handle a PAIR_DEVICE command.
      *
      * Wire this into the device's command handler:
@@ -189,9 +225,10 @@ public:
 private:
     PairingAgent() = default;
 
-    uint32_t _nonce           = 0;
-    int64_t _last_announce_us = 0;
-    bool _ready               = false;
+    uint32_t _nonce                          = 0;
+    int64_t _last_announce_us                = 0;
+    bool _ready                              = false;
+    char _install_code[INSTALL_CODE_MAX + 1] = {0};
 };
 
 /* ─── Controller side ────────────────────────────────────────────────────── */
@@ -206,8 +243,35 @@ public:
     PairingManager(const PairingManager&)            = delete;
     PairingManager& operator=(const PairingManager&) = delete;
 
-    /** @brief Start accepting announcements. Requires the directory to be up. */
+    /**
+     * @brief Start accepting announcements. Requires the directory to be up.
+     *
+     * Loads the house install code from ConfigStore. Logs a warning if there
+     * is none, because in that state pairing is confirmed but not
+     * authenticated — which is the behaviour this project shipped with, and
+     * worth saying out loud rather than leaving to be discovered.
+     */
     esp_err_t begin();
+
+    /**
+     * @brief Set the house install code, and store it.
+     *
+     * Once set, an announcement that does not carry a matching proof is
+     * dropped: it never becomes a candidate and the user is never asked about
+     * it. Passing nullptr or an empty string clears it and returns the
+     * controller to unauthenticated pairing.
+     *
+     * @retval ESP_OK                 Stored.
+     * @retval ESP_ERR_INVALID_ARG    Fails installCodeIsValid().
+     * @retval ESP_ERR_INVALID_STATE  begin() has not run.
+     */
+    esp_err_t setInstallCode(const char* code);
+
+    /** True if this controller will require a proof. */
+    bool requiresProof() const { return _install_code[0] != '\0'; }
+
+    /** How many announcements have been dropped for a bad or missing proof. */
+    uint32_t rejectedForProof() const { return _rejected_for_proof; }
 
     /**
      * @brief Feed in an announcement.
@@ -270,8 +334,10 @@ private:
     PairCandidate* freeSlot();
 
     PairCandidate _candidates[MAX_PAIRING_CANDIDATES];
-    uint8_t _count = 0;
-    bool _ready    = false;
+    uint8_t _count                           = 0;
+    bool _ready                              = false;
+    char _install_code[INSTALL_CODE_MAX + 1] = {0};
+    uint32_t _rejected_for_proof             = 0;
     PairCandidateFn _on_candidate;
     PairResultFn _on_result;
 };

@@ -143,11 +143,47 @@ CONFIG_NVS_ENCRYPTION=y   (works together with flash encryption)
 - **Encrypt ESP-NOW traffic.** ESP-NOW supports per-peer encryption (PMK + per-peer LMK).
   Turn it on so neighbours can't sniff/spoof device commands. (You already pass `lmk` in
   `esp_now_manager` peer setup — make sure encryption is actually enabled, not left null.)
-- **Authenticate pairing.** Partly done: `pairing` (v2) will not pair a device without an
-  explicit accept from the controller, and the PAIR button on the main controller is what
-  supplies it — so a device announcing itself is not enough. Still missing is a _proof_: the
-  nonce identifies a candidate but does not authenticate it, so anything in radio range during
-  the window can be accepted by mistake. Add a shared install code before shipping.
+- **Authenticate pairing.** Done, with a known limit.
+
+    A device now proves it knows the house **install code** before it can become a pairing
+    candidate at all. The proof is four bytes of HMAC-SHA256 over the announcement's nonce,
+    device type, firmware version and hardware revision, keyed by the code; the code itself never
+    goes on the air. A controller with a code set drops any announcement whose proof does not
+    verify — it never reaches the queue, so the user is never asked about it.
+
+    This does **not** replace the accept button, it decides what is allowed to reach it. Both
+    checks are in the path.
+
+    Generate and provision a code with:
+
+    ```bash
+    python3 tools/install-code.py --out install.csv
+    python3 $IDF_PATH/components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py \
+        generate install.csv install.bin 0x6000
+    esptool.py write_flash 0x9000 install.bin
+    ```
+
+    Every unit in one house needs the same code. There is deliberately **no default** — a shipped
+    default is public knowledge, and one that looks like protection is worse than none. A
+    controller with no code configured logs a warning at boot and pairs exactly as it did before.
+
+    **What it still does not stop: replay.** An attacker who captures a genuine announcement holds
+    a valid `(nonce, proof)` pair and can retransmit it. De-duplication by nonce means this does
+    not create a second candidate, but if the real device is then powered off or carried away,
+    the attacker can answer the `PAIR_DEVICE` broadcast in its place and take the UID.
+
+    Closing that needs freshness the _controller_ chooses — a challenge out, a response back.
+    `PAIR_DEVICE` already uses 8 of the 10 available parameter bytes, so there is no room for one
+    without changing the wire format and reflashing every device. That is a deliberate deferral.
+    The bar it raises in the meantime: an attacker must already have been in radio range while a
+    genuine device of _this house_ was pairing, rather than merely being in range at all.
+
+    **On the four-byte tag.** It rides in `AnnouncementPacket::reserved`, which is what keeps
+    already-flashed devices working; a wider tag changes the frame length and `protoInspect()`
+    would reject every older announcement as malformed. Thirty-two bits is short, and would be
+    indefensible if a forgery were worth much alone — it is not. A forged tag only gets a
+    candidate into a queue that holds a handful of entries, expires in two minutes, and still
+    needs a person to press accept.
 
 ---
 

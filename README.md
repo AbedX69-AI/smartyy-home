@@ -149,12 +149,12 @@ npm --prefix admin-panel test   # admin panel
 npm --prefix phone-app test     # phone app
 ```
 
-| Suite                 | Count | Covers                                                                                                                                                                       |
-| --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 376   | Protocol v2 wire format, transport fallback, UID registries, pairing, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep |
-| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                       |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                       |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                   |
+| Suite                 | Count | Covers                                                                                                                                                                                              |
+| --------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 422   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep |
+| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                                              |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                                              |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                          |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -165,7 +165,7 @@ make -C tests/host coverage            # firmware (needs gcovr)
 pytest cloud-backend/tests --cov=app   # cloud backend
 ```
 
-Firmware **87%** of `components/system`; cloud backend **95%**. CI reports both
+Firmware **88%** of `components/system`; cloud backend **95%**. CI reports both
 and gates on neither, deliberately — a coverage threshold rewards tests that
 touch lines over tests that check behaviour, and this project has already been
 bitten once by verification that measured the wrong property.
@@ -205,6 +205,7 @@ npx eslint .                              # JS
 ruff check cloud-backend tests/load       # Python
 clang-format -i <files you changed>       # C++
 python3 tools/check-member-naming.py      # C++ member naming
+python3 tools/install-code.py             # generate a house install code
 cppcheck --enable=warning,portability components/ devices/
 pre-commit install                        # run the fast checks on commit
 ```
@@ -244,6 +245,10 @@ Enclosure STLs live in `../3d models/`.
   provisioned; unauthenticated frames are dropped. The one exception is an
   unpaired device's announcement, which carries no secrets and confers no
   authority — without it, a factory-fresh device could never join.
+- Pairing requires a **house install code**: a device proves it knows the code
+  before a controller will even show it to the user. The code never goes on the
+  air. Generate one with `python3 tools/install-code.py`. There is no default,
+  on purpose.
 - The network key is never sent over the air. Provision it out of band.
 - Device secrets are minted by the backend and never returned by the ops API.
 - Auth endpoints are rate limited; JWT secrets and service keys must be set in
@@ -272,11 +277,14 @@ Being honest about these is more useful than a green checklist:
   identifier spaces are linked at the one moment both are known. The cloud
   warns about queued commands for an unlinked device rather than accumulating
   them silently.
-- **Pairing is confirmed, not authenticated.** A device must be accepted by a
-  button press on the controller, so it cannot pair itself. But the nonce only
-  identifies a candidate — it does not prove anything — so anything in radio
-  range during the window can be accepted by mistake. A shared install code is
-  the fix; see [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
+- **Pairing authentication does not stop replay.** A device now proves it
+  knows the house install code before it can become a pairing candidate, so
+  the neighbour's light no longer reaches the accept prompt. But an attacker
+  who captured a genuine announcement holds a valid proof and can retransmit
+  it; if the real device is then switched off, they can take its place.
+  Closing that needs a controller-chosen challenge, and `PAIR_DEVICE` has no
+  room for one without a wire-format change. See
+  [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **Redis is untested against a real server.** The shared-state backend that

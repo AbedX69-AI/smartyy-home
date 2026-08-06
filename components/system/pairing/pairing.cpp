@@ -13,6 +13,8 @@
 
 #include "pairing.h"
 
+#include "config_store.h"
+
 #include <cstdio>
 #include <cstring>
 
@@ -53,11 +55,49 @@ esp_err_t PairingAgent::begin() {
     _last_announce_us = 0; /* announce immediately on the first update() */
     _ready            = true;
 
+    ConfigStore::instance().getString(PAIRING_INSTALL_CODE_KEY, _install_code,
+                                      sizeof(_install_code), "");
+    if (_install_code[0] == '\0') {
+        ESP_LOGW(TAG,
+                 "no install code - announcements carry no proof, so a "
+                 "controller that requires one will not offer to pair this device");
+    }
+
     if (isSeeking()) {
         ESP_LOGI(TAG, "unpaired - announcing as %s, nonce 0x%08X",
                  deviceTypeName(DeviceIdentity::instance().type()), static_cast<unsigned>(_nonce));
     }
     return ESP_OK;
+}
+
+esp_err_t PairingAgent::setInstallCode(const char* code) {
+    if (!_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (code == nullptr || code[0] == '\0') {
+        _install_code[0] = '\0';
+        ConfigStore::instance().eraseKey(PAIRING_INSTALL_CODE_KEY);
+        ConfigStore::instance().commit();
+        ESP_LOGW(TAG, "install code cleared");
+        return ESP_OK;
+    }
+
+    if (!installCodeIsValid(code)) {
+        /* Deliberately does not log the code, or its length. */
+        ESP_LOGE(TAG, "install code rejected: must be %d-%d characters", INSTALL_CODE_MIN,
+                 INSTALL_CODE_MAX);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    std::strncpy(_install_code, code, sizeof(_install_code) - 1);
+    _install_code[sizeof(_install_code) - 1] = '\0';
+
+    const esp_err_t err =
+            ConfigStore::instance().setString(PAIRING_INSTALL_CODE_KEY, _install_code);
+    ConfigStore::instance().commit();
+    ESP_LOGI(TAG, "install code set");
+    return err;
 }
 
 bool PairingAgent::isSeeking() const {
@@ -77,10 +117,23 @@ void PairingAgent::update() {
     _last_announce_us = now;
 
     DeviceIdentity& me = DeviceIdentity::instance();
+
+    /*
+     * The proof is recomputed for every announcement rather than cached. It is
+     * one HMAC every three seconds while unpaired and never again afterwards,
+     * which is not worth holding derived key material in RAM for.
+     */
+    uint8_t proof[PAIR_PROOF_LEN];
+    const bool have_code = (_install_code[0] != '\0');
+    if (have_code) {
+        pairComputeProof(_install_code, _nonce, static_cast<uint8_t>(me.type()), me.fwVersion(),
+                         me.hwRevision(), proof);
+    }
+
     AnnouncementPacket pkt;
     protoBuildAnnouncement(pkt, me.uid(), me.type(), me.supportedTransports(), me.fwVersion(),
                            me.hwRevision(), STATE_PAIRING,
-                           /*capabilities=*/0, me.roomUid(), _nonce);
+                           /*capabilities=*/0, me.roomUid(), _nonce, have_code ? proof : nullptr);
 
     /*
      * Sent through Protocol so it goes out on every ready transport and picks
@@ -161,6 +214,16 @@ PairingManager& PairingManager::instance() {
 
 esp_err_t PairingManager::begin() {
     _ready = true;
+
+    ConfigStore::instance().getString(PAIRING_INSTALL_CODE_KEY, _install_code,
+                                      sizeof(_install_code), "");
+    if (_install_code[0] == '\0') {
+        ESP_LOGW(TAG,
+                 "no install code set - pairing is confirmed but NOT authenticated; "
+                 "anything in range during the window can be offered to the user");
+    } else {
+        ESP_LOGI(TAG, "install code set - announcements without a valid proof are dropped");
+    }
     ESP_LOGI(TAG, "pairing manager up (queue of %u)",
              static_cast<unsigned>(MAX_PAIRING_CANDIDATES));
     return ESP_OK;
@@ -191,6 +254,35 @@ PairCandidate* PairingManager::freeSlot() {
     return nullptr;
 }
 
+esp_err_t PairingManager::setInstallCode(const char* code) {
+    if (!_ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (code == nullptr || code[0] == '\0') {
+        _install_code[0] = '\0';
+        ConfigStore::instance().eraseKey(PAIRING_INSTALL_CODE_KEY);
+        ConfigStore::instance().commit();
+        ESP_LOGW(TAG, "install code cleared - pairing is no longer authenticated");
+        return ESP_OK;
+    }
+
+    if (!installCodeIsValid(code)) {
+        ESP_LOGE(TAG, "install code rejected: must be %d-%d characters", INSTALL_CODE_MIN,
+                 INSTALL_CODE_MAX);
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    std::strncpy(_install_code, code, sizeof(_install_code) - 1);
+    _install_code[sizeof(_install_code) - 1] = '\0';
+
+    const esp_err_t err =
+            ConfigStore::instance().setString(PAIRING_INSTALL_CODE_KEY, _install_code);
+    ConfigStore::instance().commit();
+    ESP_LOGI(TAG, "install code set");
+    return err;
+}
+
 void PairingManager::onAnnouncement(const AnnouncementPacket& pkt, Transport via,
                                     const uint8_t* link_addr) {
     if (!_ready) {
@@ -209,6 +301,48 @@ void PairingManager::onAnnouncement(const AnnouncementPacket& pkt, Transport via
         ESP_LOGW(TAG, "ignoring %s announcement with no pairing nonce",
                  deviceTypeName(static_cast<DeviceType>(pkt.device_type)));
         return;
+    }
+
+    /*
+     * Install-code gate.
+     *
+     * Dropped here, before a candidate exists, so a device that cannot prove
+     * it belongs to this house is never shown to the user at all. Surfacing it
+     * as "unverified" and letting them decide sounds friendlier and is worse:
+     * the entire attack is that someone installing a light taps yes on the
+     * light-shaped thing that just appeared.
+     */
+    bool authenticated = false;
+    if (_install_code[0] != '\0') {
+        uint8_t expected[PAIR_PROOF_LEN];
+        pairComputeProof(_install_code, pkt.pair_nonce, pkt.device_type, pkt.fw_version,
+                         pkt.hw_revision, expected);
+
+        /*
+         * The flag is not the security boundary — the tag comparison is. An
+         * announcement with no proof carries four zero bytes, which fail the
+         * comparison anyway, so removing the flag check here would not let
+         * anything through.
+         *
+         * It is kept for two smaller reasons: it separates "did not try" from
+         * "tried and got it wrong" in the log below, which are different
+         * problems to chase; and it covers the one-in-four-billion case where
+         * a legitimate tag really is all zeroes. Do not "simplify" it away
+         * expecting a test to object — none will.
+         */
+        const bool has_proof = (pkt.state_flags & STATE_HAS_PROOF) != 0;
+        if (!has_proof || !pairProofMatches(pkt.reserved, expected)) {
+            _rejected_for_proof++;
+            /* Logged at warning because it is either an attack or a device
+             * provisioned with the wrong code, and both need looking at. The
+             * nonce is safe to print; it is not a secret. */
+            ESP_LOGW(TAG, "dropped %s announcement (nonce 0x%08X): %s",
+                     deviceTypeName(static_cast<DeviceType>(pkt.device_type)),
+                     static_cast<unsigned>(pkt.pair_nonce),
+                     has_proof ? "install code does not match" : "no install code proof");
+            return;
+        }
+        authenticated = true;
     }
 
     const int64_t now = esp_timer_get_time();
@@ -237,14 +371,16 @@ void PairingManager::onAnnouncement(const AnnouncementPacket& pkt, Transport via
     c->hw_revision          = pkt.hw_revision;
     c->heard_on             = via;
     c->last_seen_us         = now;
+    c->authenticated        = authenticated;
     if (link_addr != nullptr) {
         std::memcpy(c->link_addr, link_addr, PROTO_LINK_ADDR_LEN);
         c->link_addr_valid = true;
     }
 
     if (is_new) {
-        ESP_LOGI(TAG, "new %s available to pair (nonce 0x%08X, via %s)", deviceTypeName(c->type),
-                 static_cast<unsigned>(c->nonce), transportName(via));
+        ESP_LOGI(TAG, "new %s available to pair (nonce 0x%08X, via %s, %s)",
+                 deviceTypeName(c->type), static_cast<unsigned>(c->nonce), transportName(via),
+                 c->authenticated ? "install code verified" : "UNVERIFIED");
         if (_on_candidate) {
             _on_candidate(*c);
         }
