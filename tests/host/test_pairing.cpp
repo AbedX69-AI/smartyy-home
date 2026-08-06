@@ -758,6 +758,51 @@ static void test_the_code_survives_a_restart(void) {
     pm().setInstallCode(nullptr);
 }
 
+static void test_a_refusal_is_distinguishable_from_an_empty_room(void) {
+    /*
+     * The UI question. With a code set, a device holding the wrong one is
+     * dropped before it becomes a candidate, so pending() is zero — exactly as
+     * it is when nothing is powered on. If the controller cannot tell those
+     * apart it shows the same "nothing found" for both, and the user goes off
+     * to power-cycle a light that is working perfectly.
+     */
+    pm().setInstallCode(HOUSE_CODE);
+    TEST_ASSERT_FALSE(pm().rejectedProofRecently()); /* quiet room */
+
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xBBBB2222, OTHER_CODE),
+                        Transport::ESPNOW, nullptr);
+
+    TEST_ASSERT_EQUAL_UINT8(0, pm().pending());     /* still nothing to accept */
+    TEST_ASSERT_TRUE(pm().rejectedProofRecently()); /* but not for want of trying */
+    pm().setInstallCode(nullptr);
+}
+
+static void test_an_old_refusal_stops_being_reported(void) {
+    /* It should say "I heard something just now", not "I heard something once,
+     * last Tuesday". The window is the candidate TTL, so a refusal ages out at
+     * the same rate a good candidate would have. */
+    pm().setInstallCode(HOUSE_CODE);
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xBBBB2222, OTHER_CODE),
+                        Transport::ESPNOW, nullptr);
+    TEST_ASSERT_TRUE(pm().rejectedProofRecently());
+
+    test_time_advance_us(static_cast<int64_t>(PAIRING_CANDIDATE_TTL_MS) * 1000 - 1000);
+    TEST_ASSERT_TRUE(pm().rejectedProofRecently()); /* just inside */
+
+    test_time_advance_us(2000);
+    TEST_ASSERT_FALSE(pm().rejectedProofRecently()); /* and now past it */
+    pm().setInstallCode(nullptr);
+}
+
+static void test_a_good_device_does_not_look_like_a_refusal(void) {
+    pm().setInstallCode(HOUSE_CODE);
+    pm().onAnnouncement(announceWithCode(DeviceType::LIGHT, 0xAAAA1111, HOUSE_CODE),
+                        Transport::ESPNOW, nullptr);
+    TEST_ASSERT_EQUAL_UINT8(1, pm().pending());
+    TEST_ASSERT_FALSE(pm().rejectedProofRecently());
+    pm().setInstallCode(nullptr);
+}
+
 /* ─── Both halves agreeing ───────────────────────────────────────────────
  *
  * The tests above build announcements the way the controller expects them.
@@ -895,6 +940,9 @@ int main(void) {
     RUN_TEST(test_the_controller_refuses_a_weak_code);
     RUN_TEST(test_a_rejected_code_does_not_replace_the_working_one);
     RUN_TEST(test_the_code_survives_a_restart);
+    RUN_TEST(test_a_refusal_is_distinguishable_from_an_empty_room);
+    RUN_TEST(test_an_old_refusal_stops_being_reported);
+    RUN_TEST(test_a_good_device_does_not_look_like_a_refusal);
     RUN_TEST(test_a_device_and_controller_sharing_a_code_pair);
     RUN_TEST(test_a_device_from_another_house_does_not_pair);
     RUN_TEST(test_a_device_with_no_code_announces_without_a_proof);

@@ -675,7 +675,22 @@ static void allOff() {
 static void openPairingWindow() {
     PairingManager& pm = PairingManager::instance();
     if (pm.pending() == 0) {
-        ESP_LOGI(TAG, "no devices waiting to pair");
+        /*
+         * Empty queue has two very different causes and they must not feel the
+         * same. A device provisioned with the wrong install code is dropped
+         * before it ever becomes a candidate, so from here it looks exactly
+         * like a device that is unplugged — and the user goes off to
+         * power-cycle a light that is working perfectly.
+         */
+        if (pm.rejectedProofRecently()) {
+            ESP_LOGW(TAG, "a device was heard but refused: install code does not match");
+            Notify::instance().error("Wrong install code");
+            EventLogger::instance().warn(EventCat::PAIRING, nullptr,
+                                         "Device refused: install code mismatch");
+        } else {
+            ESP_LOGI(TAG, "no devices waiting to pair");
+            Notify::instance().info("No devices found");
+        }
         buzzer.error();
         return;
     }
@@ -700,9 +715,14 @@ static void openPairingWindow() {
     ESP_LOGI(TAG, "paired %u of %u waiting device(s)", paired, n);
     EventLogger::instance().info(EventCat::PAIRING, nullptr,
                                  paired > 0 ? "Devices paired" : "Pairing failed");
+
+    char msg[NOTIFY_MSG_LEN];
     if (paired > 0) {
+        snprintf(msg, sizeof(msg), "Paired %u device%s", paired, paired == 1 ? "" : "s");
+        Notify::instance().success(msg);
         buzzer.success();
     } else {
+        Notify::instance().error("Pairing failed");
         buzzer.error();
     }
 }

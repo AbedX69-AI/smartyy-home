@@ -133,6 +133,10 @@ Enable encrypted NVS so a flash dump doesn't leak them.
 CONFIG_NVS_ENCRYPTION=y   (works together with flash encryption)
 ```
 
+The **install code** lives in NVS too, under `install_code`. It is the shared secret that gates
+pairing, so a flash dump that leaks it lets the reader pair anything into that house. Encrypted
+NVS is what stops that.
+
 ---
 
 ## P2 — Per-device identity & radio security
@@ -143,6 +147,27 @@ CONFIG_NVS_ENCRYPTION=y   (works together with flash encryption)
 - **Encrypt ESP-NOW traffic.** ESP-NOW supports per-peer encryption (PMK + per-peer LMK).
   Turn it on so neighbours can't sniff/spoof device commands. (You already pass `lmk` in
   `esp_now_manager` peer setup — make sure encryption is actually enabled, not left null.)
+- **The plaintext-announcement exemption is now narrowed to unpaired devices.** Fixed.
+
+    When a network key is provisioned, every frame is sealed with AES-256-GCM and unauthenticated
+    frames are dropped — with one deliberate exception, so that a factory-fresh device with no key
+    can still announce itself and join. That exception used to cover _every_ announcement.
+
+    It should not have. An announcement carrying an already-assigned UID reaches
+    `DeviceDirectory::applyAnnouncement()`, which overwrites that device's `supported_transports`,
+    `fw_version` and `hw_revision` — and persists them. So an attacker with no key and no install
+    code, standing in radio range, could send one plaintext frame claiming a paired light's UID
+    with a transport mask of zero. The controller would then believe that light was unreachable on
+    every radio it owns, and the write survived a reboot. A silent, persistent denial of service
+    against an otherwise fully encrypted network.
+
+    The rationale recorded for the exemption was that an announcement "carries no secrets and
+    confers no authority". The first half was true. The second was not.
+
+    The exemption now applies only when the announcement's UID is unassigned — which is exactly
+    the bootstrap case it existed for. A device that already holds a UID also already holds the
+    key, so it has no reason to speak in the clear.
+
 - **Authenticate pairing.** Done, with a known limit.
 
     A device now proves it knows the house **install code** before it can become a pairing

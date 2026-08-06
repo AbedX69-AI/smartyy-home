@@ -626,10 +626,34 @@ esp_err_t Protocol::ingest(const uint8_t* data, size_t len, Transport via,
             data = plain;
             len  = plain_len;
         } else {
+            /*
+             * The exemption is for a device that has no key yet, and only for
+             * that. It is narrowed to announcements whose uid is still
+             * unassigned.
+             *
+             * It used to cover every announcement, which was wrong: a device
+             * that already holds a UID also already holds the network key, so
+             * it has no reason to speak in the clear — while an attacker with
+             * neither could send a plaintext announcement carrying a paired
+             * device's UID and reach DeviceDirectory::applyAnnouncement(),
+             * which overwrites that device's transport mask, firmware version
+             * and hardware revision, and persists them. Zeroing a transport
+             * mask makes the controller consider the device unreachable on
+             * every radio, and the damage survives a reboot.
+             *
+             * The rationale for the hole was that an announcement "carries no
+             * secrets and confers no authority". The first half was true; the
+             * second was not.
+             */
             PacketType bootstrap;
-            const bool is_plain_announce = protoInspect(data, len, &bootstrap) == ProtoParse::OK &&
-                                           bootstrap == PacketType::ANNOUNCE;
-            if (!is_plain_announce) {
+            bool is_pairing_announce = false;
+            if (protoInspect(data, len, &bootstrap) == ProtoParse::OK &&
+                bootstrap == PacketType::ANNOUNCE) {
+                AnnouncementPacket peek;
+                std::memcpy(&peek, data, sizeof(peek));
+                is_pairing_announce = !uidIsAssignable(peek.uid);
+            }
+            if (!is_pairing_announce) {
                 _stats.rx_dropped++;
                 ESP_LOGD(TAG, "dropped unauthenticated %u B frame from %s",
                          static_cast<unsigned>(len), transportName(via));

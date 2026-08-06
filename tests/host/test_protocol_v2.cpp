@@ -736,6 +736,60 @@ static void test_plaintext_command_rejected_when_key_present(void) {
     test_secure_set_enabled(false);
 }
 
+static void test_a_plaintext_announcement_from_a_paired_uid_is_rejected(void) {
+    /*
+     * The bootstrap exemption is for a device that has no key yet. A device
+     * carrying an assigned UID already has one, so it has no reason to speak
+     * in the clear — and letting it reaches DeviceDirectory::applyAnnouncement(),
+     * which overwrites that device's transport mask, firmware version and
+     * hardware revision and persists them.
+     *
+     * Zeroing a transport mask makes the controller believe the device is
+     * unreachable on every radio it has, and the write survives a reboot. So
+     * an attacker with no key at all could silently take a light off the
+     * network from the pavement outside. This is that hole, closed.
+     */
+    test_secure_set_enabled(true);
+    const uint32_t dropped_before = Protocol::instance().stats().rx_dropped;
+
+    AnnouncementPacket a;
+    protoBuildAnnouncement(a, 0x0142 /* a paired light */, DeviceType::LIGHT,
+                           /*supported_transports=*/0, 0x0102, 1, STATE_ONLINE, 0, UID_NONE,
+                           0x1234);
+    const int announce_before = g_announce_calls;
+
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_MAC,
+                          Protocol::instance().ingest(reinterpret_cast<const uint8_t*>(&a),
+                                                      sizeof(a), Transport::ESPNOW, nullptr));
+    TEST_ASSERT_EQUAL_INT(announce_before, g_announce_calls);
+    TEST_ASSERT_EQUAL_UINT32(dropped_before + 1, Protocol::instance().stats().rx_dropped);
+
+    test_secure_set_enabled(false);
+}
+
+static void test_a_paired_announcement_is_fine_once_encrypted(void) {
+    /* The rule is "prove you have the key", not "paired devices may not
+     * announce". Encrypted, the same frame is accepted. */
+    test_secure_set_enabled(true);
+
+    AnnouncementPacket a;
+    protoBuildAnnouncement(a, 0x0142, DeviceType::LIGHT, TRANSPORT_MASK_ESPNOW, 0x0102, 1,
+                           STATE_ONLINE, 0, UID_NONE, 0x1234);
+
+    uint8_t sealed[SecureChannel::MAX_FRAME];
+    size_t sealed_len = 0;
+    TEST_ASSERT_EQUAL_INT(ESP_OK,
+                          SecureChannel::instance().encrypt(reinterpret_cast<const uint8_t*>(&a),
+                                                            sizeof(a), sealed, &sealed_len));
+
+    const int before = g_announce_calls;
+    TEST_ASSERT_EQUAL_INT(
+            ESP_OK, Protocol::instance().ingest(sealed, sealed_len, Transport::ESPNOW, nullptr));
+    TEST_ASSERT_EQUAL_INT(before + 1, g_announce_calls);
+
+    test_secure_set_enabled(false);
+}
+
 static void test_plaintext_announcement_still_accepted(void) {
     /* The pairing bootstrap. A factory-fresh device has no key yet; if its
      * announcement were dropped it could never join an encrypted network. */
@@ -1257,6 +1311,8 @@ int main(void) {
     RUN_TEST(test_frames_are_sealed_when_key_present);
     RUN_TEST(test_plaintext_command_rejected_when_key_present);
     RUN_TEST(test_plaintext_announcement_still_accepted);
+    RUN_TEST(test_a_plaintext_announcement_from_a_paired_uid_is_rejected);
+    RUN_TEST(test_a_paired_announcement_is_fine_once_encrypted);
     RUN_TEST(test_sealed_frame_round_trips);
 
     RUN_TEST(test_names_never_null_and_are_type_scoped);

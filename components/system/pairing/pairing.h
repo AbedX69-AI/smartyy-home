@@ -274,6 +274,20 @@ public:
     uint32_t rejectedForProof() const { return _rejected_for_proof; }
 
     /**
+     * @brief Was something dropped for a bad proof recently enough to mention?
+     *
+     * Exists for the user interface, not for diagnostics. Without it, a device
+     * provisioned with the wrong install code is indistinguishable from a
+     * device that is unplugged: the pairing queue is empty either way, and the
+     * user gets the same "nothing found" and spends an hour power-cycling a
+     * light that works perfectly.
+     *
+     * Uses the candidate TTL as its window, so "recent" means the same span of
+     * time that a good candidate would still be waiting in.
+     */
+    bool rejectedProofRecently() const;
+
+    /**
      * @brief Feed in an announcement.
      *
      * Wire this into the protocol's announce handler. Announcements from
@@ -338,6 +352,7 @@ private:
     bool _ready                              = false;
     char _install_code[INSTALL_CODE_MAX + 1] = {0};
     uint32_t _rejected_for_proof             = 0;
+    int64_t _last_proof_reject_us            = 0;
     PairCandidateFn _on_candidate;
     PairResultFn _on_result;
 };

@@ -55,12 +55,20 @@ esp_err_t PairingAgent::begin() {
     _last_announce_us = 0; /* announce immediately on the first update() */
     _ready            = true;
 
-    ConfigStore::instance().getString(PAIRING_INSTALL_CODE_KEY, _install_code,
-                                      sizeof(_install_code), "");
+    ConfigStore& cfg = ConfigStore::instance();
+    cfg.getString(PAIRING_INSTALL_CODE_KEY, _install_code, sizeof(_install_code), "");
     if (_install_code[0] == '\0') {
-        ESP_LOGW(TAG,
-                 "no install code - announcements carry no proof, so a "
-                 "controller that requires one will not offer to pair this device");
+        if (!cfg.exists(PAIRING_INSTALL_CODE_KEY)) {
+            ESP_LOGW(TAG,
+                     "no install code - announcements carry no proof, so a "
+                     "controller that requires one will not offer to pair this device");
+        } else {
+            /* Same distinction as the controller: a storage fault here means a
+             * provisioned device silently stops being pairable anywhere. */
+            ESP_LOGE(TAG,
+                     "install code key exists but could not be read - announcements "
+                     "will carry no proof");
+        }
     }
 
     if (isSeeking()) {
@@ -215,14 +223,29 @@ PairingManager& PairingManager::instance() {
 esp_err_t PairingManager::begin() {
     _ready = true;
 
-    ConfigStore::instance().getString(PAIRING_INSTALL_CODE_KEY, _install_code,
-                                      sizeof(_install_code), "");
-    if (_install_code[0] == '\0') {
+    /*
+     * A failed read falls back to no code, which means falling back to
+     * unauthenticated pairing. That is the right behaviour — refusing to pair
+     * at all would leave a house with a flaky NVS unable to replace a bulb —
+     * but it must not look the same in the log as never having set one. An
+     * operator needs to be able to tell "I have not configured this yet" from
+     * "my security control just turned itself off".
+     */
+    ConfigStore& cfg = ConfigStore::instance();
+    cfg.getString(PAIRING_INSTALL_CODE_KEY, _install_code, sizeof(_install_code), "");
+    if (_install_code[0] != '\0') {
+        ESP_LOGI(TAG, "install code set - announcements without a valid proof are dropped");
+    } else if (!cfg.exists(PAIRING_INSTALL_CODE_KEY)) {
         ESP_LOGW(TAG,
                  "no install code set - pairing is confirmed but NOT authenticated; "
                  "anything in range during the window can be offered to the user");
     } else {
-        ESP_LOGI(TAG, "install code set - announcements without a valid proof are dropped");
+        /* The key is there but did not come back. That is a storage fault, and
+         * it has just silently disabled the check — which must not read the
+         * same way in a log as never having configured one. */
+        ESP_LOGE(TAG,
+                 "install code key exists but could not be read - pairing has FALLEN BACK "
+                 "to unauthenticated. This is a storage fault, not a missing setting.");
     }
     ESP_LOGI(TAG, "pairing manager up (queue of %u)",
              static_cast<unsigned>(MAX_PAIRING_CANDIDATES));
@@ -283,6 +306,14 @@ esp_err_t PairingManager::setInstallCode(const char* code) {
     return err;
 }
 
+bool PairingManager::rejectedProofRecently() const {
+    if (_last_proof_reject_us == 0) {
+        return false;
+    }
+    const int64_t age = esp_timer_get_time() - _last_proof_reject_us;
+    return age < static_cast<int64_t>(PAIRING_CANDIDATE_TTL_MS) * 1000;
+}
+
 void PairingManager::onAnnouncement(const AnnouncementPacket& pkt, Transport via,
                                     const uint8_t* link_addr) {
     if (!_ready) {
@@ -333,6 +364,7 @@ void PairingManager::onAnnouncement(const AnnouncementPacket& pkt, Transport via
         const bool has_proof = (pkt.state_flags & STATE_HAS_PROOF) != 0;
         if (!has_proof || !pairProofMatches(pkt.reserved, expected)) {
             _rejected_for_proof++;
+            _last_proof_reject_us = esp_timer_get_time();
             /* Logged at warning because it is either an attack or a device
              * provisioned with the wrong code, and both need looking at. The
              * nonce is safe to print; it is not a secret. */
