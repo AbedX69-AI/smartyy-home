@@ -188,6 +188,126 @@ static void test_int_fields_fall_back_when_absent(void) {
     TEST_ASSERT_EQUAL_INT32(-5, relayFindInt("{\"brightness\":-5}", "brightness", -1));
 }
 
+/* ─── The wider parameter set ────────────────────────────────────────────
+ *
+ * SET_RGB, SET_SPEED and SET_POSITION were added to the relay after an audit
+ * found the phone app offering commands the controller could not carry out —
+ * they were queued, relayed, and dropped, while the app reported success.
+ */
+
+static void test_a_fresh_command_reads_as_nothing_supplied(void) {
+    /*
+     * The parser overwrites every parameter on every element, so the member
+     * initialisers never show up there — but they are what a default
+     * constructed RelayCommand carries, and relayCommand() reads `< 0` as
+     * "the server did not send this". If these defaulted to 0 the relay would
+     * treat an untouched slot as an instruction: brightness 0, colour black,
+     * blinds fully closed.
+     */
+    RelayCommand fresh;
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.brightness);
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.position);
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.speed);
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.r);
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.g);
+    TEST_ASSERT_EQUAL_INT32(-1, fresh.b);
+    TEST_ASSERT_EQUAL_UINT16(0, fresh.protocol_uid);
+    TEST_ASSERT_EQUAL_STRING("", fresh.cmd);
+    TEST_ASSERT_EQUAL_STRING("", fresh.uid);
+}
+
+static void test_an_rgb_colour_parses(void) {
+    const char* json =
+            "{\"commands\":[{\"uid\":\"smartyy-ab12\",\"protocol_uid\":390,"
+            "\"cmd\":\"SET_RGB\",\"params\":{\"r\":255,\"g\":64,\"b\":0}}],"
+            "\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_STRING("SET_RGB", out[0].cmd);
+    TEST_ASSERT_EQUAL_INT32(255, out[0].r);
+    TEST_ASSERT_EQUAL_INT32(64, out[0].g);
+    TEST_ASSERT_EQUAL_INT32(0, out[0].b);
+}
+
+static void test_a_zero_channel_is_not_read_as_absent(void) {
+    /* The whole reason these are signed. Pure blue has r=0 and g=0; if zero
+     * meant "not sent" the relay would refuse to send the colour at all. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"u\",\"protocol_uid\":1,\"cmd\":\"SET_RGB\","
+            "\"params\":{\"r\":0,\"g\":0,\"b\":255}}]}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_INT32(0, out[0].r);
+    TEST_ASSERT_EQUAL_INT32(0, out[0].g);
+    TEST_ASSERT_EQUAL_INT32(255, out[0].b);
+}
+
+static void test_a_partial_colour_leaves_the_missing_channel_absent(void) {
+    /* The relay refuses these rather than defaulting the gap to zero, which
+     * would quietly change the hue. The parser's job is only to report that
+     * the field was not there. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"u\",\"protocol_uid\":1,\"cmd\":\"SET_RGB\","
+            "\"params\":{\"r\":255,\"g\":64}}]}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_INT32(255, out[0].r);
+    TEST_ASSERT_EQUAL_INT32(64, out[0].g);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].b);
+}
+
+static void test_a_fan_speed_parses(void) {
+    const char* json =
+            "{\"commands\":[{\"uid\":\"u\",\"protocol_uid\":2,\"cmd\":\"SET_SPEED\","
+            "\"params\":{\"speed\":3}}]}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_INT32(3, out[0].speed);
+}
+
+static void test_a_blind_position_parses(void) {
+    /* `position` was parsed and tested long before anything read it — the
+     * blinds relay path was started and abandoned. It is wired up now. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"u\",\"protocol_uid\":3,\"cmd\":\"SET_POSITION\","
+            "\"params\":{\"position\":40}}]}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_INT32(40, out[0].position);
+}
+
+static void test_unrelated_parameters_stay_absent(void) {
+    /* A brightness command must not arrive carrying a stale colour from the
+     * struct's previous life in the array. */
+    const char* json =
+            "{\"commands\":[{\"uid\":\"u\",\"protocol_uid\":4,\"cmd\":\"SET_BRIGHTNESS\","
+            "\"params\":{\"brightness\":40}}]}";
+    TEST_ASSERT_EQUAL_UINT8(1, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+    TEST_ASSERT_EQUAL_INT32(40, out[0].brightness);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].r);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].g);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].b);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].speed);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].position);
+}
+
+static void test_a_mixed_batch_keeps_each_commands_parameters(void) {
+    const char* json =
+            "{\"commands\":["
+            "{\"uid\":\"a\",\"protocol_uid\":1,\"cmd\":\"SET_RGB\","
+            "\"params\":{\"r\":10,\"g\":20,\"b\":30}},"
+            "{\"uid\":\"b\",\"protocol_uid\":2,\"cmd\":\"SET_SPEED\","
+            "\"params\":{\"speed\":7}},"
+            "{\"uid\":\"c\",\"protocol_uid\":3,\"cmd\":\"ON\",\"params\":{}}"
+            "],\"truncated\":false}";
+    TEST_ASSERT_EQUAL_UINT8(3, relayParseBatch(json, out, RELAY_MAX_COMMANDS));
+
+    TEST_ASSERT_EQUAL_INT32(10, out[0].r);
+    TEST_ASSERT_EQUAL_INT32(-1, out[0].speed);
+
+    TEST_ASSERT_EQUAL_INT32(7, out[1].speed);
+    TEST_ASSERT_EQUAL_INT32(-1, out[1].r);
+
+    TEST_ASSERT_EQUAL_INT32(-1, out[2].r);
+    TEST_ASSERT_EQUAL_INT32(-1, out[2].speed);
+    TEST_ASSERT_EQUAL_INT32(-1, out[2].brightness);
+}
+
 int main(void) {
     UNITY_BEGIN();
     RUN_TEST(test_a_single_command_parses);
@@ -205,5 +325,14 @@ int main(void) {
     RUN_TEST(test_truncated_is_read);
     RUN_TEST(test_a_missing_field_is_distinguishable_from_an_empty_one);
     RUN_TEST(test_int_fields_fall_back_when_absent);
+
+    RUN_TEST(test_a_fresh_command_reads_as_nothing_supplied);
+    RUN_TEST(test_an_rgb_colour_parses);
+    RUN_TEST(test_a_zero_channel_is_not_read_as_absent);
+    RUN_TEST(test_a_partial_colour_leaves_the_missing_channel_absent);
+    RUN_TEST(test_a_fan_speed_parses);
+    RUN_TEST(test_a_blind_position_parses);
+    RUN_TEST(test_unrelated_parameters_stay_absent);
+    RUN_TEST(test_a_mixed_batch_keeps_each_commands_parameters);
     return UNITY_END();
 }

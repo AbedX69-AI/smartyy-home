@@ -1604,9 +1604,15 @@ static bool relayCommand(const RelayCommand& command) {
         return false;
     }
 
-    uint8_t fn        = 0;
-    uint8_t params[1] = {0};
+    uint8_t fn = 0;
+    /* Three bytes because SET_RGB is the widest thing relayed. */
+    uint8_t params[3] = {0};
     uint8_t param_len = 0;
+
+    /* 0-100 quantities arrive as -1 when the field was absent, so "absent" and
+     * "zero" stay distinguishable all the way from the cloud. */
+    auto clamp100 = [](int32_t v) { return static_cast<uint8_t>(v > 100 ? 100 : v); };
+    auto clamp255 = [](int32_t v) { return static_cast<uint8_t>(v > 255 ? 255 : v); };
 
     /* Same vocabulary the MQTT bridge speaks, for the same reason: these are
      * the v2 function codes, scoped by device type. */
@@ -1663,8 +1669,45 @@ static bool relayCommand(const RelayCommand& command) {
             return false;
         }
         fn        = static_cast<uint8_t>(FnLight::SET_BRIGHTNESS);
-        params[0] = static_cast<uint8_t>(command.brightness > 100 ? 100 : command.brightness);
+        params[0] = clamp100(command.brightness);
         param_len = 1;
+    } else if (strcmp(command.cmd, "SET_RGB") == 0 && dev->type == DeviceType::LIGHT) {
+        /* All three or none: a colour with a missing channel is not a colour,
+         * and defaulting the absent one to zero would silently change the hue
+         * the user picked. */
+        if (command.r < 0 || command.g < 0 || command.b < 0) {
+            return false;
+        }
+        fn        = static_cast<uint8_t>(FnLight::SET_RGB);
+        params[0] = clamp255(command.r);
+        params[1] = clamp255(command.g);
+        params[2] = clamp255(command.b);
+        param_len = 3;
+    } else if (strcmp(command.cmd, "SET_SPEED") == 0 && dev->type == DeviceType::FAN) {
+        if (command.speed < 0) {
+            return false;
+        }
+        fn        = static_cast<uint8_t>(FnFan::SET_SPEED);
+        params[0] = clamp255(command.speed);
+        param_len = 1;
+    } else if (dev->type == DeviceType::BLINDS) {
+        /* Blinds share OPEN/CLOSE/STOP with a garage door but are a different
+         * type with its own function codes, so they need their own branch
+         * rather than falling into the one below. */
+        if (strcmp(command.cmd, "OPEN") == 0) {
+            fn = static_cast<uint8_t>(FnBlinds::OPEN);
+        } else if (strcmp(command.cmd, "CLOSE") == 0) {
+            fn = static_cast<uint8_t>(FnBlinds::CLOSE);
+        } else if (strcmp(command.cmd, "STOP") == 0) {
+            fn = static_cast<uint8_t>(FnBlinds::STOP);
+        } else if (strcmp(command.cmd, "SET_POSITION") == 0) {
+            if (command.position < 0) {
+                return false;
+            }
+            fn        = static_cast<uint8_t>(FnBlinds::SET_POSITION);
+            params[0] = clamp100(command.position);
+            param_len = 1;
+        }
     } else if (dev->type == DeviceType::GARAGE_DOOR) {
         if (strcmp(command.cmd, "OPEN") == 0)
             fn = static_cast<uint8_t>(FnGarage::OPEN);

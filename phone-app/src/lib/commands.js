@@ -32,6 +32,44 @@ export const COMMANDS = {
     doorbell: ['STREAM_ON', 'STREAM_OFF', 'SNAPSHOT', 'ANSWER', 'HANG_UP', 'RELEASE_DOOR'],
 };
 
+/**
+ * The subset that survives the away-from-home relay.
+ *
+ * On the same network the app talks to a device directly and the whole table
+ * above is available. Away from home it goes through the cloud and the
+ * controller's `relayCommand()`, which implements fewer verbs — so a colour
+ * temperature or a doorbell stream sent from the bus is queued, relayed, and
+ * dropped at the house.
+ *
+ * That used to happen silently, and the app reported success. The cloud now
+ * answers 400 for anything not in this list, which makes it visible; this
+ * constant is here so a screen can tell the user *before* they press it.
+ *
+ * Mirrors RELAY_COMMANDS in `cloud-backend/app/commands.py`, which in turn
+ * mirrors the controller. Notably missing and not an oversight:
+ * SET_COLOR_TEMP, which the only light firmware in this repo answers
+ * NOT_SUPPORTED to, and the doorbell verbs, which carry media.
+ */
+export const RELAYABLE_COMMANDS = [
+    'ON',
+    'OFF',
+    'TOGGLE',
+    'SET_BRIGHTNESS',
+    'SET_RGB',
+    'OPEN',
+    'CLOSE',
+    'STOP',
+    'SET_POSITION',
+    'LOCK',
+    'UNLOCK',
+    'SET_SPEED',
+];
+
+/** True if `cmd` still works when the phone is away from the house. */
+export function isRelayable(cmd) {
+    return RELAYABLE_COMMANDS.includes(cmd);
+}
+
 /** Every valid command, flattened. */
 export const ALL_COMMANDS = [...new Set(Object.values(COMMANDS).flat())];
 

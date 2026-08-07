@@ -40,13 +40,18 @@ RELAY_COMMANDS: frozenset[str] = frozenset(
         "TOGGLE",
         # Lights
         "SET_BRIGHTNESS",
+        "SET_RGB",
         # Garage doors and blinds
         "OPEN",
         "CLOSE",
         "STOP",
+        # Blinds
+        "SET_POSITION",
         # Locks
         "LOCK",
         "UNLOCK",
+        # Fans
+        "SET_SPEED",
     }
 )
 
@@ -55,6 +60,14 @@ RELAY_COMMANDS: frozenset[str] = frozenset(
 # device type and every one of them is administrative. Nothing should be able
 # to reach them through a relay that a guest can also use; an owner standing in
 # the house has the panel for that.
+#
+# Also absent, for a different reason: SET_COLOR_TEMP. The protocol has the
+# function code and the phone app offers it, but the only light firmware in this
+# repo answers NOT_SUPPORTED — it drives a single channel and has no colour
+# temperature to set. Relaying it would mean inventing a byte encoding with
+# nothing on the other end to read it, and a wire format with no consumer is a
+# guess that later has to be honoured. It goes in when a light that supports it
+# does.
 
 
 def is_relayable(cmd: str) -> bool:

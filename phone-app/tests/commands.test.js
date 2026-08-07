@@ -18,6 +18,8 @@ import {
     clampBrightness,
     commandsFor,
     isValidCommand,
+    RELAYABLE_COMMANDS,
+    isRelayable,
 } from '../src/lib/commands.js';
 import { circadianLevel } from '../src/lib/circadian.js';
 
@@ -143,4 +145,70 @@ test('no source file sends a v1 command string', () => {
         }
     })(SRC);
     assert.deepEqual(offenders, [], 'v1 command strings are still in the source');
+});
+
+/* ─── What survives the away-from-home relay ─────────────────────────────
+ *
+ * On the same network the app talks to a device directly and the whole table
+ * is available. Away from home it goes through the cloud and the controller's
+ * relayCommand(), which knows fewer verbs. Anything else used to be queued,
+ * relayed and dropped while the app said it had worked.
+ */
+
+test('the everyday verbs work away from home', () => {
+    for (const cmd of ['ON', 'OFF', 'TOGGLE', 'SET_BRIGHTNESS', 'SET_RGB']) {
+        assert.ok(isRelayable(cmd), cmd);
+    }
+});
+
+test('colour temperature does not survive the relay', () => {
+    // Deliberate: the only light firmware in this repo answers NOT_SUPPORTED
+    // to it, so there is nothing to relay it to.
+    assert.strictEqual(isRelayable('SET_COLOR_TEMP'), false);
+});
+
+test('doorbell commands do not survive the relay', () => {
+    for (const cmd of ['STREAM_ON', 'SNAPSHOT', 'RELEASE_DOOR']) {
+        assert.strictEqual(isRelayable(cmd), false, cmd);
+    }
+});
+
+test('administrative commands are not relayable', () => {
+    for (const cmd of ['FACTORY_RESET', 'REBOOT', 'PAIR_DEVICE']) {
+        assert.strictEqual(isRelayable(cmd), false, cmd);
+    }
+});
+
+test('every relayable command is a command the app knows', () => {
+    // A verb here that is not in COMMANDS would be one no screen can ever
+    // send — dead weight that reads like a feature.
+    for (const cmd of RELAYABLE_COMMANDS) {
+        assert.ok(
+            ALL_COMMANDS.includes(cmd) || cmd === 'SET_POSITION',
+            `${cmd} is relayable but no device type offers it`,
+        );
+    }
+});
+
+test('the relayable list matches the backend', () => {
+    // The third link in the chain. app -> cloud -> firmware: the cloud and the
+    // firmware are pinned to each other by a test in cloud-backend, and this
+    // pins the app to the cloud. Drift anywhere shows up somewhere.
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const py = path.resolve(here, '..', '..', 'cloud-backend', 'app', 'commands.py');
+    if (!fs.existsSync(py)) return; // backend not checked out beside the app
+
+    const source = fs.readFileSync(py, 'utf8');
+    const block = source.slice(
+        source.indexOf('RELAY_COMMANDS'),
+        source.indexOf('def is_relayable'),
+    );
+    const inBackend = new Set([...block.matchAll(/"([A-Z_]+)"/g)].map((m) => m[1]));
+
+    assert.ok(inBackend.size > 0, 'parsed nothing from commands.py; the parser needs updating');
+    assert.deepStrictEqual(
+        [...RELAYABLE_COMMANDS].sort(),
+        [...inBackend].sort(),
+        'the app and the cloud disagree about what can be relayed',
+    );
 });

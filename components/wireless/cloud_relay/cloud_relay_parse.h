@@ -10,7 +10,9 @@
  *   {"commands":[{"uid":"smartyy-ab12","protocol_uid":257,"cmd":"ON",
  *                 "params":{}},
  *                {"uid":"smartyy-cd34","protocol_uid":258,
- *                 "cmd":"SET_BRIGHTNESS","params":{"brightness":40}}],
+ *                 "cmd":"SET_BRIGHTNESS","params":{"brightness":40}},
+ *                {"uid":"smartyy-ef56","protocol_uid":259,"cmd":"SET_RGB",
+ *                 "params":{"r":255,"g":64,"b":0}}],
  *    "truncated":false}
  *
  * `protocol_uid` is the address to send to. It is in the message because the
@@ -52,8 +54,19 @@ struct RelayCommand {
     char uid[RELAY_UID_LEN] = {0};  ///< Cloud UID, for logging.
     uint16_t protocol_uid   = 0;    ///< Wireless address to send to.
     char cmd[RELAY_CMD_LEN] = {0};  ///< Command name, e.g. "SET_BRIGHTNESS".
-    int32_t brightness      = -1;   ///< params.brightness, or -1 if absent.
-    int32_t position        = -1;   ///< params.position, or -1 if absent.
+
+    /*
+     * Command parameters. -1 means the field was absent, which is why these
+     * are signed even though every one of them is a 0-255 or 0-100 quantity on
+     * the wire: a light told to go to brightness 0 and a light told nothing at
+     * all are different instructions, and 0 cannot mean both.
+     */
+    int32_t brightness = -1;  ///< params.brightness, 0-100
+    int32_t position   = -1;  ///< params.position, 0-100 (blinds)
+    int32_t speed      = -1;  ///< params.speed, 0-255 (fans)
+    int32_t r          = -1;  ///< params.r, 0-255
+    int32_t g          = -1;  ///< params.g, 0-255
+    int32_t b          = -1;  ///< params.b, 0-255
 };
 
 /**
@@ -198,6 +211,10 @@ inline uint8_t relayParseBatch(const char* json, RelayCommand* out, uint8_t max)
             parsed.protocol_uid = static_cast<uint16_t>(protocol_uid);
             parsed.brightness   = relayFindInt(element, "brightness", -1);
             parsed.position     = relayFindInt(element, "position", -1);
+            parsed.speed        = relayFindInt(element, "speed", -1);
+            parsed.r            = relayFindInt(element, "r", -1);
+            parsed.g            = relayFindInt(element, "g", -1);
+            parsed.b            = relayFindInt(element, "b", -1);
             out[count++]        = parsed;
         }
 

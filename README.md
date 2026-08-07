@@ -151,10 +151,10 @@ npm --prefix phone-app test     # phone app
 
 | Suite                 | Count | Covers                                                                                                                                                                                                           |
 | --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 444   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
+| `tests/host`          | 452   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
 | `cloud-backend/tests` | 164   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet, command vocabulary                                                       |
 | `admin-panel/tests`   | 40    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading, role permissions                                                                                                                         |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                                       |
+| `phone-app/tests`     | 29    | Offline command queue, command vocabulary, relayable subset, circadian curve                                                                                                                                     |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -294,14 +294,15 @@ Being honest about these is more useful than a green checklist:
   counter — so a captured "unlock" can be replayed across a power cycle. The
   fix needs the marks in flash without wearing NVS out; see
   [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
-- **Remote control carries fewer commands than the app offers.** The phone app
-  lists `SET_RGB`, `SET_COLOR_TEMP` and `SET_SPEED`; the controller's relay
-  implements `ON`, `OFF`, `TOGGLE`, `SET_BRIGHTNESS`, `OPEN`, `CLOSE`, `STOP`,
-  `LOCK`, `UNLOCK` and nothing else. Away from home those extra commands used
-  to be queued, relayed and silently dropped. The cloud now rejects them with a
-  400 so the failure is visible, but the right fix is implementing them — along
-  with blinds, whose `position` field the relay parser already carries and
-  nothing reads.
+- **A few commands still do not survive the away-from-home relay.** On the
+  same network the app talks to devices directly and the whole protocol
+  vocabulary is available; through the cloud it is narrower. `SET_COLOR_TEMP`
+  is out because the only light firmware here answers `NOT_SUPPORTED` to it —
+  relaying it would mean inventing a byte encoding with nothing to read it. The
+  doorbell verbs are out because they carry media. Both ends now agree on the
+  list rather than failing silently: the app can tell you before you press,
+  the cloud answers 400, and three tests pin app, cloud and firmware to each
+  other.
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **Redis is untested against a real server.** The shared-state backend that
