@@ -152,6 +152,14 @@ npm run reset-admin                        # random password, printed once
 npm run reset-admin alice 'my-password'    # or choose one
 ```
 
+Admin accounts have a **role**. `owner` may delete customers; `support` may not — deleting a
+customer cascades to their installations, devices and tickets and cannot be undone from the UI.
+Everything else is available to both, because creating tickets and editing installations is the
+job. Seeding and `npm run reset-admin` both create `owner` accounts.
+
+Until recently the role was decorative: it was in the schema, signed into every token, and
+checked by nothing. If you created a support account before this, re-check what it can do.
+
 The panel is **read-only with respect to devices**. It mirrors state from
 `/fleet` and never writes to a device — so a leaked `FLEET_KEY` cannot be used
 to change anything. See

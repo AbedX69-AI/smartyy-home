@@ -153,7 +153,7 @@ npm --prefix phone-app test     # phone app
 | --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tests/host`          | 444   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
 | `cloud-backend/tests` | 164   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet, command vocabulary                                                       |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                                                           |
+| `admin-panel/tests`   | 40    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading, role permissions                                                                                                                         |
 | `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                                       |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.

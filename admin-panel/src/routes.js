@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { getDb } = require('./database');
+const crypto = require('node:crypto');
+const { requireCan } = require('./roles');
 
 const router = express.Router();
 
@@ -17,6 +19,17 @@ if (!JWT_SECRET) {
         'JWT_SECRET must be set in production (refusing to start with a default secret).',
     );
 }
+
+/*
+ * Something valid to compare against when the username does not exist, so that
+ * both outcomes cost the same time.
+ *
+ * Derived at startup rather than pasted in as a literal: every published bcrypt
+ * hash is a hash of a published password, and hard-coding one means shipping a
+ * value somebody can look up. One bcrypt at boot is cheaper than that question.
+ * Cost 10 to match how real passwords are hashed here, so the timings match.
+ */
+const DUMMY_HASH = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), 10);
 
 /* Throttle login attempts to blunt brute-force/credential-stuffing. */
 const loginLimiter = rateLimit({
@@ -51,8 +64,14 @@ function logActivity(adminId, action, targetType, targetId, detail) {
 router.post('/login', loginLimiter, (req, res) => {
     const { username, password } = req.body;
     const user = getDb().prepare('SELECT * FROM admin_users WHERE username=?').get(username);
-    if (!user || !bcrypt.compareSync(password, user.password))
-        return res.status(401).json({ error: 'Invalid credentials' });
+    /*
+     * Always run a comparison, even with no such user. Short-circuiting on
+     * `!user` returned in microseconds while a real username took the ~100ms
+     * bcrypt costs, which tells anyone timing it which usernames exist.
+     * DUMMY_HASH is a valid bcrypt hash of a value nothing can supply.
+     */
+    const ok = bcrypt.compareSync(password ?? '', user ? user.password : DUMMY_HASH);
+    if (!user || !ok) return res.status(401).json({ error: 'Invalid credentials' });
     const token = jwt.sign(
         { id: user.id, username: user.username, role: user.role, name: user.name },
         JWT_SECRET,
@@ -243,7 +262,7 @@ router.put('/customers/:id', auth, (req, res) => {
     res.json({ ok: true });
 });
 
-router.delete('/customers/:id', auth, (req, res) => {
+router.delete('/customers/:id', auth, requireCan('customer:delete'), (req, res) => {
     const c = getDb().prepare('SELECT name FROM customers WHERE id=?').get(req.params.id);
     getDb().prepare('DELETE FROM customers WHERE id=?').run(req.params.id);
     if (c)
