@@ -42,18 +42,20 @@
 #include <cstddef>
 #include "esp_err.h"
 
+#include "replay_window.h"
+
 class SecureChannel {
 public:
-    static constexpr size_t KEY_BYTES     = 32;   // AES-256
-    static constexpr size_t TAG_BYTES     = 16;   // GCM tag
-    static constexpr size_t HEADER_BYTES  = 13;   // ver(1)+dev_id(4)+counter(8)
-    static constexpr size_t OVERHEAD      = HEADER_BYTES + TAG_BYTES;   // 29
+    static constexpr size_t KEY_BYTES    = 32;                        // AES-256
+    static constexpr size_t TAG_BYTES    = 16;                        // GCM tag
+    static constexpr size_t HEADER_BYTES = 13;                        // ver(1)+dev_id(4)+counter(8)
+    static constexpr size_t OVERHEAD     = HEADER_BYTES + TAG_BYTES;  // 29
     // Largest plaintext frame. Sized for protocol v2's biggest packet, a
     // full DeviceListPacket (10 + 32*4 = 138 B); 64 would silently fail to
     // encrypt a room controller's inventory push. GCM itself has no such
     // limit — this only bounds the caller's stack buffer.
-    static constexpr size_t MAX_PLAIN     = 256;
-    static constexpr size_t MAX_FRAME     = MAX_PLAIN + OVERHEAD;
+    static constexpr size_t MAX_PLAIN = 256;
+    static constexpr size_t MAX_FRAME = MAX_PLAIN + OVERHEAD;
 
     static SecureChannel& instance();
 
@@ -72,31 +74,28 @@ public:
 
     /** Encrypt `plain_len` bytes into `out` (must be >= plain_len + OVERHEAD).
      *  Writes the frame length to *out_len. */
-    esp_err_t encrypt(const uint8_t* plain, size_t plain_len,
-                      uint8_t* out, size_t* out_len);
+    esp_err_t encrypt(const uint8_t* plain, size_t plain_len, uint8_t* out, size_t* out_len);
 
     /** Verify + decrypt a wire frame into `plain` (>= in_len - OVERHEAD).
      *  Rejects bad tags and replayed/old counters. Writes plaintext length. */
-    esp_err_t decrypt(const uint8_t* in, size_t in_len,
-                      uint8_t* plain, size_t* plain_len);
+    esp_err_t decrypt(const uint8_t* in, size_t in_len, uint8_t* plain, size_t* plain_len);
 
 private:
     SecureChannel() = default;
     esp_err_t persistCounterFloor(uint64_t floor);
-    bool replayOk(uint32_t dev_id, uint64_t counter);   // updates table on accept
 
-    static constexpr uint8_t  WIRE_VERSION   = 0x01;
-    static constexpr uint64_t COUNTER_BLOCK  = 1024;    // NVS write every 1024 msgs
-    static constexpr size_t   MAX_PEERS      = 32;
+    static constexpr uint8_t WIRE_VERSION   = 0x01;
+    static constexpr uint64_t COUNTER_BLOCK = 1024;  // NVS write every 1024 msgs
 
-    bool     _has_key = false;
-    uint8_t  _key[KEY_BYTES] = {0};
-    uint32_t _dev_id = 0;
-    uint64_t _send_counter = 0;      // next counter to use
-    uint64_t _counter_floor = 0;     // persisted ceiling; refill when reached
+    bool _has_key           = false;
+    uint8_t _key[KEY_BYTES] = {0};
+    uint32_t _dev_id        = 0;
+    uint64_t _send_counter  = 0;  // next counter to use
+    uint64_t _counter_floor = 0;  // persisted ceiling; refill when reached
 
-    struct Peer { uint32_t dev_id; uint64_t last_counter; bool used; };
-    Peer _peers[MAX_PEERS] = {};
+    /* Anti-replay lives in its own class so it can be tested without mbedTLS
+     * or NVS in the way. See replay_window.h. */
+    ReplayWindow _replay;
 };
 
 #endif  // SECURE_CHANNEL_H

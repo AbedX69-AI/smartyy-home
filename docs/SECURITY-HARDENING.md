@@ -147,6 +147,40 @@ NVS is what stops that.
 - **Encrypt ESP-NOW traffic.** ESP-NOW supports per-peer encryption (PMK + per-peer LMK).
   Turn it on so neighbours can't sniff/spoof device commands. (You already pass `lmk` in
   `esp_now_manager` peer setup — make sure encryption is actually enabled, not left null.)
+- **Anti-replay failed open when its table was full.** Fixed.
+
+    Every frame carries a per-sender counter that only goes up, and a receiver refuses anything at
+    or below the highest it has seen — that is what stops a captured "unlock" being sent again.
+    The table held 32 senders. The registry allows 256 devices.
+
+    Past 32, the old code admitted the frame and recorded nothing. That is worse than one lapse:
+    with no slot, _every_ frame that sender ever sent afterwards also skipped the check. A house
+    with more than 32 devices had extras with no replay protection at all, permanently and
+    silently. It now evicts the least recently heard sender instead, and the table is sized to 64
+    so eviction should never fire in a real installation.
+
+    This logic is now `ReplayWindow` in its own file with 17 tests. It had none before, because it
+    lived inside `SecureChannel`, which needs mbedTLS and NVS and is stubbed out in every host
+    suite — so its real code had never run on any machine. That is how the fail-open survived.
+
+- **Replay protection does not survive a reboot.** Known, not yet fixed.
+
+    The table is in RAM. After a power cut every sender is unknown again, and the first frame from
+    each is admitted whatever its counter — including one captured days earlier. For a lock that is
+    a practical attack: capture an unlock, cut the power, replay it.
+
+    The fix is per-sender high-water marks in flash, and the difficulty is entirely in how often to
+    write them: too rarely and the window stays open across the gap, too often and NVS wears out.
+    The send-side counter already solves the same problem by reserving blocks ahead, but the
+    receive side cannot borrow that trick — jumping a peer's floor forward would reject the
+    legitimate frames that follow until the sender caught up, which for a heartbeat every few
+    seconds means an hour of silence.
+
+    It is left undone deliberately rather than guessed at: this component cannot be compiled or
+    run here, and a persistence scheme nothing can verify is how you turn a known gap into an
+    unknown one. Treat locks and garage doors as replay-vulnerable across a power cycle until it
+    is done.
+
 - **The plaintext-announcement exemption is now narrowed to unpaired devices.** Fixed.
 
     When a network key is provisioned, every frame is sealed with AES-256-GCM and unauthenticated

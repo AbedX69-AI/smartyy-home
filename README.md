@@ -149,12 +149,12 @@ npm --prefix admin-panel test   # admin panel
 npm --prefix phone-app test     # phone app
 ```
 
-| Suite                 | Count | Covers                                                                                                                                                                                              |
-| --------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 427   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep |
-| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                                              |
-| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                                              |
-| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                          |
+| Suite                 | Count | Covers                                                                                                                                                                                                           |
+| --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/host`          | 444   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
+| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                                                           |
+| `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                                                           |
+| `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                                       |
 
 `tests/load/` holds throughput tests; results in `tests/load/RESULTS.md`.
 
@@ -287,6 +287,12 @@ Being honest about these is more useful than a green checklist:
   it; if the real device is then switched off, they can take its place.
   Closing that needs a controller-chosen challenge, and `PAIR_DEVICE` has no
   room for one without a wire-format change. See
+  [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
+- **Replay protection is lost on reboot.** Each receiver remembers the highest
+  counter it has seen from each sender, in RAM. After a power cut those marks
+  are gone and the first frame from each sender is accepted whatever its
+  counter — so a captured "unlock" can be replayed across a power cycle. The
+  fix needs the marks in flash without wearing NVS out; see
   [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.

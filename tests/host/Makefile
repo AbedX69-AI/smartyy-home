@@ -13,7 +13,7 @@ BUILD    := build
 COMP     := ../../components/system
 
 CPPFLAGS := -I stubs -I vendor/unity \
-            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I $(COMP)/event_logger -I $(COMP)/config_store -I $(COMP)/notify -I $(COMP)/sleep_manager -I ../../components/wireless/cloud_relay \
+            -I $(COMP)/protocol -I $(COMP)/registry -I $(COMP)/pairing -I $(COMP)/heartbeat -I $(COMP)/modes -I $(COMP)/room_controller -I $(COMP)/automation -I $(COMP)/device_runtime -I $(COMP)/doorbell -I $(COMP)/motion_detector -I $(COMP)/event_logger -I $(COMP)/config_store -I $(COMP)/notify -I $(COMP)/sleep_manager -I ../../components/wireless/cloud_relay -I ../../components/wireless/secure_channel \
             -DUNITY_INCLUDE_DOUBLE -DTEST_QUIET -DDEVICE_RUNTIME_HAS_ESPNOW=0
 CXXFLAGS := -std=gnu++17 -g -O0 -Wall -Wno-unused-parameter
 CFLAGS   := -std=gnu11  -g -O0 -Wall
@@ -39,7 +39,7 @@ COMMON_OBJS := $(BUILD)/esp_stubs.o $(BUILD)/unity.o $(BUILD)/config_store_stub.
 SUITES := test_protocol_v2 test_registry test_pairing test_heartbeat test_modes \
           test_encoder_velocity test_room_controller test_automation test_device_runtime \
           test_doorbell test_motion_detector test_cloud_relay test_event_logger \
-          test_config_store test_names test_notify test_sleep_manager test_install_code
+          test_config_store test_names test_notify test_sleep_manager test_install_code test_replay_window
 BINS   := $(SUITES:%=$(BUILD)/%)
 
 all: run
@@ -125,6 +125,20 @@ $(BUILD)/install_code.o: $(COMP)/pairing/install_code.cpp
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
 
 CODE_OBJS := $(BUILD)/unity.o $(BUILD)/install_code.o
+
+# The anti-replay table, tested apart from the AES around it. mbedTLS is
+# already trusted and tested upstream; the ordering logic here is ours, and it
+# is where a fail-open sat unnoticed because SecureChannel is stubbed in every
+# other suite and its real code had never run.
+$(BUILD)/replay_window.o: ../../components/wireless/secure_channel/replay_window.cpp
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -c $< -o $@
+
+REPLAY_OBJS := $(BUILD)/unity.o $(BUILD)/replay_window.o
+
+$(BUILD)/test_replay_window: test_replay_window.cpp $(REPLAY_OBJS)
+	@mkdir -p $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(REPLAY_OBJS) $(LDFLAGS) -o $@
 
 $(BUILD)/test_install_code: test_install_code.cpp $(CODE_OBJS)
 	@mkdir -p $(BUILD)
