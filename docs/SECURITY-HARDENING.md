@@ -171,23 +171,34 @@ NVS is what stops that.
     lived inside `SecureChannel`, which needs mbedTLS and NVS and is stubbed out in every host
     suite — so its real code had never run on any machine. That is how the fail-open survived.
 
-- **Replay protection does not survive a reboot.** Known, not yet fixed.
+- **Replay protection now survives a reboot.** Fixed, with a bounded window.
 
-    The table is in RAM. After a power cut every sender is unknown again, and the first frame from
-    each is admitted whatever its counter — including one captured days earlier. For a lock that is
-    a practical attack: capture an unlock, cut the power, replay it.
+    The per-sender high-water marks used to live only in RAM, so a power cut wiped them and the
+    first frame from each sender was admitted whatever its counter — capture an unlock, cut the
+    power, replay. They are written to NVS now and restored at boot.
 
-    The fix is per-sender high-water marks in flash, and the difficulty is entirely in how often to
-    write them: too rarely and the window stays open across the gap, too often and NVS wears out.
-    The send-side counter already solves the same problem by reserving blocks ahead, but the
-    receive side cannot borrow that trick — jumping a peer's floor forward would reject the
-    legitimate frames that follow until the sender caught up, which for a heartbeat every few
-    seconds means an hour of silence.
+    Writing on every frame would be exact and would destroy the flash. Writing rarely leaves a
+    window. There is no third option, so the window is explicit and named:
+    `ReplayWindow::PERSIST_INTERVAL_US`, five minutes by default. **After an unclean power loss,
+    frames received in the last five minutes can each be replayed once.** Shorten the interval to
+    shrink that, at a linear cost in flash life.
 
-    It is left undone deliberately rather than guessed at: this component cannot be compiled or
-    run here, and a persistence scheme nothing can verify is how you turn a known gap into an
-    unknown one. Treat locks and garage doors as replay-vulnerable across a power cycle until it
-    is done.
+    A _deliberate_ reboot loses nothing: `DeviceRuntime` calls `SecureChannel::flush()` before both
+    REBOOT and FACTORY\_RESET, so the window applies to power cuts and crashes, not to restarts the
+    device chose. Call `flush()` from any other shutdown path you add — OTA, deep sleep.
+
+    The obvious trick from the send side does not transfer. A sender reserves a block of counters
+    ahead of itself so it can never reuse one; a receiver cannot write down `last_seen + block` and
+    refuse anything below it, because that rejects the sender's next genuine frames until its
+    counter climbs past the mark — at one heartbeat every few seconds, the better part of an hour
+    of silence.
+
+    Writes are skipped entirely when nothing changed, so a quiet network costs nothing and a flood
+    of replays — which change nothing — cannot be used to wear the flash out.
+
+    Serialisation and the write-timing decision live in `ReplayWindow` with 33 host tests, so the
+    only unverifiable part is the NVS read and write themselves, which mirror the counter-floor
+    code beside them.
 
 - **The plaintext-announcement exemption is now narrowed to unpaired devices.** Fixed.
 

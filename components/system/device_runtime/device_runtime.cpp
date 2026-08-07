@@ -18,6 +18,7 @@
 #include "esp_log.h"
 
 #include "config_store.h"
+#include "secure_channel.h"
 
 #if DEVICE_RUNTIME_HAS_ESPNOW
 #include "esp_event.h"
@@ -277,6 +278,13 @@ AckStatus DeviceRuntime::handleCommon(uint16_t src_uid, uint8_t function_code,
 
         case FnCommon::REBOOT:
             ESP_LOGW(TAG, "reboot requested by 0x%04X", src_uid);
+            /*
+             * Write the anti-replay marks before going down. They are
+             * otherwise only written every few minutes to spare the flash,
+             * which leaves the frames since the last write replayable — and a
+             * reboot we asked for is exactly the case where that is avoidable.
+             */
+            SecureChannel::instance().flush();
             if (_cfg.on_shutdown) {
                 _cfg.on_shutdown();
             }
@@ -291,6 +299,7 @@ AckStatus DeviceRuntime::handleCommon(uint16_t src_uid, uint8_t function_code,
 
         case FnCommon::FACTORY_RESET:
             ESP_LOGW(TAG, "factory reset requested by 0x%04X", src_uid);
+            SecureChannel::instance().flush();
             if (_cfg.on_shutdown) {
                 _cfg.on_shutdown();
             }

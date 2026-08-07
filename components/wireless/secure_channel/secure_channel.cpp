@@ -7,6 +7,7 @@
 #include <cstring>
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_timer.h"
 #include "mbedtls/gcm.h"
 #include "nvs_flash.h"
 #include "nvs.h"
@@ -42,6 +43,25 @@ esp_err_t SecureChannel::begin() {
             _send_counter  = stored_floor;
             _counter_floor = stored_floor;
         }
+
+        /*
+         * Restore who we have heard from and how far they had counted. Without
+         * this the first frame from every sender after a power cut is admitted
+         * whatever its counter, so a frame captured days earlier replays: cut
+         * the power, resend the unlock.
+         */
+        uint8_t blob[ReplayWindow::BLOB_BYTES];
+        size_t blob_len = sizeof(blob);
+        if (nvs_get_blob(h, NVS_REPLAY, blob, &blob_len) == ESP_OK) {
+            if (_replay.deserialise(blob, blob_len)) {
+                ESP_LOGI(TAG, "Replay marks restored for %u sender(s)",
+                         (unsigned)_replay.tracked());
+            } else {
+                /* A blob we cannot read is not worth guessing at; starting
+                 * with no marks is where we would have been anyway. */
+                ESP_LOGW(TAG, "Replay marks unreadable; starting fresh");
+            }
+        }
         nvs_close(h);
     }
 
@@ -56,6 +76,36 @@ esp_err_t SecureChannel::begin() {
                  "Call setKey() to enable encryption.");
     }
     return ESP_OK;
+}
+
+esp_err_t SecureChannel::persistReplayTable() {
+    uint8_t blob[ReplayWindow::BLOB_BYTES];
+    const size_t n = _replay.serialise(blob, sizeof(blob));
+    if (n == 0) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK)
+        return err;
+    err = nvs_set_blob(h, NVS_REPLAY, blob, n);
+    if (err == ESP_OK)
+        err = nvs_commit(h);
+    nvs_close(h);
+
+    if (err == ESP_OK) {
+        _replay.markPersisted(esp_timer_get_time());
+    }
+    return err;
+}
+
+esp_err_t SecureChannel::flush() {
+    /* Called before a deliberate reboot, OTA or deep sleep. The interval
+     * exists to spare the flash, not to delay a write we know is the last. */
+    if (!_replay.isDirty())
+        return ESP_OK;
+    return persistReplayTable();
 }
 
 esp_err_t SecureChannel::persistCounterFloor(uint64_t floor) {
@@ -198,7 +248,16 @@ esp_err_t SecureChannel::decrypt(const uint8_t* in, size_t in_len, uint8_t* plai
     }
 
     // Only after authentication do we trust dev_id/counter enough for replay check.
-    if (!_replay.admit(dev_id, counter)) {
+    const bool admitted = _replay.admit(dev_id, counter);
+    /*
+     * Write the marks at most once per interval, and only when something has
+     * changed — so a quiet network costs no writes at all, and a flood of
+     * replays, which change nothing, cannot be used to wear the flash out.
+     */
+    if (_replay.shouldPersist(esp_timer_get_time())) {
+        persistReplayTable();
+    }
+    if (!admitted) {
         ESP_LOGW(TAG, "Replay/stale frame dropped (dev %08lx, ctr %llu)", (unsigned long)dev_id,
                  (unsigned long long)counter);
         return ESP_ERR_INVALID_STATE;

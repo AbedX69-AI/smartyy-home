@@ -151,7 +151,7 @@ npm --prefix phone-app test     # phone app
 
 | Suite                 | Count | Covers                                                                                                                                                                                                           |
 | --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tests/host`          | 452   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
+| `tests/host`          | 470   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
 | `cloud-backend/tests` | 164   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet, command vocabulary                                                       |
 | `admin-panel/tests`   | 40    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading, role permissions                                                                                                                         |
 | `phone-app/tests`     | 29    | Offline command queue, command vocabulary, relayable subset, circadian curve                                                                                                                                     |
@@ -288,21 +288,13 @@ Being honest about these is more useful than a green checklist:
   Closing that needs a controller-chosen challenge, and `PAIR_DEVICE` has no
   room for one without a wire-format change. See
   [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
-- **Replay protection is lost on reboot.** Each receiver remembers the highest
-  counter it has seen from each sender, in RAM. After a power cut those marks
-  are gone and the first frame from each sender is accepted whatever its
-  counter — so a captured "unlock" can be replayed across a power cycle. The
-  fix needs the marks in flash without wearing NVS out; see
+- **Replay protection has a five-minute window after a power cut.** Each
+  receiver remembers the highest counter seen from each sender and now writes
+  those marks to flash, so they survive a restart. Writing on every frame would
+  destroy the flash, so writes are rate limited — which means frames from the
+  last few minutes before an _unclean_ power loss can each be replayed once. A
+  deliberate reboot flushes first and loses nothing. See
   [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
-- **A few commands still do not survive the away-from-home relay.** On the
-  same network the app talks to devices directly and the whole protocol
-  vocabulary is available; through the cloud it is narrower. `SET_COLOR_TEMP`
-  is out because the only light firmware here answers `NOT_SUPPORTED` to it —
-  relaying it would mean inventing a byte encoding with nothing to read it. The
-  doorbell verbs are out because they carry media. Both ends now agree on the
-  list rather than failing silently: the app can tell you before you press,
-  the cloud answers 400, and three tests pin app, cloud and firmware to each
-  other.
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **Redis is untested against a real server.** The shared-state backend that

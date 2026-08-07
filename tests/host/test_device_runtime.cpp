@@ -17,6 +17,7 @@
 
 #include "config_store.h"
 #include "device_runtime.h"
+#include "secure_channel.h"
 #include "esp_timer.h"
 #include "protocol.h"
 
@@ -237,6 +238,24 @@ static void test_reboot_defers_rather_than_resetting_in_the_receive_path(void) {
     TEST_ASSERT_TRUE(rt().rebootPending());
 }
 
+static void test_a_reboot_writes_the_replay_marks_first(void) {
+    /*
+     * The marks are otherwise written every few minutes to spare the flash,
+     * which leaves everything since the last write replayable across a power
+     * loss. A reboot the device was *asked* for is the case where that is
+     * avoidable, so it flushes on the way down.
+     */
+    SecureChannel::instance().resetFlushes();
+    deliver(DeviceType::LIGHT, static_cast<uint8_t>(FnCommon::REBOOT));
+    TEST_ASSERT_EQUAL_INT(1, SecureChannel::instance().flushes());
+}
+
+static void test_a_factory_reset_writes_the_replay_marks_first(void) {
+    SecureChannel::instance().resetFlushes();
+    deliver(DeviceType::LIGHT, static_cast<uint8_t>(FnCommon::FACTORY_RESET));
+    TEST_ASSERT_EQUAL_INT(1, SecureChannel::instance().flushes());
+}
+
 static void test_factory_reset_unpairs_and_defers(void) {
     TEST_ASSERT_TRUE(DeviceIdentity::instance().isPaired());
     deliver(DeviceType::LIGHT, static_cast<uint8_t>(FnCommon::FACTORY_RESET));
@@ -357,6 +376,8 @@ int main(void) {
     RUN_TEST(test_query_state_replies_from_the_status_provider);
     RUN_TEST(test_wake_poll_and_suppression_reach_the_heartbeat);
     RUN_TEST(test_reboot_defers_rather_than_resetting_in_the_receive_path);
+    RUN_TEST(test_a_reboot_writes_the_replay_marks_first);
+    RUN_TEST(test_a_factory_reset_writes_the_replay_marks_first);
     RUN_TEST(test_factory_reset_unpairs_and_defers);
 
     RUN_TEST(test_device_codes_reach_the_device);

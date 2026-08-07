@@ -66,6 +66,17 @@ public:
     /** True once a network key is present — encryption is active. */
     bool enabled() const { return _has_key; }
 
+    /**
+     * @brief Write the anti-replay marks now.
+     *
+     * Call before a deliberate reboot, OTA or deep sleep. Writes are otherwise
+     * rate limited to spare the flash, which leaves frames from the last few
+     * minutes replayable if the power is cut — flushing closes that for the
+     * shutdowns the device knows about in advance. Cheap and idempotent: it
+     * does nothing when nothing has changed.
+     */
+    esp_err_t flush();
+
     /** Provision (and persist) the 256-bit shared network key. */
     esp_err_t setKey(const uint8_t key[KEY_BYTES]);
 
@@ -83,6 +94,7 @@ public:
 private:
     SecureChannel() = default;
     esp_err_t persistCounterFloor(uint64_t floor);
+    esp_err_t persistReplayTable();
 
     static constexpr uint8_t WIRE_VERSION   = 0x01;
     static constexpr uint64_t COUNTER_BLOCK = 1024;  // NVS write every 1024 msgs

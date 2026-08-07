@@ -10,6 +10,7 @@ idf_component_register(
         nvs_flash
         esp_log
         config_store
+        secure_channel
         protocol
         pairing
         heartbeat
