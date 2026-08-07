@@ -130,7 +130,7 @@ def test_a_gateway_cannot_drain_another_household(client, auth, prov_hdr):
 
 def test_the_gateway_does_not_relay_to_itself(client, auth):
     gw, _ = _house(client, auth)
-    client.post(f"/devices/{gw['uid']}/command", json={"cmd": "REBOOT"}, headers=auth)
+    client.post(f"/devices/{gw['uid']}/command", json={"cmd": "ON"}, headers=auth)
 
     # A command aimed at the controller is the controller's own business; it
     # arrives through its normal device path, not the relay batch.
@@ -192,8 +192,10 @@ def test_a_large_backlog_is_batched_rather_than_returned_whole(client, auth):
         lights.append(light)
 
     for light in lights:
-        for i in range(MAX_PENDING_PER_DEVICE):
-            client.post(f"/devices/{light['uid']}/command", json={"cmd": f"C{i}"}, headers=auth)
+        for _ in range(MAX_PENDING_PER_DEVICE):
+            # Any relayable verb will do; this test is about batch size, not
+            # vocabulary. TOGGLE is idempotent-ish and needs no params.
+            client.post(f"/devices/{light['uid']}/command", json={"cmd": "TOGGLE"}, headers=auth)
 
     body = client.get("/gateway/pending", headers=_hdr(gw)).json()
     assert len(body["commands"]) <= MAX_RELAY_BATCH
@@ -213,8 +215,8 @@ def test_one_device_alone_never_fills_a_batch(client, auth):
     assert MAX_PENDING_PER_DEVICE < MAX_RELAY_BATCH
 
     gw, light = _house(client, auth)
-    for i in range(MAX_PENDING_PER_DEVICE + 20):
-        client.post(f"/devices/{light['uid']}/command", json={"cmd": f"C{i}"}, headers=auth)
+    for _ in range(MAX_PENDING_PER_DEVICE + 20):
+        client.post(f"/devices/{light['uid']}/command", json={"cmd": "TOGGLE"}, headers=auth)
 
     body = client.get("/gateway/pending", headers=_hdr(gw)).json()
     assert len(body["commands"]) == MAX_PENDING_PER_DEVICE

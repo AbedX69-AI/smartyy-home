@@ -115,8 +115,15 @@ def test_pending_queue_is_bounded(client, auth, claimed_device):
     from app.state import MAX_PENDING_PER_DEVICE
 
     uid = claimed_device["uid"]
+    # Distinguishable by params rather than by verb: the API now refuses
+    # commands the relay cannot carry out, and this test needs to tell one
+    # queued item from another to prove which end gets dropped.
     for i in range(MAX_PENDING_PER_DEVICE + 25):
-        r = client.post(f"/devices/{uid}/command", json={"cmd": f"C{i}"}, headers=auth)
+        r = client.post(
+            f"/devices/{uid}/command",
+            json={"cmd": "SET_BRIGHTNESS", "params": {"n": i}},
+            headers=auth,
+        )
         assert r.status_code == 200
         depth = r.json()["pending"]
 
@@ -132,5 +139,5 @@ def test_pending_queue_is_bounded(client, auth, claimed_device):
     )
     cmds = drained.json()["commands"]
     assert len(cmds) == MAX_PENDING_PER_DEVICE
-    assert cmds[-1]["cmd"] == f"C{MAX_PENDING_PER_DEVICE + 24}"
-    assert cmds[0]["cmd"] == f"C{25}"
+    assert cmds[-1]["params"]["n"] == MAX_PENDING_PER_DEVICE + 24
+    assert cmds[0]["params"]["n"] == 25

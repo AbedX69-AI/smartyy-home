@@ -152,7 +152,7 @@ npm --prefix phone-app test     # phone app
 | Suite                 | Count | Covers                                                                                                                                                                                                           |
 | --------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tests/host`          | 444   | Protocol v2 wire format, transport fallback, UID registries, pairing and install-code proof, modes, automation, doorbell, motion, relay parsing, config store, event log, notifications, deep sleep, anti-replay |
-| `cloud-backend/tests` | 146   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet                                                                           |
+| `cloud-backend/tests` | 164   | Auth, devices, telemetry, OTA, push, guests, WebSocket isolation, device keys, migrations, shared state, headers, gateway relay, fleet, command vocabulary                                                       |
 | `admin-panel/tests`   | 31    | CRUD, tickets, dashboard, fleet mirror, security headers, .env loading                                                                                                                                           |
 | `phone-app/tests`     | 23    | Offline command queue, command vocabulary, circadian curve                                                                                                                                                       |
 
@@ -294,6 +294,14 @@ Being honest about these is more useful than a green checklist:
   counter — so a captured "unlock" can be replayed across a power cycle. The
   fix needs the marks in flash without wearing NVS out; see
   [`docs/SECURITY-HARDENING.md`](docs/SECURITY-HARDENING.md).
+- **Remote control carries fewer commands than the app offers.** The phone app
+  lists `SET_RGB`, `SET_COLOR_TEMP` and `SET_SPEED`; the controller's relay
+  implements `ON`, `OFF`, `TOGGLE`, `SET_BRIGHTNESS`, `OPEN`, `CLOSE`, `STOP`,
+  `LOCK`, `UNLOCK` and nothing else. Away from home those extra commands used
+  to be queued, relayed and silently dropped. The cloud now rejects them with a
+  400 so the failure is visible, but the right fix is implementing them — along
+  with blinds, whose `position` field the relay parser already carries and
+  nothing reads.
 - **Push notifications are stubbed.** `phone-app/src/push/` needs real
   FCM/APNs credentials.
 - **Redis is untested against a real server.** The shared-state backend that

@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 # startup, and `from ..state import command_queue` would have captured the
 # in-memory instance forever.
 from .. import state
+from ..commands import is_relayable
 from ..database import get_session
 from ..models import (
     ClaimIn,
@@ -131,6 +132,10 @@ async def send_command(
     """Queue a command for the device (remote-control path). When on the same
     LAN the app talks to the device directly; this is the away-from-home relay."""
     _owned(uid, user, session)
+    if not is_relayable(body.cmd):
+        # Rejected here rather than queued and dropped at the house. A caller
+        # with a typo used to get {"queued": true} and no effect.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a relayable command: {body.cmd}")
     depth = await queue_command(uid, {"cmd": body.cmd, "params": body.params})
     await ws_manager.send_to_user(user.id, {"type": "command_queued", "uid": uid, "cmd": body.cmd})
     return {"queued": True, "pending": depth}

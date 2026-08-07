@@ -89,14 +89,16 @@ def test_patch_device(client, auth, claimed_device):
 def test_command_queue_and_pull(client, auth, claimed_device, dev_hdr):
     uid = claimed_device["uid"]
     q = client.post(
-        f"/devices/{uid}/command", json={"cmd": "SET_LEVEL", "params": {"level": 42}}, headers=auth
+        f"/devices/{uid}/command",
+        json={"cmd": "SET_BRIGHTNESS", "params": {"brightness": 42}},
+        headers=auth,
     )
     assert q.status_code == 200
     assert q.json()["queued"] is True
     assert q.json()["pending"] == 1
 
     pulled = client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()
-    assert pulled["commands"] == [{"cmd": "SET_LEVEL", "params": {"level": 42}}]
+    assert pulled["commands"] == [{"cmd": "SET_BRIGHTNESS", "params": {"brightness": 42}}]
 
     # queue drains after pull
     assert client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()["commands"] == []
@@ -104,12 +106,12 @@ def test_command_queue_and_pull(client, auth, claimed_device, dev_hdr):
 
 def test_commands_preserve_order(client, auth, claimed_device, dev_hdr):
     uid = claimed_device["uid"]
-    for cmd in ("ON", "SET_LEVEL", "OFF"):
+    for cmd in ("ON", "SET_BRIGHTNESS", "OFF"):
         client.post(f"/devices/{uid}/command", json={"cmd": cmd, "params": {}}, headers=auth)
     cmds = [
         c["cmd"] for c in client.get(f"/devices/{uid}/pending", headers=dev_hdr).json()["commands"]
     ]
-    assert cmds == ["ON", "SET_LEVEL", "OFF"]
+    assert cmds == ["ON", "SET_BRIGHTNESS", "OFF"]
 
 
 def test_command_on_unowned_device_404(client, other_auth, claimed_device):

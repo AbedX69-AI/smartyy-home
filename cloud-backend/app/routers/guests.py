@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 
 from ..clock import utcnow
+from ..commands import is_relayable
 from ..database import get_session
 from ..models import Device, GuestCommandIn, GuestCreate, GuestGrant, GuestOut, User
 from ..security import get_current_user
@@ -96,6 +97,10 @@ async def guest_command(code: str, body: GuestCommandIn, session: Session = Depe
     allowed = {u for u in g.device_uids.split(",") if u}
     if body.uid not in allowed:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Device not in this grant")
+    if not is_relayable(body.cmd):
+        # A grant says "use these devices", not "send these devices any string
+        # you like". Without this the only limit on a guest was which devices.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Not a relayable command: {body.cmd}")
     depth = await queue_command(body.uid, {"cmd": body.cmd, "params": body.params})
     # The grant's owner is the one entitled to see their device being driven.
     await ws_manager.send_to_user(

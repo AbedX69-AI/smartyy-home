@@ -8,7 +8,6 @@ never touches it.
 import os
 
 from sqlmodel import Session, select
-
 from tests.conftest import PROVISION_HDR
 
 
