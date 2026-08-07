@@ -81,11 +81,19 @@ attack surface. **Scope:** ESP-IDF firmware in this repo + the build/efuse steps
 
 ### Known dangerous component
 
-- **`components/system/debug_dashboard` has no authentication of any kind** and
-  exposes read, write and function-call over HTTP. No firmware in `devices/`
-  includes it and none should. It is kept for bench work and carries a warning
-  at the top of its header. Treat any board running it as fully controllable by
-  anyone on the network.
+- **`debug_dashboard` has been deleted.** It exposed every registered variable and function
+  over HTTP with no authentication at all — on a device driving a relay or a door strike, that is
+  remote physical control with no credential.
+
+    It also could not compile. It was Arduino-framework code (`<WiFi.h>`, `<WebServer.h>`,
+    `<ArduinoJson.h>`) left over from v1, in a project that is ESP-IDF only, and its CMakeLists
+    declared ESP-IDF dependencies it did not use while omitting the Arduino ones that do not exist
+    here. Nothing in `devices/` included it, which is the only reason the build stayed green — and
+    why COMPONENTS.md listing it as `built` was wrong.
+
+    1414 lines of dead code that would have been a remote-control hole if anyone had ever revived
+    it. If bench tuning is wanted again, it needs writing against ESP-IDF, with authentication, as
+    a new thing.
 
 ---
 

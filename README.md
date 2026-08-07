@@ -13,7 +13,7 @@ product — no certification, no manufacturing, no warranty. The priorities are
 
 | Piece            | Language            | State                                                                     |
 | ---------------- | ------------------- | ------------------------------------------------------------------------- |
-| `components/`    | C++ / ESP-IDF       | 39 reusable modules — hardware drivers, wireless stacks, system services  |
+| `components/`    | C++ / ESP-IDF       | 38 reusable modules — hardware drivers, wireless stacks, system services  |
 | `devices/`       | C++ / ESP-IDF       | 7 buildable firmwares (see below)                                         |
 | `cloud-backend/` | Python / FastAPI    | Device + app API: auth, claiming, telemetry, OTA, WebSocket, guest access |
 | `admin-panel/`   | Node / Express      | Internal ops tool: customers, installations, support tickets              |
@@ -80,7 +80,7 @@ Worth reading before changing anything:
 
 Reference and operations:
 
-- [`docs/reference/COMPONENTS.md`](docs/reference/COMPONENTS.md) — all 39
+- [`docs/reference/COMPONENTS.md`](docs/reference/COMPONENTS.md) — all 38
   components, and which have actually been run rather than merely compiled.
 - [`docs/reference/DEVICES.md`](docs/reference/DEVICES.md) — all 7 firmwares.
 - [`docs/guides/DEPLOYMENT.md`](docs/guides/DEPLOYMENT.md) — configuration,

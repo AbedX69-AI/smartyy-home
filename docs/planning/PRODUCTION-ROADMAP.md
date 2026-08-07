@@ -95,7 +95,7 @@ You have THREE overlapping copies: the live tree, `_archive/` (ecosystem_v1, com
 
 ### P1.1 — Integrate the "updated stuff" display drivers
 
-The zips are **newer than in-tree** (verified: `gc9a01.cpp/.h` differ). Affected: e-paper, gc9a01, ili9341, st7789, ssd1357, plus `debug_dashboard` and `mesh_2` (mesh_2 is already identical/merged).
+The zips are **newer than in-tree** (verified: `gc9a01.cpp/.h` differ). Affected: e-paper, gc9a01, ili9341, st7789, ssd1357, plus `mesh_2` (already identical/merged). `debug_dashboard` was also on this list and has since been deleted — it was Arduino-framework code that could not compile under ESP-IDF, and it served an unauthenticated read/write/call interface. Do not reintegrate it; see [`../SECURITY-HARDENING.md`](../SECURITY-HARDENING.md).
 
 - For each: diff zip vs in-tree, confirm the zip is the newer/fixed one, replace, rebuild, re-test on hardware.
 - ⚠️ `ssd1357` was **canceled** per your dev-log — don't reintegrate it unless you've changed your mind.
